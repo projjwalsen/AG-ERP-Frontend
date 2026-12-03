@@ -32,6 +32,7 @@ export default function NewAgencyPage() {
     state: "",
     stateCode: "",
     pinCode: "",
+    panNo: "",
     branches: [],
   });
 
@@ -136,7 +137,7 @@ export default function NewAgencyPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <div className="space-y-2">
                 <Label htmlFor="gstin">GSTIN</Label>
                 <Input
@@ -145,6 +146,17 @@ export default function NewAgencyPage() {
                   onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
                   className="font-mono uppercase"
                   placeholder="27AABCU9603R1ZM"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="panNo">PAN Number</Label>
+                <Input
+                  id="panNo"
+                  value={form.panNo || ""}
+                  onChange={(e) => setForm({ ...form, panNo: e.target.value.toUpperCase() })}
+                  className="font-mono uppercase"
+                  placeholder="ABCDE1234F"
+                  maxLength={10}
                 />
               </div>
               <div className="space-y-2">

@@ -24,6 +24,7 @@ export interface Agency {
   state?: string;
   stateCode?: string;
   pinCode?: string;
+  panNo?: string;
   isActive: boolean;
   branches?: AgencyBranch[];
   createdAt?: string;

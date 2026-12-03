@@ -14,6 +14,7 @@ import { createSale } from "@/app/store/salesSlice";
 import { agencyApi } from "@/app/services/agency.service";
 import { productApi } from "@/app/services/product.service";
 import { branchApi } from "@/app/services/branch.service";
+import { bankApi, type BankAccount } from "@/app/services/bank.service";
 import { inventoryApi } from "@/app/services/inventory.service";
 import type { SaleTransportDetails } from "@/app/services/sales.service";
 import { Agency } from "@/app/types/agency";
@@ -62,6 +63,8 @@ const emptyTransport: SaleTransportDetails = {
   dispatchThrough: "",
   destination: "",
   vehicleOrFlightNo: "",
+  transporterId: "",
+  transporterName: "",
   billOfLadingNo: "",
   portOfLoading: "",
   portOfDischarge: "",
@@ -105,6 +108,7 @@ export default function NewSalePage() {
     [key: string]: boolean;
   }>({});
   const [loading, setLoading] = React.useState(false);
+  const [bankAccounts, setBankAccounts] = React.useState<BankAccount[]>([]);
 
   const [formData, setFormData] = React.useState({
     agencyId: "",
@@ -128,6 +132,7 @@ export default function NewSalePage() {
     modeOfPayment: "",
     referenceNo: "",
     referenceDate: "",
+    bankAccountId: "",
   });
 
   const [transport, setTransport] =
@@ -144,6 +149,25 @@ export default function NewSalePage() {
       batches: [],
     },
   ]);
+
+  React.useEffect(() => {
+    if (!formData.branchId) {
+      setBankAccounts([]);
+      return;
+    }
+    let cancelled = false;
+    bankApi
+      .getByBranch(formData.branchId)
+      .then((response) => {
+        if (!cancelled) setBankAccounts(response.success ? response.data || [] : []);
+      })
+      .catch(() => {
+        if (!cancelled) setBankAccounts([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [formData.branchId]);
 
   React.useEffect(() => {
     fetchData();
@@ -463,6 +487,7 @@ export default function NewSalePage() {
           referenceNo: formData.referenceNo.trim() || undefined,
           referenceDate: formData.referenceDate || undefined,
           roundOffAmount: summaryTotals.roundOff,
+          bankAccountId: formData.bankAccountId || undefined,
           remarks: formData.remarks.trim() || undefined,
           deliveryNote: formData.deliveryNote.trim() || undefined,
           suppliersRef: formData.suppliersRef.trim() || undefined,
@@ -564,7 +589,9 @@ export default function NewSalePage() {
                 <DataSelect
                   id="branch"
                   value={formData.branchId}
-                  onChange={(v) => setFormData({ ...formData, branchId: v })}
+                  onChange={(v) =>
+                    setFormData({ ...formData, branchId: v, bankAccountId: "" })
+                  }
                   placeholder="Select Branch"
                   required
                   searchable
@@ -573,6 +600,29 @@ export default function NewSalePage() {
                     value: branch.id,
                     label: branch.name,
                     description: [branch.code, branch.city, branch.state]
+                      .filter(Boolean)
+                      .join(" • "),
+                  }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="bankAccount">Bank Account</Label>
+                <DataSelect
+                  id="bankAccount"
+                  value={formData.bankAccountId}
+                  onChange={(v) => setFormData({ ...formData, bankAccountId: v })}
+                  placeholder={
+                    formData.branchId
+                      ? "Select bank account"
+                      : "Select a branch first"
+                  }
+                  searchable
+                  clearable
+                  disabled={!formData.branchId}
+                  options={bankAccounts.map<DataSelectOption>((account) => ({
+                    value: account.id,
+                    label: account.bankName,
+                    description: [account.accountNumber, account.ifscCode, account.bankBranchName]
                       .filter(Boolean)
                       .join(" • "),
                   }))}
@@ -984,6 +1034,27 @@ export default function NewSalePage() {
                     value={transport.dispatchThrough ?? ""}
                     onChange={(e) =>
                       handleTransportChange("dispatchThrough", e.target.value)
+                    }
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="transporterId">Transporter ID</Label>
+                  <Input
+                    id="transporterId"
+                    value={transport.transporterId ?? ""}
+                    onChange={(e) =>
+                      handleTransportChange("transporterId", e.target.value)
+                    }
+                    placeholder="Transporter GSTIN or ID"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="transporterName">Transporter Name</Label>
+                  <Input
+                    id="transporterName"
+                    value={transport.transporterName ?? ""}
+                    onChange={(e) =>
+                      handleTransportChange("transporterName", e.target.value)
                     }
                   />
                 </div>

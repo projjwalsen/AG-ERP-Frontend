@@ -43,6 +43,7 @@ const emptyTransport: PurchaseTransportDetails = {
   receiptNoteNo: "",
   receiptNoteDate: "",
   lrNo: "",
+  lrDate: "",
   dispatchThrough: "",
   destination: "",
   vehicleOrFlightNo: "",
@@ -703,6 +704,15 @@ export default function NewPurchasePage() {
                     id="lrNo"
                     value={transport.lrNo ?? ""}
                     onChange={(e) => handleTransportChange("lrNo", e.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="lrDate">LR Date</Label>
+                  <Input
+                    id="lrDate"
+                    type="date"
+                    value={transport.lrDate ?? ""}
+                    onChange={(e) => handleTransportChange("lrDate", e.target.value)}
                   />
                 </div>
                 <div className="space-y-2">

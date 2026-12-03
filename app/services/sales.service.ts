@@ -76,6 +76,9 @@ export interface SaleTransportDetails {
   destination?: string;
   vehicleOrFlightNo?: string;
 
+  transporterId?: string;
+  transporterName?: string;
+
   billOfLadingNo?: string;
 
   /** Export. */
@@ -124,6 +127,7 @@ export interface CreateSalesPayload {
   referenceNo?: string;
   referenceDate?: string;
   roundOffAmount?: number;
+  bankAccountId?: string;
   suppliersRef?: string;
   deliveryNote?: string;
   buyerOrderNo?: string;
@@ -176,6 +180,8 @@ function normalizeSalesPayload(
     ),
     vehicleOrFlightNo:
       cleanOptional(input.vehicleOrFlightNo),
+    transporterId: cleanOptional(input.transporterId),
+    transporterName: cleanOptional(input.transporterName),
     billOfLadingNo: cleanOptional(
       input.billOfLadingNo || input.lrNo
     ),
@@ -207,6 +213,7 @@ function normalizeSalesPayload(
     referenceNo: cleanOptional(payload.referenceNo),
     referenceDate: payload.referenceDate,
     roundOffAmount: payload.roundOffAmount,
+    bankAccountId: cleanOptional(payload.bankAccountId),
     transport: hasTransport ? transport : undefined,
     items: payload.items,
   };
