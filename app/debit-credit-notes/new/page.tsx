@@ -60,6 +60,14 @@ function computeGstAmounts(taxableAmount: number, gstPercent: number, gstMode: G
   };
 }
 
+/** Two-digit GST state code: the stored stateCode, else the GSTIN prefix. */
+function gstStateCode(entity?: { stateCode?: string | null; gstin?: string | null } | null): string | null {
+  const code = String(entity?.stateCode || "").trim();
+  if (/^\d{1,2}$/.test(code)) return code.padStart(2, "0");
+  const gstinPrefix = String(entity?.gstin || "").trim().slice(0, 2);
+  return /^\d{2}$/.test(gstinPrefix) ? gstinPrefix : null;
+}
+
 export default function NewDebitCreditNotePage() {
   return (
     <React.Suspense fallback={<div className="min-h-screen bg-gray-50" />}>
@@ -106,6 +114,24 @@ function NewDebitCreditNoteContent() {
     () => roundMoney(taxableAmount + gstAmounts.cgstAmount + gstAmounts.sgstAmount + gstAmounts.igstAmount),
     [taxableAmount, gstAmounts]
   );
+
+  // GST type follows the place of supply: agency state == branch state ->
+  // CGST + SGST, different states -> IGST. The selected invoice is the
+  // authority (the note is created against its agency/branch); before an
+  // invoice is chosen, the agency/branch filters are used instead.
+  const agencyState =
+    gstStateCode(selectedInvoice?.agency) ??
+    gstStateCode(agencies.find((agency) => agency.id === (selectedInvoice?.agency?.id ?? agencyId)));
+  const branchState =
+    gstStateCode(selectedInvoice?.branch) ??
+    gstStateCode(branches.find((branch) => branch.id === (selectedInvoice?.branch?.id ?? branchId))) ??
+    (branches.length === 1 ? gstStateCode(branches[0]) : null);
+  const detectedGstMode: GstMode | null =
+    agencyState && branchState ? (agencyState === branchState ? "CGST_SGST" : "IGST") : null;
+
+  React.useEffect(() => {
+    if (detectedGstMode) setGstMode(detectedGstMode);
+  }, [detectedGstMode]);
 
   async function fetchFilterOptions() {
     try {
@@ -400,27 +426,38 @@ function NewDebitCreditNoteContent() {
                 <div className="space-y-2 md:col-span-2">
                   <Label>GST Type *</Label>
                   <div className="inline-flex h-10 items-center rounded-md bg-gray-100 p-0.5 text-gray-600">
-                    <button
-                      type="button"
-                      onClick={() => setGstMode("CGST_SGST")}
-                      className={cn(
-                        "h-9 rounded px-4 text-sm font-medium",
-                        gstMode === "CGST_SGST" ? "bg-white text-gray-900 shadow-sm" : "hover:text-gray-900"
-                      )}
-                    >
-                      CGST + SGST
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setGstMode("IGST")}
-                      className={cn(
-                        "h-9 rounded px-4 text-sm font-medium",
-                        gstMode === "IGST" ? "bg-white text-gray-900 shadow-sm" : "hover:text-gray-900"
-                      )}
-                    >
-                      IGST
-                    </button>
+                    {(!detectedGstMode || detectedGstMode === "CGST_SGST") && (
+                      <button
+                        type="button"
+                        onClick={() => setGstMode("CGST_SGST")}
+                        className={cn(
+                          "h-9 rounded px-4 text-sm font-medium",
+                          gstMode === "CGST_SGST" ? "bg-white text-gray-900 shadow-sm" : "hover:text-gray-900"
+                        )}
+                      >
+                        CGST + SGST
+                      </button>
+                    )}
+                    {(!detectedGstMode || detectedGstMode === "IGST") && (
+                      <button
+                        type="button"
+                        onClick={() => setGstMode("IGST")}
+                        className={cn(
+                          "h-9 rounded px-4 text-sm font-medium",
+                          gstMode === "IGST" ? "bg-white text-gray-900 shadow-sm" : "hover:text-gray-900"
+                        )}
+                      >
+                        IGST
+                      </button>
+                    )}
                   </div>
+                  <p className="text-xs text-gray-500">
+                    {agencyState && branchState
+                      ? `Agency state ${agencyState} · Branch state ${branchState} → ${detectedGstMode === "IGST" ? "IGST only" : "CGST + SGST only"}`
+                      : (selectedInvoice || agencyId) && !agencyState
+                        ? "This agency has no GSTIN/state code on its master — choose the GST type manually."
+                        : "Auto-detects from the agency and branch state codes once an invoice is selected."}
+                  </p>
                 </div>
               </div>
             </div>
@@ -435,18 +472,23 @@ function NewDebitCreditNoteContent() {
                   <p className="text-gray-600">Note Type</p>
                   <p className="text-lg font-semibold text-blue-600">{noteType === "DEBIT_NOTE" ? "Debit Note" : "Credit Note"}</p>
                 </div>
-                <div>
-                  <p className="text-gray-600">CGST</p>
-                  <p className="text-lg font-semibold text-gray-900">{formatCurrency(gstAmounts.cgstAmount)}</p>
-                </div>
-                <div>
-                  <p className="text-gray-600">SGST</p>
-                  <p className="text-lg font-semibold text-gray-900">{formatCurrency(gstAmounts.sgstAmount)}</p>
-                </div>
-                <div>
-                  <p className="text-gray-600">IGST</p>
-                  <p className="text-lg font-semibold text-gray-900">{formatCurrency(gstAmounts.igstAmount)}</p>
-                </div>
+                {gstMode === "CGST_SGST" ? (
+                  <>
+                    <div>
+                      <p className="text-gray-600">CGST</p>
+                      <p className="text-lg font-semibold text-gray-900">{formatCurrency(gstAmounts.cgstAmount)}</p>
+                    </div>
+                    <div>
+                      <p className="text-gray-600">SGST</p>
+                      <p className="text-lg font-semibold text-gray-900">{formatCurrency(gstAmounts.sgstAmount)}</p>
+                    </div>
+                  </>
+                ) : (
+                  <div>
+                    <p className="text-gray-600">IGST</p>
+                    <p className="text-lg font-semibold text-gray-900">{formatCurrency(gstAmounts.igstAmount)}</p>
+                  </div>
+                )}
                 <div>
                   <p className="text-gray-600">Total Amount</p>
                   <p className="text-lg font-semibold text-green-700">{formatCurrency(totalAmount)}</p>
@@ -472,6 +514,8 @@ function NewDebitCreditNoteContent() {
 }
 
 function SelectedInvoicePanel({ invoice }: { invoice: DebitCreditNoteSelectableInvoice }) {
+  const agencyStateCode = gstStateCode(invoice.agency);
+  const branchStateCode = gstStateCode(invoice.branch);
   return (
     <div className="rounded-lg border border-blue-100 bg-blue-50 p-4">
       <div className="mb-3 flex items-center gap-2 text-sm font-semibold text-blue-800">
@@ -498,10 +542,12 @@ function SelectedInvoicePanel({ invoice }: { invoice: DebitCreditNoteSelectableI
         <div className="md:col-span-2">
           <p className="text-gray-600">Agency</p>
           <p className="font-semibold text-gray-900">{invoice.agency?.name || "-"}</p>
+          {agencyStateCode && <p className="text-xs text-gray-500">State code: {agencyStateCode}</p>}
         </div>
         <div className="md:col-span-2">
           <p className="text-gray-600">Branch</p>
           <p className="font-semibold text-gray-900">{invoice.branch?.name || "-"}</p>
+          {branchStateCode && <p className="text-xs text-gray-500">State code: {branchStateCode}</p>}
         </div>
          <div className="md:col-span-4">
           <p className="text-gray-600">Narration</p>
