@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 export type ReportFilterConfig =
   | { type: "branch" }
   | { type: "product" }
-  | { type: "dateRange"; minDate?: string; maxDate?: string }
+  | { type: "dateRange"; minDate?: string; maxDate?: string; unrestricted?: boolean }
   | { type: "search"; placeholder?: string }
   | {
       type: "outstandingType";
@@ -106,14 +106,20 @@ export function ReportFilters({
             }
 
             if (c.type === "dateRange") {
-              const startMax = [c.maxDate, values.endDate].filter(Boolean).sort()[0];
-              const endMin = [c.minDate, values.startDate].filter(Boolean).sort().at(-1);
+              const startMin = c.unrestricted ? undefined : c.minDate;
+              const endMax = c.unrestricted ? undefined : c.maxDate;
+              const startMax = c.unrestricted
+                ? undefined
+                : [c.maxDate, values.endDate].filter(Boolean).sort()[0];
+              const endMin = c.unrestricted
+                ? undefined
+                : [c.minDate, values.startDate].filter(Boolean).sort().at(-1);
               return (
                 <React.Fragment key={idx}>
                   <Input
                     type="date"
                     value={values.startDate ?? ""}
-                    min={c.minDate}
+                    min={startMin}
                     max={startMax}
                     onChange={(e) =>
                       onChange({ ...values, startDate: e.target.value })
@@ -126,7 +132,7 @@ export function ReportFilters({
                     type="date"
                     value={values.endDate ?? ""}
                     min={endMin}
-                    max={c.maxDate}
+                    max={endMax}
                     onChange={(e) =>
                       onChange({ ...values, endDate: e.target.value })
                     }
