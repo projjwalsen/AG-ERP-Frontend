@@ -38,6 +38,7 @@ export default function EditProductPage() {
   const { addToast } = useToast();
 
   const [loading, setLoading] = React.useState(false);
+  const [loadError, setLoadError] = React.useState("");
   const [product, setProduct] = React.useState<Product | null>(null);
   const [productsList, setProductsList] = React.useState<Product[]>([]);
 
@@ -54,10 +55,30 @@ export default function EditProductPage() {
     let cancelled = false;
 
     const loadProduct = async () => {
-      if (!productId) return;
+      if (!productId) {
+        setLoadError("Product not found");
+        return;
+      }
 
-      const res = await productApi.getById(productId);
+      // Without a catch, a failed request left the page on
+      // "Loading product…" forever with no explanation.
+      let res;
+      try {
+        res = await productApi.getById(productId);
+      } catch (err) {
+        if (!cancelled) {
+          setLoadError(
+            err instanceof Error ? err.message : "Failed to load product"
+          );
+        }
+        return;
+      }
       if (cancelled) return;
+
+      if (!res.success || !res.data?.product) {
+        setLoadError(res.message || "Product not found");
+        return;
+      }
 
       if (res.success && res.data?.product) {
         setProduct(res.data.product);
@@ -121,9 +142,17 @@ export default function EditProductPage() {
     if (!product) return;
     setLoading(true);
     try {
-      // update product fields
+      // update product fields — omit empty optional numbers so a blank
+      // density/GST/minimum-stock is left unchanged instead of sent as
+      // null (the API treats null density as 0 and rejects it).
       const payload: any = { ...form };
-      await productApi.update(product.id, payload);
+      for (const key of ["density", "minimumStockKG", "applicableGST", "hsnNo"]) {
+        if (payload[key] === null || payload[key] === "") delete payload[key];
+      }
+      const updateRes = await productApi.update(product.id, payload);
+      if (!updateRes.success) {
+        throw new Error(updateRes.message || "Failed to update product");
+      }
 
       // if product is manufactured and recipe items present, create recipe (new version)
       if ((form.productType === "MANUFACTURED" || form.productType === "BOTH") && items.some(i => i.productId)) {
@@ -153,7 +182,18 @@ export default function EditProductPage() {
     return (
       <div className="min-h-screen bg-gray-50 p-6">
         <Card>
-          <CardContent className="py-12 text-center text-gray-500">Loading product…</CardContent>
+          <CardContent className="py-12 text-center text-gray-500">
+            {loadError ? (
+              <div className="space-y-4">
+                <p className="text-red-600">{loadError}</p>
+                <Button variant="outline" onClick={() => router.push("/inventory")}>
+                  Back to Inventory
+                </Button>
+              </div>
+            ) : (
+              "Loading product…"
+            )}
+          </CardContent>
         </Card>
         <ToastContainer />
       </div>
@@ -189,7 +229,18 @@ export default function EditProductPage() {
               <Input value={form.description || ""} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-3 gap-4">
+              <div className="space-y-2">
+                <Label>HSN Number</Label>
+                <Input
+                  value={form.hsnNo || ""}
+                  onChange={(e) => setForm({ ...form, hsnNo: e.target.value.replace(/\D/g, "") })}
+                  className="font-mono"
+                  placeholder="27101910"
+                  inputMode="numeric"
+                  maxLength={8}
+                />
+              </div>
               <div className="space-y-2">
                 <Label>GST %</Label>
                 <Input type="number" value={form.applicableGST ?? ""} onChange={(e) => setForm({ ...form, applicableGST: e.target.value ? Number(e.target.value) : undefined })} />
