@@ -34,6 +34,7 @@ export interface PurchaseTransportDetails {
   receiptNoteNo?: string;
   receiptNoteDate?: string;
   lrNo?: string;
+  lrDate?: string;
   dispatchThrough?: string;
   destination?: string;
   vehicleOrFlightNo?: string;

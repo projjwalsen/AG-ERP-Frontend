@@ -776,6 +776,7 @@ function EditAgencyModal({
         state: agency.state || "",
         stateCode: agency.stateCode || "",
         pinCode: agency.pinCode || "",
+        panNo: agency.panNo || "",
       });
     }
   }, [agency, open]);
@@ -870,6 +871,17 @@ function EditAgencyModal({
                 value={form.gstin || ""}
                 onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
                 className="font-mono uppercase"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-panNo">PAN Number</Label>
+              <Input
+                id="edit-panNo"
+                value={form.panNo || ""}
+                onChange={(e) => setForm({ ...form, panNo: e.target.value.toUpperCase() })}
+                className="font-mono uppercase"
+                placeholder="ABCDE1234F"
+                maxLength={10}
               />
             </div>
             <div className="space-y-2">
@@ -1044,6 +1056,13 @@ function ViewAgencyModal({
             <div>
               <p className="text-xs text-gray-500 uppercase">GSTIN</p>
               <p className="font-mono text-sm text-gray-700">{agency.gstin}</p>
+            </div>
+          )}
+
+          {agency.panNo && (
+            <div>
+              <p className="text-xs text-gray-500 uppercase">PAN Number</p>
+              <p className="font-mono text-sm text-gray-700">{agency.panNo}</p>
             </div>
           )}
 

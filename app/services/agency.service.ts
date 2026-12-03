@@ -24,6 +24,7 @@ export interface CreateAgencyPayload {
   state?: string;
   stateCode?: string;
   pinCode?: string;
+  panNo?: string;
   branches?: { branchId: string; openingBalance?: number }[];
 }
 
@@ -40,6 +41,7 @@ export interface UpdateAgencyPayload {
   state?: string;
   stateCode?: string;
   pinCode?: string;
+  panNo?: string;
   branches?: { branchId: string; openingBalance?: number }[];
 }
 
