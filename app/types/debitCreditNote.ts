@@ -5,12 +5,16 @@ export type DebitCreditNoteSourceType = "SALE" | "PURCHASE";
 export interface DebitCreditNoteAgency {
   id: string;
   name: string;
+  gstin?: string | null;
+  stateCode?: string | null;
 }
 
 export interface DebitCreditNoteBranch {
   id: string;
   name: string;
   code: string;
+  gstin?: string | null;
+  stateCode?: string | null;
 }
 
 export interface DebitCreditNoteUser {

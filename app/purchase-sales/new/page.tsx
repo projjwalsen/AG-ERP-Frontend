@@ -338,16 +338,38 @@ export default function NewPurchasePage() {
     }
   };
 
+  // GST split rule (same as backend): if the vendor's state code matches
+  // the branch state code (e.g. 27 = Maharashtra), GST is split equally
+  // into CGST + SGST; otherwise the whole GST is IGST.
+  const selectedAgency = agencies.find((agency) => agency.id === formData.agencyId);
+  const selectedBranch = branches.find((branch) => branch.id === formData.branchId);
+  // Agency/branch come from the selected PO; fall back to the invoice-entry
+  // payload in case the vendor is not on the first page of the agency list.
+  const agencyStateCode = selectedAgency?.stateCode || invoiceEntry?.agency.stateCode;
+  const branchStateCode = selectedBranch?.stateCode || invoiceEntry?.branch.stateCode;
+  const isIntraState = Boolean(
+    agencyStateCode && branchStateCode && agencyStateCode === branchStateCode
+  );
+
   // Calculate summary totals
   const summaryTotals = React.useMemo(() => {
     let totalAmount = 0;
     let totalGSTAmount = 0;
+    let cgstAmount = 0;
+    let sgstAmount = 0;
+    let igstAmount = 0;
 
     items.forEach((item) => {
       const amount = calculateTotalAmount(item.quantity, item.purchasePrice);
       const gstAmount = calculateGSTAmount(amount, item.gst);
       totalAmount += amount;
       totalGSTAmount += gstAmount;
+      if (isIntraState) {
+        cgstAmount += gstAmount / 2;
+        sgstAmount += gstAmount / 2;
+      } else {
+        igstAmount += gstAmount;
+      }
     });
 
     const totalWithGST = totalAmount + totalGSTAmount;
@@ -361,11 +383,14 @@ export default function NewPurchasePage() {
     return {
       totalAmount,
       totalGSTAmount,
+      cgstAmount,
+      sgstAmount,
+      igstAmount,
       totalWithGST,
       roundOff,
       roundedTotal,
     };
-  }, [items]);
+  }, [items, isIntraState]);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -609,7 +634,7 @@ export default function NewPurchasePage() {
             {/* Summary Section */}
             <div className="bg-gray-50 rounded-lg p-4 space-y-3 border border-gray-200">
               <h4 className="font-semibold text-gray-900">Order Summary</h4>
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-sm">
+              <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-4 text-sm">
                 <div>
                   <p className="text-gray-600">Subtotal Amount</p>
                   <p className="text-lg font-semibold text-gray-900">
@@ -622,6 +647,31 @@ export default function NewPurchasePage() {
                     ₹ {summaryTotals.totalGSTAmount.toFixed(2)}
                   </p>
                 </div>
+                {formData.agencyId && formData.branchId ? (
+                  isIntraState ? (
+                    <>
+                      <div>
+                        <p className="text-gray-600">CGST</p>
+                        <p className="text-lg font-semibold text-blue-600">
+                          ₹ {summaryTotals.cgstAmount.toFixed(2)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-gray-600">SGST</p>
+                        <p className="text-lg font-semibold text-blue-600">
+                          ₹ {summaryTotals.sgstAmount.toFixed(2)}
+                        </p>
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      <p className="text-gray-600">IGST</p>
+                      <p className="text-lg font-semibold text-blue-600">
+                        ₹ {summaryTotals.igstAmount.toFixed(2)}
+                      </p>
+                    </div>
+                  )
+                ) : null}
                 <div>
                   <p className="text-gray-600">Total Amount (with GST)</p>
                   <p className="text-lg font-semibold text-green-600">
