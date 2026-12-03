@@ -34,7 +34,6 @@ interface PurchaseItem {
   unit: "KG" | "LTR" | "MT";
   purchasePrice: number;
   gst: number | null;
-  batchEditable?: boolean;
 }
 
 const emptyTransport: PurchaseTransportDetails = {
@@ -205,7 +204,6 @@ export default function NewPurchasePage() {
           unit: item.unit as PurchaseItem["unit"],
           purchasePrice: Number(item.purchasePrice) || 0,
           gst: Number(item.gstPercent) || null,
-          batchEditable: !item.batchNo,
         }))
       );
     } catch (err: unknown) {
@@ -542,9 +540,6 @@ export default function NewPurchasePage() {
                             />
                           </td>
                           <td className="px-4 py-3">
-                            {/* <Input value={item.sku || ""} readOnly className="text-sm" /> */}
-                          </td>
-                          <td className="px-4 py-3">
                             <Input value={item.hsnNo || ""} readOnly className="text-sm" />
                           </td>
                           <td className="px-4 py-3">
@@ -552,7 +547,7 @@ export default function NewPurchasePage() {
                               value={item.batchNo}
                               onChange={(e) => handleItemChange(item.id, "batchNo", e.target.value)}
                               className="text-sm"
-                              readOnly={!item.batchEditable}
+                              placeholder="Enter batch no"
                               required
                             />
                           </td>
@@ -595,7 +590,7 @@ export default function NewPurchasePage() {
                     })}
                     {items.length === 0 && (
                       <tr>
-                        <td colSpan={10} className="px-4 py-8 text-center text-gray-500">
+                        <td colSpan={9} className="px-4 py-8 text-center text-gray-500">
                           Select a purchase order to populate items.
                         </td>
                       </tr>
