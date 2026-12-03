@@ -41,6 +41,12 @@ interface DataSelectProps {
   /** Optional name attribute for form integration. */
   name?: string;
   /**
+   * When false, the closed trigger shows only the option label. Descriptions
+   * still appear in the open list. Use this inside fixed-height table cells
+   * so the selected label is not clipped.
+   */
+  showDescriptionInTrigger?: boolean;
+  /**
    * When true, the open panel renders inline (no portal) so it lives inside
    * the same stacking context as the trigger. Required when the DataSelect
    * sits inside a Radix Dialog/Sheet — otherwise the portal puts the panel
@@ -83,6 +89,7 @@ export const DataSelect = React.forwardRef<HTMLButtonElement, DataSelectProps>(
       className,
       name,
       disablePortal = false,
+      showDescriptionInTrigger = true,
     },
     ref
   ) {
@@ -100,6 +107,10 @@ export const DataSelect = React.forwardRef<HTMLButtonElement, DataSelectProps>(
     const panelRef = React.useRef<HTMLDivElement | null>(null);
     const searchRef = React.useRef<HTMLInputElement | null>(null);
     const wrapperRef = React.useRef<HTMLDivElement | null>(null);
+    // Set when a choice is committed on pointerdown. The panel unmounts
+    // immediately, and the browser then delivers click to whatever is now
+    // under the pointer — often the trigger — which would reopen the list.
+    const suppressToggleRef = React.useRef(false);
 
     const setTriggerRefs = React.useCallback(
       (node: HTMLButtonElement | null) => {
@@ -162,28 +173,54 @@ export const DataSelect = React.forwardRef<HTMLButtonElement, DataSelectProps>(
           160,
           Math.min(320, openUpward ? spaceAbove - gap : spaceBelow - gap)
         );
-        const preferredWidth = panelMinWidth
-          ? Math.max(rect.width, panelMinWidth)
-          : rect.width;
-        const maxLeft = Math.max(margin, window.innerWidth - preferredWidth - margin);
-        setPanelPos({
+        const measuredWidth = panelRef.current?.offsetWidth || 0;
+        const preferredWidth = Math.max(rect.width, panelMinWidth ?? 0, measuredWidth);
+        const width = Math.min(preferredWidth, window.innerWidth - margin * 2);
+        const maxLeft = Math.max(margin, window.innerWidth - width - margin);
+        const next = {
           top: openUpward ? undefined : rect.bottom + gap,
           bottom: openUpward ? window.innerHeight - rect.top + gap : undefined,
           left: Math.min(Math.max(margin, rect.left), maxLeft),
-          width: rect.width,
+          width,
           maxHeight,
+        };
+        setPanelPos((prev) => {
+          if (
+            prev &&
+            prev.top === next.top &&
+            prev.bottom === next.bottom &&
+            prev.left === next.left &&
+            prev.width === next.width &&
+            prev.maxHeight === next.maxHeight
+          ) {
+            return prev;
+          }
+          return next;
         });
       };
 
       update();
+      // Measure the panel after it mounts so a wider list (w-[640px]) is
+      // shifted back on screen instead of hanging off the right edge.
+      const raf = requestAnimationFrame(update);
+
+      const onScroll = (event: Event) => {
+        const target = event.target;
+        // Scrolling the option list itself must not reposition the panel.
+        // Repositioning under the pointer drops the click or selects a
+        // different row.
+        if (target instanceof Node && panelRef.current?.contains(target)) return;
+        update();
+      };
 
       window.addEventListener("resize", update);
-      window.addEventListener("scroll", update, true);
+      window.addEventListener("scroll", onScroll, true);
       return () => {
+        cancelAnimationFrame(raf);
         window.removeEventListener("resize", update);
-        window.removeEventListener("scroll", update, true);
+        window.removeEventListener("scroll", onScroll, true);
       };
-    }, [open]);
+    }, [open, panelMinWidth]);
 
     // Close on outside click.
     React.useEffect(() => {
@@ -204,8 +241,26 @@ export const DataSelect = React.forwardRef<HTMLButtonElement, DataSelectProps>(
 
     const choose = (option: DataSelectOption) => {
       if (option.disabled) return;
+      suppressToggleRef.current = true;
       onChange(option.value);
       setOpen(false);
+      window.setTimeout(() => {
+        suppressToggleRef.current = false;
+      }, 0);
+    };
+
+    const handleOptionMouseDown = (
+      event: React.MouseEvent<HTMLDivElement>,
+      option: DataSelectOption
+    ) => {
+      if (option.disabled || event.button !== 0) return;
+      // Commit on mousedown, before click. preventDefault keeps the search
+      // box focused so the overflow parent does not scroll the trigger and
+      // slide a different product under the pointer. stopPropagation keeps
+      // the document outside-click handler from closing the list first.
+      event.preventDefault();
+      event.stopPropagation();
+      choose(option);
     };
 
     const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -258,7 +313,9 @@ export const DataSelect = React.forwardRef<HTMLButtonElement, DataSelectProps>(
             : panelMinWidth
               ? Math.max(panelPos?.width ?? 0, panelMinWidth)
               : panelPos?.width ?? 0,
-          maxWidth: disablePortal ? undefined : "calc(100vw - 24px)",
+          maxWidth: disablePortal || typeof window === "undefined"
+            ? undefined
+            : Math.max(160, window.innerWidth - (panelPos?.left ?? 12) - 12),
           maxHeight: disablePortal ? 320 : (panelPos?.maxHeight ?? 320),
           // Inline panels use absolute positioning so they align with the
           // trigger inside dialogs. Portaled panels use fixed positioning.
@@ -301,14 +358,21 @@ export const DataSelect = React.forwardRef<HTMLButtonElement, DataSelectProps>(
                 aria-selected={isSelected}
                 aria-disabled={option.disabled || undefined}
                 onMouseEnter={() => setActiveIndex(idx)}
-                onClick={() => choose(option)}
+                onMouseDown={(event) => handleOptionMouseDown(event, option)}
                 className={cn(
                   "flex items-start gap-2 px-3 py-2 cursor-pointer text-sm",
-                  isActive && "bg-green-50",
+                  isSelected && "bg-green-50",
+                  isActive && !isSelected && "bg-gray-50",
+                  isActive && isSelected && "bg-green-100",
                   option.disabled && "opacity-50 cursor-not-allowed"
                 )}
               >
-               
+                <Check
+                  className={cn(
+                    "mt-0.5 h-4 w-4 shrink-0",
+                    isSelected ? "text-green-600" : "text-transparent"
+                  )}
+                />
                 <span className="flex-1 min-w-0">
                   <span className="block text-gray-900 break-words">
                     {option.label}
@@ -355,7 +419,10 @@ export const DataSelect = React.forwardRef<HTMLButtonElement, DataSelectProps>(
           aria-expanded={open}
           aria-required={required || undefined}
           aria-invalid={invalid || undefined}
-          onClick={() => !disabled && setOpen((o) => !o)}
+          onClick={() => {
+            if (disabled || suppressToggleRef.current) return;
+            setOpen((o) => !o);
+          }}
           onKeyDown={handleKeyDown}
           className={cn(
             "flex min-h-10 w-full items-center justify-between gap-2 border bg-white px-3 py-1.5 text-sm",
@@ -376,7 +443,7 @@ export const DataSelect = React.forwardRef<HTMLButtonElement, DataSelectProps>(
             {selected ? (
               <span className="min-w-0">
                 <span className="block text-gray-900 truncate">{selected.label}</span>
-                {selected.description && (
+                {showDescriptionInTrigger && selected.description && (
                   <span className="block text-[11px] text-gray-500 mt-0.5 truncate">
                     {selected.description}
                   </span>

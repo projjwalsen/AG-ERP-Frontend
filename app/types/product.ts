@@ -1,6 +1,6 @@
 // Product Types - matches backend API contract
 
-export type ProductUnit = "KG" | "LTR" | "MT";
+export type ProductUnit = "KG" | "LTR" | "MT" | "NOS";
 
 // Backend enum from prisma/schema.prisma
 // - PURCHASED  : only ever bought from vendors
@@ -64,7 +64,10 @@ export interface Product {
     sampleKg?: number;
     equivalentLtr?: number;
   };
-  availableStockKG?:number;
+  availableStockKG?: number;
+  availableStockLTR?: number;
+  availableStockMT?: number;
+  availableStockNOS?: number;
 }
 
 export interface PaginationMeta {

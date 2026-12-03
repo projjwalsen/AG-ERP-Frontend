@@ -64,10 +64,15 @@ function dateInputToIso(d: string): string {
   return `${d}T00:00:00.000Z`;
 }
 
-// Drop empty / whitespace-only fields from a transport object so the
-// payload only carries what the user actually filled in. Matches the
-// curl sample where unused dates are simply omitted ("" would also be
-// accepted, but keeping the payload clean avoids surprising the server).
+const transportDateFields = new Set<keyof PurchaseTransportDetails>([
+  "purchaseOrderDate",
+  "receiptNoteDate",
+  "lrDate",
+  "billOfEntryDate",
+]);
+
+// Drop blank transport fields. A date input left empty must be omitted:
+// Prisma rejects "" for DateTime columns such as lrDate.
 function compactTransport(
   t: PurchaseTransportDetails
 ): PurchaseTransportDetails | undefined {
@@ -76,12 +81,13 @@ function compactTransport(
   (Object.keys(emptyTransport) as Array<keyof PurchaseTransportDetails>).forEach(
     (k) => {
       const v = t[k];
-      if (typeof v === "string" && v.trim() !== "") {
-        cleaned[k] = v.trim();
-        dirty = true;
-      } else if (typeof v === "string") {
-        cleaned[k] = "";
-      }
+      if (typeof v !== "string" || v.trim() === "") return;
+      const value = transportDateFields.has(k)
+        ? dateInputToIso(v.trim())
+        : v.trim();
+      if (!value) return;
+      cleaned[k] = value;
+      dirty = true;
     }
   );
   return dirty ? cleaned : undefined;
