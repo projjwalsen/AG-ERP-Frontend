@@ -11,9 +11,35 @@ import { agencyApi, CreateAgencyPayload } from "@/app/services/agency.service";
 import { metaApi } from "@/app/services/meta.service";
 import { useRouter } from "next/navigation";
 
+// Indian mobile: 10 digits starting 6-9, optionally prefixed with
+// +91, 91, or 0. Spaces and hyphens are ignored.
+function validateMobileNumber(value?: string): string {
+  const raw = (value || "").trim();
+  if (!raw) return "";
+  const compact = raw.replace(/[\s-]/g, "");
+  return /^(\+91|91|0)?[6-9]\d{9}$/.test(compact)
+    ? ""
+    : "Enter a valid 10-digit mobile number";
+}
+
+// Indian PAN: 5 letters, 4 digits, 1 letter (e.g. ABCDE1234F).
+function validatePanNumber(value?: string): string {
+  const raw = (value || "").trim().toUpperCase();
+  if (!raw) return "";
+  return /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(raw)
+    ? ""
+    : "Enter a valid PAN (e.g. ABCDE1234F)";
+}
+
+interface AgencyFieldErrors {
+  mobileNumber?: string;
+  panNo?: string;
+}
+
 export default function NewAgencyPage() {
   const router = useRouter();
   const { addToast } = useToast();
+  const [errors, setErrors] = React.useState<AgencyFieldErrors>({});
 
   const [loading, setLoading] = React.useState(false);
   const [showConfirm, setShowConfirm] = React.useState(false);
@@ -58,10 +84,28 @@ export default function NewAgencyPage() {
     }
   };
 
+  const validateFields = (values: CreateAgencyPayload): AgencyFieldErrors => {
+    const next: AgencyFieldErrors = {};
+    const mobileError = validateMobileNumber(values.mobileNumber);
+    if (mobileError) next.mobileNumber = mobileError;
+    const panError = validatePanNumber(values.panNo);
+    if (panError) next.panNo = panError;
+    return next;
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name || !form.type) {
       addToast("Name and type are required", "error");
+      return;
+    }
+    const fieldErrors = validateFields(form);
+    setErrors(fieldErrors);
+    if (fieldErrors.mobileNumber || fieldErrors.panNo) {
+      addToast(fieldErrors.mobileNumber || fieldErrors.panNo || "Fix the highlighted fields", "error");
+      document
+        .getElementById(fieldErrors.mobileNumber ? "mobileNumber" : "panNo")
+        ?.focus();
       return;
     }
     setShowConfirm(true);
@@ -153,7 +197,25 @@ export default function NewAgencyPage() {
                 <Input
                   id="panNo"
                   value={form.panNo || ""}
-                  onChange={(e) => setForm({ ...form, panNo: e.target.value.toUpperCase() })}
+                  onChange={(e) => {
+                    const panNo = e.target.value.toUpperCase();
+                    setForm({ ...form, panNo });
+                    // Re-check while typing only once an error is showing,
+                    // so a half-typed PAN doesn't flash an error.
+                    setErrors((prev) =>
+                      prev.panNo
+                        ? { ...prev, panNo: validatePanNumber(panNo) || undefined }
+                        : prev
+                    );
+                  }}
+                  onBlur={() =>
+                    setErrors((prev) => ({
+                      ...prev,
+                      panNo: validatePanNumber(form.panNo) || undefined,
+                    }))
+                  }
+                  error={errors.panNo}
+                  aria-invalid={Boolean(errors.panNo)}
                   className="font-mono uppercase"
                   placeholder="ABCDE1234F"
                   maxLength={10}
@@ -184,9 +246,35 @@ export default function NewAgencyPage() {
                 <Label htmlFor="mobileNumber">Mobile Number</Label>
                 <Input
                   id="mobileNumber"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
                   value={form.mobileNumber || ""}
-                  onChange={(e) => setForm({ ...form, mobileNumber: e.target.value })}
+                  onChange={(e) => {
+                    // Keep only digits, +, spaces and hyphens while typing.
+                    const mobileNumber = e.target.value.replace(/[^\d+\s-]/g, "");
+                    setForm({ ...form, mobileNumber });
+                    setErrors((prev) =>
+                      prev.mobileNumber
+                        ? {
+                            ...prev,
+                            mobileNumber:
+                              validateMobileNumber(mobileNumber) || undefined,
+                          }
+                        : prev
+                    );
+                  }}
+                  onBlur={() =>
+                    setErrors((prev) => ({
+                      ...prev,
+                      mobileNumber:
+                        validateMobileNumber(form.mobileNumber) || undefined,
+                    }))
+                  }
+                  error={errors.mobileNumber}
+                  aria-invalid={Boolean(errors.mobileNumber)}
                   placeholder="+91 9876543210"
+                  maxLength={15}
                 />
               </div>
             </div>

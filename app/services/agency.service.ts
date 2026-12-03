@@ -67,6 +67,29 @@ export const agencyApi = {
     }));
   },
 
+  // Fetch every page for the given filters and return one combined list.
+  // getAll() alone returns a single page (100 rows by default), so callers
+  // that filter the result — e.g. VENDOR/BOTH for a dropdown — would
+  // silently lose records that fall on later pages.
+  async getAllPages(params?: GetAgenciesParams): Promise<{ success: boolean; message: string; data?: AgenciesListResponse }> {
+    const limit = params?.limit ?? 200;
+    const first = await agencyApi.getAll({ ...params, page: 1, limit });
+    if (!first.success || !first.data) return first;
+
+    const agencies = [...(first.data.agencies || [])];
+    const totalPages = first.data.meta?.totalPages ?? 1;
+    for (let page = 2; page <= totalPages; page += 1) {
+      const res = await agencyApi.getAll({ ...params, page, limit });
+      if (res.success && res.data?.agencies) agencies.push(...res.data.agencies);
+    }
+
+    return {
+      success: true,
+      message: first.message,
+      data: { agencies, meta: first.data.meta, pagination: first.data.meta },
+    };
+  },
+
   async getById(agencyId: string): Promise<{ success: boolean; message: string; data?: AgencyResponse }> {
     return apiFetch<AgencyResponse>(`/api/agencies/${agencyId}`);
   },

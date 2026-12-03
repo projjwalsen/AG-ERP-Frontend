@@ -51,20 +51,29 @@ export default function CreatePurchaseOrderPage() {
     const fetchFormData = async () => {
       setLoading(true);
       try {
-        const [branchesRes, agenciesRes, productsRes] = await Promise.all([
+        // Ask the API for VENDOR and BOTH agencies directly, across all
+        // pages. Fetching the unfiltered list first (one page, newest
+        // first) and filtering in the browser dropped older vendors
+        // whenever the agency master grew past that page.
+        const [branchesRes, vendorRes, bothRes, productsRes] = await Promise.all([
           branchApi.getActive(),
-          agencyApi.getAll(),
+          agencyApi.getAllPages({ type: "VENDOR" }),
+          agencyApi.getAllPages({ type: "BOTH" }),
           productApi.getActive(),
         ]);
 
         if (branchesRes.success && branchesRes.data) setBranches(branchesRes.data.branches || []);
-        if (agenciesRes.success && agenciesRes.data) {
-          setAgencies(
-            (agenciesRes.data.agencies || []).filter(
-              (agency: Agency) => agency.type === "VENDOR" || agency.type === "BOTH"
-            )
-          );
-        }
+        const vendorAgencies = [
+          ...(vendorRes.success && vendorRes.data ? vendorRes.data.agencies || [] : []),
+          ...(bothRes.success && bothRes.data ? bothRes.data.agencies || [] : []),
+        ].filter(
+          (agency: Agency) => agency.type === "VENDOR" || agency.type === "BOTH"
+        );
+        setAgencies(
+          [...new Map(vendorAgencies.map((agency) => [agency.id, agency])).values()].sort(
+            (a, b) => a.name.localeCompare(b.name)
+          )
+        );
         if (productsRes.success && productsRes.data) {
           setProducts(Array.isArray(productsRes.data.products) ? productsRes.data.products : []);
         }
@@ -99,6 +108,41 @@ export default function CreatePurchaseOrderPage() {
     value: PurchaseOrderFormItem[K]
   ) => {
     setItems((prev) => prev.map((item) => (item.id === id ? { ...item, [field]: value } : item)));
+  };
+
+  const handleProductSelect = (id: string, productId: string) => {
+    const product = products.find((entry) => entry.id === productId);
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              productId,
+              unit: product?.baseUnit || item.unit,
+            }
+          : item
+      )
+    );
+  };
+
+  const productStock = (product: Product): string | undefined => {
+    const unit = product.operationalUnit || product.baseUnit;
+    const quantity =
+      unit === "LTR"
+        ? product.availableStockLTR
+        : unit === "MT"
+          ? product.availableStockMT
+          : unit === "NOS"
+            ? product.availableStockNOS
+            : product.availableStockKG;
+    if (quantity === undefined || quantity === null) return undefined;
+    return `Stock: ${quantity} ${unit}`;
+  };
+
+  const productDescription = (product: Product): string | undefined => {
+    const sku = product.sku?.trim();
+    const showSku = sku && !/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(sku);
+    return [showSku ? `SKU: ${sku}` : "", productStock(product)].filter(Boolean).join(" · ") || undefined;
   };
 
   const subtotal = React.useMemo(
@@ -237,22 +281,25 @@ export default function CreatePurchaseOrderPage() {
                           <td className="min-w-[360px] px-2 py-3">
                             <DataSelect
                               value={item.productId}
-                              onChange={(value) => {
-                                const product = products.find((p) => p.id === value);
-                                handleItemChange(item.id, "productId", value);
-                                if (product?.baseUnit) handleItemChange(item.id, "unit", product.baseUnit);
-                              }}
+                              onChange={(value) => handleProductSelect(item.id, value)}
                               placeholder="Select Product"
                               required
                               searchable
+                              showDescriptionInTrigger={false}
                               triggerClassName="h-10 px-2 text-base"
                               panelClassName="w-[640px]"
-                              options={products.map<DataSelectOption>((product) => ({
-                                value: product.id,
-                                label: product.name,
-                                description: product.availableStockKG ? `Available Stock: ${product.availableStockKG}` : undefined,
-                                badge: product.baseUnit,
-                              }))}
+                              panelMinWidth={640}
+                              options={products
+                                .filter((product) => product.id)
+                                .map<DataSelectOption>((product) => ({
+                                  value: product.id,
+                                  label: product.name,
+                                  description: productDescription(product),
+                                  badge: product.baseUnit,
+                                  disabled: items.some(
+                                    (other) => other.id !== item.id && other.productId === product.id
+                                  ),
+                                }))}
                             />
                           </td>
                           <td className="px-4 py-3">
@@ -279,6 +326,7 @@ export default function CreatePurchaseOrderPage() {
                                 { value: "KG", label: "KG" },
                                 { value: "LTR", label: "LTR" },
                                 { value: "MT", label: "MT" },
+                                { value: "NOS", label: "NOS" },
                               ]}
                             />
                           </td>
