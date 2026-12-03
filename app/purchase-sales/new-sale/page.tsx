@@ -241,9 +241,23 @@ export default function NewSalePage() {
     return product && product.applicableGST ? Number(product.applicableGST) : null;
   };
 
-  const splitGst = (gst: number | null): { cgst: number; sgst: number; igst: number } => {
+  // GST split rule (same as backend): if the client's state code matches
+  // the branch state code (e.g. 27 = Maharashtra), GST is split equally
+  // into CGST + SGST; otherwise the whole GST is IGST.
+  const selectedAgency = agencies.find((agency) => agency.id === formData.agencyId);
+  const selectedBranch = branches.find((branch) => branch.id === formData.branchId);
+  const isIntraState = Boolean(
+    selectedAgency?.stateCode &&
+      selectedBranch?.stateCode &&
+      selectedAgency.stateCode === selectedBranch.stateCode
+  );
+
+  const splitGst = (
+    gst: number | null
+  ): { cgst: number; sgst: number; igst: number } => {
     if (!gst) return { cgst: 0, sgst: 0, igst: 0 };
-    return { cgst: gst / 2, sgst: gst / 2, igst: 0 };
+    if (isIntraState) return { cgst: gst / 2, sgst: gst / 2, igst: 0 };
+    return { cgst: 0, sgst: 0, igst: gst };
   };
 
   const handleAddItem = () => {
@@ -528,6 +542,9 @@ export default function NewSalePage() {
   const summaryTotals = React.useMemo(() => {
     let totalAmount = 0;
     let totalGSTAmount = 0;
+    let cgstAmount = 0;
+    let sgstAmount = 0;
+    let igstAmount = 0;
 
     items.forEach((item) => {
       if (!item.productId) return;
@@ -536,10 +553,13 @@ export default function NewSalePage() {
         0
       );
       const amount = itemTotal * item.salePrice;
-      const { cgst, sgst } = splitGst(item.gst);
-      const gstAmount = (amount * (cgst + sgst)) / 100;
+      const { cgst, sgst, igst } = splitGst(item.gst);
+      const gstAmount = (amount * (cgst + sgst + igst)) / 100;
       totalAmount += amount;
       totalGSTAmount += gstAmount;
+      cgstAmount += (amount * cgst) / 100;
+      sgstAmount += (amount * sgst) / 100;
+      igstAmount += (amount * igst) / 100;
     });
 
     const totalWithGST = totalAmount + totalGSTAmount;
@@ -552,11 +572,16 @@ export default function NewSalePage() {
     return {
       totalAmount,
       totalGSTAmount,
+      cgstAmount,
+      sgstAmount,
+      igstAmount,
       totalWithGST,
       roundOff,
       roundedTotal,
     };
-  }, [items]);
+    // splitGst closes over isIntraState, so it is a dependency via that flag.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, isIntraState]);
 
   return (
     <div className="p-6 min-h-screen bg-gray-50">
@@ -926,7 +951,7 @@ export default function NewSalePage() {
             {/* Summary Section */}
             <div className="bg-gray-50 rounded-lg p-4 space-y-3 border border-gray-200">
               <h4 className="font-semibold text-gray-900">Invoice Summary</h4>
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-sm">
+              <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-4 text-sm">
                 <div>
                   <p className="text-gray-600">Subtotal Amount</p>
                   <p className="text-lg font-semibold text-gray-900">
@@ -939,6 +964,31 @@ export default function NewSalePage() {
                     ₹ {summaryTotals.totalGSTAmount.toFixed(2)}
                   </p>
                 </div>
+                {formData.agencyId && formData.branchId ? (
+                  isIntraState ? (
+                    <>
+                      <div>
+                        <p className="text-gray-600">CGST</p>
+                        <p className="text-lg font-semibold text-blue-600">
+                          ₹ {summaryTotals.cgstAmount.toFixed(2)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-gray-600">SGST</p>
+                        <p className="text-lg font-semibold text-blue-600">
+                          ₹ {summaryTotals.sgstAmount.toFixed(2)}
+                        </p>
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      <p className="text-gray-600">IGST</p>
+                      <p className="text-lg font-semibold text-blue-600">
+                        ₹ {summaryTotals.igstAmount.toFixed(2)}
+                      </p>
+                    </div>
+                  )
+                ) : null}
                 <div>
                   <p className="text-gray-600">Total Amount (with GST)</p>
                   <p className="text-lg font-semibold text-green-600">

@@ -56,11 +56,13 @@ export interface PurchaseOrderInvoiceEntry {
   agency: {
     id: string;
     name: string;
+    stateCode?: string | null;
   };
   branch: {
     id: string;
     name: string;
     code?: string | null;
+    stateCode?: string | null;
   };
   items: PurchaseOrderInvoiceEntryItem[];
 }
