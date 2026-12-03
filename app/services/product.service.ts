@@ -71,10 +71,18 @@ export interface UpdateProductPayload {
 }
 
 // Raw API response types
+// The active-list endpoint is the lightweight dropdown feed; unlike the full
+// list endpoint it can return the product name under `productName` (the same
+// key used by the ledger / purchase-order APIs) instead of `name`.
+interface RawActiveProduct extends Omit<Product, "name"> {
+  name?: string;
+  productName?: string;
+}
+
 interface RawActiveProductsResponse {
   success: boolean;
   message: string;
-  data?: Product[] | { products: Product[] };
+  data?: RawActiveProduct[] | { products: RawActiveProduct[] };
 }
 
 export const productApi = {
@@ -102,9 +110,17 @@ export const productApi = {
   // Backend may return active products as either a direct array or wrapped object.
   async getActive(): Promise<{ success: boolean; message: string; data?: { products: Product[] } }> {
     const response: RawActiveProductsResponse = await apiFetch(`/api/products/active-list`);
-    const products = Array.isArray(response.data)
+    const rawProducts = Array.isArray(response.data)
       ? response.data
       : response.data?.products ?? [];
+
+    // Normalize the name so every product dropdown can rely on `product.name`,
+    // whichever key the endpoint used. Fall back to the SKU (always shown in
+    // the dropdown description) rather than rendering a blank option.
+    const products: Product[] = rawProducts.map((p) => ({
+      ...p,
+      name: p.name?.trim() || p.productName?.trim() || p.sku || p.id,
+    }));
 
     return {
       success: response.success,

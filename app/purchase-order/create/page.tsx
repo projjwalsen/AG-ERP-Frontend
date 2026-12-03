@@ -288,18 +288,20 @@ export default function CreatePurchaseOrderPage() {
                               showDescriptionInTrigger={false}
                               triggerClassName="h-10 px-2 text-base"
                               panelClassName="w-[640px]"
-                              panelMinWidth={640}
-                              options={products
-                                .filter((product) => product.id)
-                                .map<DataSelectOption>((product) => ({
-                                  value: product.id,
-                                  label: product.name,
-                                  description: productDescription(product),
-                                  badge: product.baseUnit,
-                                  disabled: items.some(
-                                    (other) => other.id !== item.id && other.productId === product.id
-                                  ),
-                                }))}
+                              options={products.map<DataSelectOption>((product) => ({
+                                value: product.id,
+                                label: product.name || product.sku || product.id,
+                                description:
+                                  [
+                                    product.sku ? `SKU: ${product.sku}` : null,
+                                    product.availableStockKG != null
+                                      ? `Available Stock: ${product.availableStockKG}`
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" • ") || undefined,
+                                badge: product.baseUnit,
+                              }))}
                             />
                           </td>
                           <td className="px-4 py-3">
