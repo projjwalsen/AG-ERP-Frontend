@@ -22,18 +22,19 @@ import {
   fetchAllDebitCreditNotes,
   rejectDebitCreditNote,
 } from "@/app/store/debitCreditNotesSlice";
-import type { DebitCreditNote, DebitCreditNoteSourceType, DebitCreditNoteType } from "@/app/types/debitCreditNote";
+import type { DebitCreditNote, DebitCreditNoteType } from "@/app/types/debitCreditNote";
 import { downloadBlob } from "@/lib/download";
 import { hasModulePermission } from "@/lib/usePermissions";
 
-type DebitCreditNotesTab = "purchase" | "sale";
-
-function tabToSourceType(tab: DebitCreditNotesTab): DebitCreditNoteSourceType {
-  return tab === "sale" ? "SALE" : "PURCHASE";
-}
+// Tabs are note-type based, same as the main Debit / Credit Notes list.
+// A note's type and its source (purchase/sale invoice) are independent on
+// the create page, so pending must filter by type only — coupling
+// PURCHASE->DEBIT_NOTE / SALE->CREDIT_NOTE here hid every PURCHASE credit
+// note (and SALE debit note) from approvals.
+type DebitCreditNotesTab = "debit" | "credit";
 
 function tabToNoteType(tab: DebitCreditNotesTab): DebitCreditNoteType {
-  return tab === "sale" ? "CREDIT_NOTE" : "DEBIT_NOTE";
+  return tab === "credit" ? "CREDIT_NOTE" : "DEBIT_NOTE";
 }
 
 export default function PendingDebitCreditNotesPage() {
@@ -55,7 +56,10 @@ function PendingDebitCreditNotesContent() {
   const canApprove = hasModulePermission(userPermissions, "SALE", "APPROVE");
 
   const tabFromUrl = searchParams?.get("tab");
-  const activeTab: DebitCreditNotesTab = tabFromUrl === "sale" ? "sale" : "purchase";
+  // "credit" comes from the main list's Pending Approvals button; "sale" is
+  // kept for old links that used the previous purchase/sale tabs.
+  const activeTab: DebitCreditNotesTab =
+    tabFromUrl === "credit" || tabFromUrl === "sale" ? "credit" : "debit";
   const [currentTab, setCurrentTab] = React.useState<DebitCreditNotesTab>(activeTab);
   const [searchTerm, setSearchTerm] = React.useState("");
   const [currentPage, setCurrentPage] = React.useState(1);
@@ -69,15 +73,14 @@ function PendingDebitCreditNotesContent() {
   const [pdfLoading, setPdfLoading] = React.useState(false);
   const [downloadLoading, setDownloadLoading] = React.useState(false);
 
-  async function fetchPendingNotes(sourceType: DebitCreditNotesTab = currentTab, page = currentPage) {
+  async function fetchPendingNotes(tab: DebitCreditNotesTab = currentTab, page = currentPage) {
     try {
       await dispatch(
         fetchAllDebitCreditNotes({
           page,
           limit: 10,
           status: "PENDING",
-          sourceType: tabToSourceType(sourceType),
-          type: tabToNoteType(sourceType),
+          type: tabToNoteType(tab),
         })
       ).unwrap();
     } catch (err: unknown) {
@@ -113,12 +116,12 @@ function PendingDebitCreditNotesContent() {
   }, [notes, searchTerm]);
 
   const handleTabChange = (value: string) => {
-    const nextTab: DebitCreditNotesTab = value === "sale" ? "sale" : "purchase";
+    const nextTab: DebitCreditNotesTab = value === "credit" ? "credit" : "debit";
     setCurrentTab(nextTab);
     setCurrentPage(1);
 
     const params = new URLSearchParams(Array.from(searchParams?.entries() ?? []));
-    if (nextTab === "purchase") params.delete("tab");
+    if (nextTab === "debit") params.delete("tab");
     else params.set("tab", nextTab);
 
     const query = params.toString();
@@ -277,18 +280,18 @@ function PendingDebitCreditNotesContent() {
 
       <Tabs value={currentTab} onValueChange={handleTabChange} className="w-full">
         <TabsList className="mb-6 grid w-full max-w-md grid-cols-2 bg-gray-100">
-          <TabsTrigger value="purchase" className="flex items-center gap-2">
+          <TabsTrigger value="debit" className="flex items-center gap-2">
             <Receipt className="h-4 w-4" />
-            Purchase
+            Debit Note
           </TabsTrigger>
-          <TabsTrigger value="sale" className="flex items-center gap-2">
+          <TabsTrigger value="credit" className="flex items-center gap-2">
             <Receipt className="h-4 w-4" />
-            Sale
+            Credit Note
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="purchase">{pendingList}</TabsContent>
-        <TabsContent value="sale">{pendingList}</TabsContent>
+        <TabsContent value="debit">{pendingList}</TabsContent>
+        <TabsContent value="credit">{pendingList}</TabsContent>
       </Tabs>
 
       <Dialog open={approveModal.open} onOpenChange={(open) => !open && setApproveModal({ open: false, note: null })}>
