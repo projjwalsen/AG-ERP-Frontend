@@ -249,8 +249,16 @@ export default function CreatePurchaseOrderPage() {
                               panelClassName="w-[640px]"
                               options={products.map<DataSelectOption>((product) => ({
                                 value: product.id,
-                                label: product.name,
-                                description: product.availableStockKG ? `Available Stock: ${product.availableStockKG}` : undefined,
+                                label: product.name || product.sku || product.id,
+                                description:
+                                  [
+                                    product.sku ? `SKU: ${product.sku}` : null,
+                                    product.availableStockKG != null
+                                      ? `Available Stock: ${product.availableStockKG}`
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" • ") || undefined,
                                 badge: product.baseUnit,
                               }))}
                             />
