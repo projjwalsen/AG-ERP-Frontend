@@ -62,6 +62,7 @@ export interface PurchaseOrderInvoiceEntry {
     id: string;
     name: string;
     code?: string | null;
+    gstin?: string | null;
     stateCode?: string | null;
   };
   items: PurchaseOrderInvoiceEntryItem[];
