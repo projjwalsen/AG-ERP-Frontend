@@ -55,7 +55,7 @@ function dateInputToIso(d: string): string {
 
 interface FormState {
   branchId: string;
-  type: "" | JournalHeadType;
+  type: "" | "INWARD" | "OUTWARD";
   journalHeadId: string;
   categoryId: string;
   amount: number;
@@ -147,9 +147,12 @@ export default function NewJournalPage() {
     }
 
     const linkedHead = journalHeads.find((h) => h.id === form.journalHeadId);
-    if (linkedHead && linkedHead.type && linkedHead.type !== "BOTH" && linkedHead.type !== form.type) {
+    if (
+      !linkedHead?.type ||
+      (linkedHead.type !== "BOTH" && linkedHead.type !== form.type)
+    ) {
       addToast(
-        `Selected head is ${linkedHead.type}; please pick a ${form.type} head`,
+        `Selected head must be ${form.type} or BOTH`,
         "error"
       );
       return;
@@ -171,6 +174,7 @@ export default function NewJournalPage() {
         branchId: form.branchId,
         journalHeadId: form.journalHeadId,
         categoryId: form.categoryId || null,
+        direction: form.type as "INWARD" | "OUTWARD",
         amount: Number(form.amount),
         paymentMode: form.paymentMode,
         paymentThrough: form.paymentThrough,
@@ -196,18 +200,37 @@ export default function NewJournalPage() {
 
   const resetForm = () => setForm(initialForm);
 
-  const headOptions: DataSelectOption[] = form.type
-    ? journalHeads
-        .filter((h) => !h.type || h.type === "BOTH" || h.type === form.type)
-        .map((h) => ({
-          value: h.id,
-          label: getJournalHeadPath(h, journalHeads),
-          description: h.ledger
-            ? `${h.ledger.code ?? ""}${h.ledger.name ? " • " + h.ledger.name : ""}`
-            : undefined,
-          badge: h.type || undefined,
-        }))
-    : [];
+  // INWARD → INWARD + BOTH; OUTWARD → OUTWARD + BOTH.
+  // BOTH heads are sorted to the top so they are not buried under a long
+  // same-direction list.
+  const headOptions: DataSelectOption[] = React.useMemo(() => {
+    if (!form.type) return [];
+    const direction = form.type;
+    const matches = journalHeads.filter((h) => {
+      const headType = String(h.type || "").toUpperCase().trim();
+      return headType === "BOTH" || headType === direction;
+    });
+    matches.sort((a, b) => {
+      const aBoth = String(a.type || "").toUpperCase() === "BOTH" ? 0 : 1;
+      const bBoth = String(b.type || "").toUpperCase() === "BOTH" ? 0 : 1;
+      if (aBoth !== bBoth) return aBoth - bBoth;
+      return getJournalHeadPath(a, journalHeads).localeCompare(
+        getJournalHeadPath(b, journalHeads)
+      );
+    });
+    return matches.map((h) => {
+      const headType = String(h.type || "").toUpperCase().trim();
+      const path = getJournalHeadPath(h, journalHeads);
+      return {
+        value: h.id,
+        label: headType ? `${path} (${headType})` : path,
+        description: h.ledger
+          ? `${h.ledger.code ?? ""}${h.ledger.name ? " • " + h.ledger.name : ""}`
+          : undefined,
+        badge: headType || undefined,
+      };
+    });
+  }, [form.type, journalHeads]);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -312,7 +335,7 @@ export default function NewJournalPage() {
                       ? "Select type first"
                       : loadingHeads
                       ? "Loading heads..."
-                      : `Select ${form.type} Journal Head`
+                      : `Select ${form.type} or BOTH head`
                   }
                   required
                   searchable
@@ -322,6 +345,12 @@ export default function NewJournalPage() {
                   options={headOptions}
                   disabled={!form.type || loadingHeads}
                 />
+                {form.type && !loadingHeads && (
+                  <p className="text-xs text-gray-500">
+                    Showing {headOptions.length} heads ({form.type} + BOTH). BOTH
+                    heads are listed first.
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2">

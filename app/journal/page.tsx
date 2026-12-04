@@ -1073,7 +1073,10 @@ function JournalFormModal({
   const { addToast } = useToast();
   const [loading, setLoading] = React.useState(false);
   const [showConfirm, setShowConfirm] = React.useState(false);
-  const [form, setForm] = React.useState<CreateJournalPayload & { type: "" | "INWARD" | "OUTWARD" | "BOTH" }>({
+  type JournalFormState = Omit<CreateJournalPayload, "type" | "direction"> & {
+    type: "" | "INWARD" | "OUTWARD";
+  };
+  const [form, setForm] = React.useState<JournalFormState>({
     branchId: "",
     journalHeadId: "",
     type: "",
@@ -1091,12 +1094,14 @@ function JournalFormModal({
     if (!open) return;
     if (journal && mode === "edit") {
       const head = journalHeads.find((h) => h.id === journal.journalHeadId);
+      const direction =
+        journal.direction ||
+        (head?.type === "INWARD" || head?.type === "OUTWARD" ? head.type : "");
       setForm({
         branchId: journal.branchId,
         journalHeadId: journal.journalHeadId,
-        // Drives which heads populate the picker. Pre-populate from the
-        // linked head so editing an existing journal keeps the right side.
-        type: head?.type ?? "",
+        // Drives which heads populate the picker.
+        type: direction,
         amount: Number(journal.amount) || 0,
         paymentMode: journal.paymentMode,
         paymentThrough: journal.paymentThrough,
@@ -1131,11 +1136,13 @@ function JournalFormModal({
       addToast("Journal Head is required", "error");
       return;
     }
-    // Sanity-check: selected head must match the chosen type, otherwise the
-    // backend will reject it with a type-mismatch error.
+    // INWARD/OUTWARD direction must match the head (BOTH is always allowed).
     const linkedHead = journalHeads.find((h) => h.id === form.journalHeadId);
-    if (linkedHead && linkedHead.type && linkedHead.type !== "BOTH" && linkedHead.type !== form.type) {
-      addToast(`Selected head is ${linkedHead.type}; please pick a ${form.type} head`, "error");
+    if (
+      !linkedHead?.type ||
+      (linkedHead.type !== "BOTH" && linkedHead.type !== form.type)
+    ) {
+      addToast(`Selected head must be ${form.type} or BOTH`, "error");
       return;
     }
     if (!form.amount || form.amount <= 0) {
@@ -1152,6 +1159,7 @@ function JournalFormModal({
       const payload = {
         branchId: form.branchId,
         journalHeadId: form.journalHeadId,
+        direction: form.type as "INWARD" | "OUTWARD",
         amount: Number(form.amount),
         paymentMode: form.paymentMode,
         paymentThrough: form.paymentThrough,
@@ -1262,22 +1270,42 @@ function JournalFormModal({
               clearable
               disablePortal
               panelClassName="w-full"
-              // Without a chosen type, no heads render — keeps the user from
-              // booking a journal whose head side disagrees with the head.
+              // INWARD → INWARD + BOTH; OUTWARD → OUTWARD + BOTH.
+              // BOTH heads sorted first so they are easy to find.
               options={form.type
-                ? journalHeads
-                    .filter((h) => !h.type || h.type === "BOTH" || h.type === form.type)
-                    .map<DataSelectOption>((h) => ({
-                      value: h.id,
-                      label: getJournalHeadPath(h, journalHeads),
-                      description: h.ledger
-                        ? `${h.ledger.code ?? ""}${h.ledger.name ? " • " + h.ledger.name : ""}`
-                        : undefined,
-                      badge: h.type || undefined,
-                    }))
+                ? [...journalHeads]
+                    .filter((h) => {
+                      const headType = String(h.type || "").toUpperCase().trim();
+                      return headType === "BOTH" || headType === form.type;
+                    })
+                    .sort((a, b) => {
+                      const aBoth = String(a.type || "").toUpperCase() === "BOTH" ? 0 : 1;
+                      const bBoth = String(b.type || "").toUpperCase() === "BOTH" ? 0 : 1;
+                      if (aBoth !== bBoth) return aBoth - bBoth;
+                      return getJournalHeadPath(a, journalHeads).localeCompare(
+                        getJournalHeadPath(b, journalHeads)
+                      );
+                    })
+                    .map<DataSelectOption>((h) => {
+                      const headType = String(h.type || "").toUpperCase().trim();
+                      const path = getJournalHeadPath(h, journalHeads);
+                      return {
+                        value: h.id,
+                        label: headType ? `${path} (${headType})` : path,
+                        description: h.ledger
+                          ? `${h.ledger.code ?? ""}${h.ledger.name ? " • " + h.ledger.name : ""}`
+                          : undefined,
+                        badge: headType || undefined,
+                      };
+                    })
                 : []}
               disabled={!form.type}
             />
+            {form.type && (
+              <p className="text-xs text-gray-500">
+                Lists {form.type} and BOTH heads (BOTH first).
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -1518,17 +1546,17 @@ function JournalHeadFormModal({
   const [showConfirm, setShowConfirm] = React.useState(false);
   const [form, setForm] = React.useState<CreateJournalHeadPayload>({
     name: "",
-    type: null,
+    type: "INWARD",
   });
 
   React.useEffect(() => {
     if (journalHead && mode === "edit") {
       setForm({
         name: journalHead.name,
-        type: journalHead.type ?? null,
+        type: journalHead.type || "INWARD",
       });
     } else {
-      setForm({ name: "", type: null });
+      setForm({ name: "", type: "INWARD" });
     }
   }, [journalHead, mode, open]);
 
@@ -1536,6 +1564,10 @@ function JournalHeadFormModal({
     e.preventDefault();
     if (!form.name.trim()) {
       addToast("Name is required", "error");
+      return;
+    }
+    if (!form.type) {
+      addToast("Type is required (INWARD, OUTWARD, or BOTH)", "error");
       return;
     }
     setShowConfirm(true);
@@ -1547,8 +1579,7 @@ function JournalHeadFormModal({
     try {
       const payload = {
         name: form.name.trim(),
-        // null clears a previous type on edit; omit-equivalent on create
-        type: form.type ?? null,
+        type: form.type,
       };
 
       const res = mode === "create"
@@ -1594,25 +1625,25 @@ function JournalHeadFormModal({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="jh-type">Type (optional)</Label>
+            <Label htmlFor="jh-type">Type *</Label>
             <select
               id="jh-type"
-              value={form.type ?? ""}
+              value={form.type}
               onChange={(e) =>
                 setForm({
                   ...form,
-                  type: (e.target.value || null) as CreateJournalHeadPayload["type"],
+                  type: e.target.value as CreateJournalHeadPayload["type"],
                 })
               }
               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
+              required
             >
-              <option value="">None</option>
               <option value="INWARD">Inward</option>
               <option value="OUTWARD">Outward</option>
               <option value="BOTH">Both</option>
             </select>
             <p className="text-xs text-gray-500">
-              Optional. Leave as None unless this head should always be Inward, Outward, or Both. Journal vouchers pick the direction when posting.
+              BOTH heads can be used on either Inward or Outward journal vouchers.
             </p>
           </div>
 
