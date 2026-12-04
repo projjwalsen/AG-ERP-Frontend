@@ -30,14 +30,15 @@ export interface GetJournalsParams {
 
 export interface CreateJournalHeadPayload {
   name: string;
-  type?: JournalDirection;
+  /** Optional. Omit or pass null so the head is not locked to INWARD/OUTWARD. */
+  type?: JournalDirection | null;
   headType?: JournalHeadLevel;
   parentId?: string | null;
 }
 
 export interface UpdateJournalHeadPayload {
   name?: string;
-  type?: JournalDirection;
+  type?: JournalDirection | null;
   headType?: JournalHeadLevel;
   parentId?: string | null;
   isActive?: boolean;

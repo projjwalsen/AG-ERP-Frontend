@@ -1,7 +1,7 @@
 // Journal Types - matches backend API contract
 
-export type JournalHeadType = "INWARD" | "OUTWARD";
-export type JournalDirection = JournalHeadType | "BOTH";
+export type JournalHeadType = "INWARD" | "OUTWARD" | "BOTH";
+export type JournalDirection = JournalHeadType;
 export type JournalHeadLevel = "PARENT" | "SUBHEAD";
 
 export type JournalStatus = "PENDING" | "APPROVED" | "REJECTED";
@@ -46,7 +46,8 @@ export interface VoucherSummary {
 export interface JournalHead {
   id: string;
   name: string;
-  type: JournalDirection;
+  /** Optional. When unset, the journal voucher supplies INWARD/OUTWARD. */
+  type?: JournalDirection | null;
   headType?: JournalHeadLevel;
   parentId?: string | null;
   parent?: Pick<JournalHead, "id" | "name" | "parentId"> | null;

@@ -30,7 +30,7 @@ export default function NewJournalHeadPage() {
   const [loading, setLoading] = React.useState(false);
   const [form, setForm] = React.useState<CreateJournalHeadPayload>({
     name: "",
-    type: "INWARD",
+    type: null,
     headType: "PARENT",
     parentId: null,
   });
@@ -78,7 +78,8 @@ export default function NewJournalHeadPage() {
     try {
       const response = await journalHeadApi.create({
         name,
-        type: form.type,
+        // Omit type when unset so the head is not locked to INWARD/OUTWARD.
+        ...(form.type ? { type: form.type } : {}),
         headType: form.headType,
         parentId: form.parentId || null,
       });
@@ -163,17 +164,46 @@ export default function NewJournalHeadPage() {
                 </div>
               </div>
 
-              {/* <div className="space-y-2">
-                <Label>Direction</Label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(["INWARD", "OUTWARD", "BOTH"] as JournalHeadType[]).map((type) => (
-                    <button key={type} type="button" disabled={loading} onClick={() => setForm({ ...form, type })}
-                      className={`h-10 rounded-lg border text-sm font-medium transition-colors ${form.type === type ? "border-indigo-500 bg-indigo-50 text-indigo-700" : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"}`}>
-                      {type}
-                    </button>
-                  ))}
+              <div className="space-y-2">
+                <Label>Type (optional)</Label>
+                <div className="grid grid-cols-4 gap-2">
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => setForm({ ...form, type: null })}
+                    className={
+                      "h-10 rounded-lg border text-sm font-medium transition-colors " +
+                      (!form.type
+                        ? "border-indigo-500 bg-indigo-50 text-indigo-700"
+                        : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50")
+                    }
+                  >
+                    None
+                  </button>
+                  {(["INWARD", "OUTWARD", "BOTH"] as JournalHeadType[]).map((type) => {
+                    const active = form.type === type;
+                    return (
+                      <button
+                        key={type}
+                        type="button"
+                        disabled={loading}
+                        onClick={() => setForm({ ...form, type })}
+                        className={
+                          "h-10 rounded-lg border text-sm font-medium transition-colors " +
+                          (active
+                            ? "border-indigo-500 bg-indigo-50 text-indigo-700"
+                            : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50")
+                        }
+                      >
+                        {type}
+                      </button>
+                    );
+                  })}
                 </div>
-              </div> */}
+                <p className="text-xs text-gray-500">
+                  Leave as None unless this head should always be Inward, Outward, or Both. Journal vouchers can still pick the direction later.
+                </p>
+              </div>
 
               <div className="space-y-2">
                 <Label htmlFor="journal-head-parent">Parent Head</Label>

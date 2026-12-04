@@ -187,12 +187,13 @@ function JournalCategoriesTab() {
   }, [loadCategories]);
 
   React.useEffect(() => {
-    journalHeadApi.list({ headType: "SUBHEAD", isActive: true })
+    // Categories can link to any main head or subhead.
+    journalHeadApi.list({ isActive: true })
       .then((response) => {
         if (response.success) setHeads(response.data?.journalHeads ?? []);
-        else addToast(response.message || "Failed to load journal subheads", "error");
+        else addToast(response.message || "Failed to load journal heads", "error");
       })
-      .catch((error: any) => addToast(error?.message || "Failed to load journal subheads", "error"));
+      .catch((error: any) => addToast(error?.message || "Failed to load journal heads", "error"));
   }, [addToast]);
 
   const openEdit = (category: JournalCategory) => {
@@ -277,7 +278,7 @@ function JournalCategoriesTab() {
         <Input
           value={categorySearch}
           onChange={(event) => setCategorySearch(event.target.value)}
-          placeholder="Search categories or linked subheads..."
+          placeholder="Search categories or linked heads..."
           className="pl-9"
           aria-label="Search journal categories"
         />
@@ -289,7 +290,7 @@ function JournalCategoriesTab() {
           ) : (
             <div className="overflow-x-auto"><table className="w-full"><thead><tr className="border-b bg-gray-50">
               <th className="px-4 py-3 text-left text-xs font-medium uppercase text-gray-500">Category</th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase text-gray-500">Linked Subhead</th>
+              <th className="px-4 py-3 text-left text-xs font-medium uppercase text-gray-500">Linked Head</th>
               <th className="px-4 py-3 text-left text-xs font-medium uppercase text-gray-500">Status</th>
               <th className="px-4 py-3 text-right text-xs font-medium uppercase text-gray-500">Actions</th>
             </tr></thead><tbody className="divide-y divide-gray-100">
@@ -328,13 +329,13 @@ function JournalCategoriesTab() {
               <Input id="edit-category-name" value={editName} onChange={(event) => setEditName(event.target.value)} disabled={saving} autoFocus />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="edit-category-head">Journal subhead</Label>
+              <Label htmlFor="edit-category-head">Journal head (optional)</Label>
               <DataSelect
                 id="edit-category-head"
                 value={editHeadId}
                 onChange={setEditHeadId}
                 options={headOptions}
-                placeholder="Select journal subhead"
+                placeholder="Select main head or subhead"
                 searchable
                 clearable
                 disablePortal
@@ -887,6 +888,7 @@ function JournalHeadsTab() {
           <option value="">All Types</option>
           <option value="INWARD">Inward</option>
           <option value="OUTWARD">Outward</option>
+          <option value="BOTH">Both</option>
         </select>
         <Button variant="outline" size="sm" onClick={fetchHeads}>
           <RefreshCw className="h-4 w-4" />
@@ -936,9 +938,22 @@ function JournalHeadsTab() {
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <Badge variant={h.type === "INWARD" ? "success" : "error"} className={h.type === "INWARD" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}>
-                          {h.type}
-                        </Badge>
+                        {h.type ? (
+                          <Badge
+                            variant={h.type === "INWARD" ? "success" : h.type === "OUTWARD" ? "error" : "outline"}
+                            className={
+                              h.type === "INWARD"
+                                ? "bg-green-100 text-green-700"
+                                : h.type === "OUTWARD"
+                                  ? "bg-red-100 text-red-700"
+                                  : "bg-gray-100 text-gray-700"
+                            }
+                          >
+                            {h.type}
+                          </Badge>
+                        ) : (
+                          <span className="text-sm text-gray-400">—</span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-sm max-w-xl">
                         {h.ledger ? (
@@ -1503,17 +1518,17 @@ function JournalHeadFormModal({
   const [showConfirm, setShowConfirm] = React.useState(false);
   const [form, setForm] = React.useState<CreateJournalHeadPayload>({
     name: "",
-    type: "INWARD",
+    type: null,
   });
 
   React.useEffect(() => {
     if (journalHead && mode === "edit") {
       setForm({
         name: journalHead.name,
-        type: journalHead.type,
+        type: journalHead.type ?? null,
       });
     } else {
-      setForm({ name: "", type: "INWARD" });
+      setForm({ name: "", type: null });
     }
   }, [journalHead, mode, open]);
 
@@ -1521,10 +1536,6 @@ function JournalHeadFormModal({
     e.preventDefault();
     if (!form.name.trim()) {
       addToast("Name is required", "error");
-      return;
-    }
-    if (!form.type) {
-      addToast("Type is required", "error");
       return;
     }
     setShowConfirm(true);
@@ -1536,7 +1547,8 @@ function JournalHeadFormModal({
     try {
       const payload = {
         name: form.name.trim(),
-        type: form.type,
+        // null clears a previous type on edit; omit-equivalent on create
+        type: form.type ?? null,
       };
 
       const res = mode === "create"
@@ -1582,19 +1594,25 @@ function JournalHeadFormModal({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="jh-type">Type *</Label>
+            <Label htmlFor="jh-type">Type (optional)</Label>
             <select
               id="jh-type"
-              value={form.type}
-              onChange={(e) => setForm({ ...form, type: e.target.value as any })}
+              value={form.type ?? ""}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  type: (e.target.value || null) as CreateJournalHeadPayload["type"],
+                })
+              }
               className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
-              required
             >
+              <option value="">None</option>
               <option value="INWARD">Inward</option>
               <option value="OUTWARD">Outward</option>
+              <option value="BOTH">Both</option>
             </select>
             <p className="text-xs text-gray-500">
-              INWARD: money coming in (Debit Cash/Bank, Credit head). OUTWARD: money going out (Debit head, Credit Cash/Bank).
+              Optional. Leave as None unless this head should always be Inward, Outward, or Both. Journal vouchers pick the direction when posting.
             </p>
           </div>
 
@@ -1667,9 +1685,22 @@ function ViewJournalHeadModal({
             </div>
             <div>
               <p className="text-xs text-gray-500 uppercase">Type</p>
-              <Badge variant={journalHead.type === "INWARD" ? "success" : "error"} className={journalHead.type === "INWARD" ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}>
-                {journalHead.type}
-              </Badge>
+              {journalHead.type ? (
+                <Badge
+                  variant={journalHead.type === "INWARD" ? "success" : journalHead.type === "OUTWARD" ? "error" : "outline"}
+                  className={
+                    journalHead.type === "INWARD"
+                      ? "bg-green-100 text-green-700"
+                      : journalHead.type === "OUTWARD"
+                        ? "bg-red-100 text-red-700"
+                        : "bg-gray-100 text-gray-700"
+                  }
+                >
+                  {journalHead.type}
+                </Badge>
+              ) : (
+                <p className="font-medium text-gray-500">None</p>
+              )}
             </div>
             <div>
               <p className="text-xs text-gray-500 uppercase">Status</p>
