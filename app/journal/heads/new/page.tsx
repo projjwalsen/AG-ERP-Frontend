@@ -30,7 +30,7 @@ export default function NewJournalHeadPage() {
   const [loading, setLoading] = React.useState(false);
   const [form, setForm] = React.useState<CreateJournalHeadPayload>({
     name: "",
-    type: null,
+    type: "INWARD",
     headType: "PARENT",
     parentId: null,
   });
@@ -69,6 +69,10 @@ export default function NewJournalHeadPage() {
       addToast("Name is required", "error");
       return;
     }
+    if (!form.type) {
+      addToast("Type is required (INWARD, OUTWARD, or BOTH)", "error");
+      return;
+    }
     if (form.headType === "SUBHEAD" && !form.parentId) {
       addToast("Parent head is required for a subhead", "error");
       return;
@@ -78,8 +82,7 @@ export default function NewJournalHeadPage() {
     try {
       const response = await journalHeadApi.create({
         name,
-        // Omit type when unset so the head is not locked to INWARD/OUTWARD.
-        ...(form.type ? { type: form.type } : {}),
+        type: form.type,
         headType: form.headType,
         parentId: form.parentId || null,
       });
@@ -165,21 +168,8 @@ export default function NewJournalHeadPage() {
               </div>
 
               <div className="space-y-2">
-                <Label>Type (optional)</Label>
-                <div className="grid grid-cols-4 gap-2">
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() => setForm({ ...form, type: null })}
-                    className={
-                      "h-10 rounded-lg border text-sm font-medium transition-colors " +
-                      (!form.type
-                        ? "border-indigo-500 bg-indigo-50 text-indigo-700"
-                        : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50")
-                    }
-                  >
-                    None
-                  </button>
+                <Label>Type *</Label>
+                <div className="grid grid-cols-3 gap-2">
                   {(["INWARD", "OUTWARD", "BOTH"] as JournalHeadType[]).map((type) => {
                     const active = form.type === type;
                     return (
@@ -201,7 +191,7 @@ export default function NewJournalHeadPage() {
                   })}
                 </div>
                 <p className="text-xs text-gray-500">
-                  Leave as None unless this head should always be Inward, Outward, or Both. Journal vouchers can still pick the direction later.
+                  BOTH heads can be used on either Inward or Outward journal vouchers.
                 </p>
               </div>
 

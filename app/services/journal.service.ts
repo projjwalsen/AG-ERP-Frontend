@@ -30,15 +30,14 @@ export interface GetJournalsParams {
 
 export interface CreateJournalHeadPayload {
   name: string;
-  /** Optional. Omit or pass null so the head is not locked to INWARD/OUTWARD. */
-  type?: JournalDirection | null;
+  type: JournalDirection;
   headType?: JournalHeadLevel;
   parentId?: string | null;
 }
 
 export interface UpdateJournalHeadPayload {
   name?: string;
-  type?: JournalDirection | null;
+  type?: JournalDirection;
   headType?: JournalHeadLevel;
   parentId?: string | null;
   isActive?: boolean;
@@ -48,6 +47,9 @@ export interface CreateJournalPayload {
   branchId: string;
   journalHeadId: string;
   categoryId?: string | null;
+  /** Voucher direction: INWARD or OUTWARD (also accepted as `type`). */
+  direction?: "INWARD" | "OUTWARD";
+  type?: "INWARD" | "OUTWARD";
   amount: number;
   paymentMode: PaymentMode;
   paymentThrough?: PaymentType;
@@ -59,6 +61,8 @@ export interface UpdateJournalPayload {
   branchId?: string;
   journalHeadId?: string;
   categoryId?: string | null;
+  direction?: "INWARD" | "OUTWARD";
+  type?: "INWARD" | "OUTWARD";
   amount?: number;
   paymentMode?: PaymentMode;
   paymentThrough?: PaymentType;

@@ -46,8 +46,8 @@ export interface VoucherSummary {
 export interface JournalHead {
   id: string;
   name: string;
-  /** Optional. When unset, the journal voucher supplies INWARD/OUTWARD. */
-  type?: JournalDirection | null;
+  /** Required on create: INWARD, OUTWARD, or BOTH. */
+  type: JournalDirection;
   headType?: JournalHeadLevel;
   parentId?: string | null;
   parent?: Pick<JournalHead, "id" | "name" | "parentId"> | null;
@@ -78,6 +78,8 @@ export interface Journal {
   branchId: string;
   journalHeadId: string;
   amount: number;
+  /** Voucher money direction (INWARD / OUTWARD). */
+  direction?: "INWARD" | "OUTWARD" | null;
   paymentMode: PaymentMode;
   paymentThrough?: PaymentType;
   remarks?: string | null;
