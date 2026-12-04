@@ -24,12 +24,13 @@ export default function NewJournalCategoryPage() {
   const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
-    journalHeadApi.list({ headType: "SUBHEAD", isActive: true })
+    // Show every active main head and subhead so a category can link to either.
+    journalHeadApi.list({ isActive: true })
       .then((response) => {
         if (response.success) setHeads(response.data?.journalHeads ?? []);
-        else addToast(response.message || "Failed to load subheads", "error");
+        else addToast(response.message || "Failed to load journal heads", "error");
       })
-      .catch((error: any) => addToast(error?.message || "Failed to load subheads", "error"))
+      .catch((error: any) => addToast(error?.message || "Failed to load journal heads", "error"))
       .finally(() => setLoadingHeads(false));
   }, [addToast]);
 
@@ -60,18 +61,26 @@ export default function NewJournalCategoryPage() {
     }
   };
 
-  const headOptions: DataSelectOption[] = heads.map((head) => ({
-    value: head.id,
-    label: getJournalHeadPath(head, heads),
-    badge: head.type ?? undefined,
-  }));
+  const headOptions: DataSelectOption[] = [...heads]
+    .sort((a, b) => {
+      // Main heads first, then subheads; alphabetical within each group.
+      const level = (a.headType === "SUBHEAD" ? 1 : 0) - (b.headType === "SUBHEAD" ? 1 : 0);
+      if (level !== 0) return level;
+      return getJournalHeadPath(a, heads).localeCompare(getJournalHeadPath(b, heads));
+    })
+    .map((head) => ({
+      value: head.id,
+      label: getJournalHeadPath(head, heads),
+      description: head.headType === "SUBHEAD" ? "Subhead" : "Main head",
+      badge: head.type ?? undefined,
+    }));
 
   return (
     <div className="min-h-screen w-full bg-gray-50">
       <div className="p-6">
         <PageHeader
           title="Create Journal Category"
-          description="Add a category and optionally link it to a journal subhead"
+          description="Add a category and optionally link it to a main head or subhead"
           breadcrumbs={[{ label: "Journals", href: "/journal" }, { label: "Create Category" }]}
           actions={<Link href="/journal"><Button variant="outline" className="gap-2"><ArrowLeft className="h-4 w-4" />Back to Journals</Button></Link>}
         />
@@ -90,12 +99,12 @@ export default function NewJournalCategoryPage() {
                 <Input id="journal-category-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Staff Dress" required disabled={loading} />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="journal-category-head">Journal Subhead</Label>
+                <Label htmlFor="journal-category-head">Journal Head (optional)</Label>
                 <DataSelect
                   id="journal-category-head"
                   value={journalHeadId}
                   onChange={(value) => setJournalHeadId(value)}
-                  placeholder={loadingHeads ? "Loading subheads..." : "Select subhead (optional)"}
+                  placeholder={loadingHeads ? "Loading journal heads..." : "Select main head or subhead (optional)"}
                   options={headOptions}
                   searchable
                   clearable
@@ -103,7 +112,9 @@ export default function NewJournalCategoryPage() {
                   panelClassName="w-full"
                   disabled={loading || loadingHeads}
                 />
-                <p className="text-xs text-gray-500">Categories may only be linked to SUBHEAD journal heads.</p>
+                <p className="text-xs text-gray-500">
+                  Link to any main head or subhead. Leave blank to create an unlinked category.
+                </p>
               </div>
             </CardContent>
           </Card>
