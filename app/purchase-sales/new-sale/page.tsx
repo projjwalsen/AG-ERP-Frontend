@@ -93,6 +93,19 @@ function compactTransport(
   return dirty ? cleaned : undefined;
 }
 
+// The branch state code is read from the first two digits of the branch
+// GSTIN (e.g. "27..." = Maharashtra) — it is never assumed or hardcoded.
+// Only when the branch has no usable GSTIN do we fall back to its stored
+// stateCode.
+function getBranchStateCode(branch?: {
+  gstin?: string | null;
+  stateCode?: string | null;
+} | null): string | undefined {
+  const fromGstin = branch?.gstin?.trim().slice(0, 2);
+  if (fromGstin && /^\d{2}$/.test(fromGstin)) return fromGstin;
+  return branch?.stateCode?.trim() || undefined;
+}
+
 export default function NewSalePage() {
   const router = useRouter();
   const { addToast } = useToast();
@@ -242,14 +255,15 @@ export default function NewSalePage() {
   };
 
   // GST split rule (same as backend): if the client's state code matches
-  // the branch state code (e.g. 27 = Maharashtra), GST is split equally
-  // into CGST + SGST; otherwise the whole GST is IGST.
+  // the branch state code — taken from the first two digits of the branch
+  // GSTIN — GST is split equally into CGST + SGST; otherwise the whole
+  // GST is IGST.
   const selectedAgency = agencies.find((agency) => agency.id === formData.agencyId);
   const selectedBranch = branches.find((branch) => branch.id === formData.branchId);
+  const agencyStateCode = selectedAgency?.stateCode?.trim() || undefined;
+  const branchStateCode = getBranchStateCode(selectedBranch);
   const isIntraState = Boolean(
-    selectedAgency?.stateCode &&
-      selectedBranch?.stateCode &&
-      selectedAgency.stateCode === selectedBranch.stateCode
+    agencyStateCode && branchStateCode && agencyStateCode === branchStateCode
   );
 
   const splitGst = (
