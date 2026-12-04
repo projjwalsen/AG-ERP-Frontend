@@ -232,6 +232,16 @@ export default function NewJournalPage() {
     });
   }, [form.type, journalHeads]);
 
+  // Only categories linked to the selected journal head.
+  const categoryOptions = React.useMemo(() => {
+    if (!form.journalHeadId) return [];
+    return categories.filter(
+      (category) =>
+        (category.journalHeadId || category.journalHead?.id) ===
+        form.journalHeadId
+    );
+  }, [categories, form.journalHeadId]);
+
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="p-6">
@@ -303,7 +313,12 @@ export default function NewJournalPage() {
                           key={t}
                           type="button"
                           onClick={() =>
-                            setForm({ ...form, type: t, journalHeadId: "" })
+                            setForm({
+                              ...form,
+                              type: t,
+                              journalHeadId: "",
+                              categoryId: "",
+                            })
                           }
                           className={
                             "h-10 rounded-lg border text-sm font-medium transition-colors " +
@@ -329,7 +344,9 @@ export default function NewJournalPage() {
                 <DataSelect
                   id="journal-head"
                   value={form.journalHeadId}
-                  onChange={(v) => setForm({ ...form, journalHeadId: v })}
+                  onChange={(v) =>
+                    setForm({ ...form, journalHeadId: v, categoryId: "" })
+                  }
                   placeholder={
                     !form.type
                       ? "Select type first"
@@ -360,13 +377,27 @@ export default function NewJournalPage() {
                   value={form.categoryId}
                   onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
                   className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm"
-                  disabled={loading}
+                  disabled={loading || !form.journalHeadId}
                 >
-                  <option value="">Select category (optional)</option>
-                  {categories.map((category) => (
-                    <option key={category.id} value={category.id}>{category.name}</option>
+                  <option value="">
+                    {!form.journalHeadId
+                      ? "Select journal head first"
+                      : categoryOptions.length === 0
+                        ? "No categories linked to this head"
+                        : "Select category (optional)"}
+                  </option>
+                  {categoryOptions.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
                   ))}
                 </select>
+                {form.journalHeadId && (
+                  <p className="text-xs text-gray-500">
+                    Only categories linked to the selected head are listed
+                    ({categoryOptions.length}).
+                  </p>
+                )}
               </div>
             </CardContent>
           </Card>

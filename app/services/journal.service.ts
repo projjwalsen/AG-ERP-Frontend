@@ -125,10 +125,11 @@ export interface JournalCategoryPayload {
 }
 
 export const journalCategoryApi = {
-  async list(params?: { search?: string; isActive?: boolean }) {
+  async list(params?: { search?: string; isActive?: boolean; journalHeadId?: string }) {
     const query = new URLSearchParams();
     if (params?.search) query.set("search", params.search);
     if (params?.isActive !== undefined) query.set("isActive", String(params.isActive));
+    if (params?.journalHeadId) query.set("journalHeadId", params.journalHeadId);
     const suffix = query.toString() ? `?${query}` : "";
     return apiFetch<{ categories: JournalCategory[] }>(`/api/journal/categories${suffix}`);
   },
