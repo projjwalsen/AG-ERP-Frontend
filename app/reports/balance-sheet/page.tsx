@@ -8,6 +8,7 @@ export default function SystemBalanceSheetPage() {
     <FinancialStatementReportPage
       kind="BALANCE_SHEET"
       collapsible
+      unrestrictedDates
       load={({ startDate, endDate }) =>
         reportApi.getBalanceSheetReport({
           startDate,
