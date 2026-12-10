@@ -14,6 +14,9 @@ import { Badge } from "@/components/ui/badge";
 import {
   Tabs, TabsList, TabsTrigger, TabsContent,
 } from "@/components/ui/tabs";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
 import {
@@ -29,9 +32,26 @@ import {
   SuspenseTransactionRow,
   CompanyLedgerResponse,
 } from "@/app/types/ledger";
+import { Branch } from "@/app/types/branch";
+import { branchApi } from "@/app/services/branch.service";
 import { formatCurrency } from "@/lib/utils";
 import { downloadFile } from "@/lib/download";
 import { useRouter } from "next/navigation";
+
+function resolveDefaultBranchId(branches: Branch[]): string {
+  const maharashtra = branches.find((branch) => {
+    const name = branch.name?.toLowerCase() || "";
+    const code = branch.code?.toLowerCase() || "";
+    const state = branch.state?.toLowerCase() || "";
+    return (
+      name.includes("maharashtra") ||
+      code.includes("maharashtra") ||
+      code.includes("-mh") ||
+      state === "maharashtra"
+    );
+  });
+  return maharashtra?.id || branches[0]?.id || "";
+}
 
 type BranchCategory = "ACCOUNTING_LEDGER" | "CASH" | "GST" | "DEBTORS" | "CREDITORS";
 // Agency ledger categories — Sundry Debtors/Creditors are intentionally
@@ -71,6 +91,7 @@ function FinancialLedgerContent() {
   const dispatch = useAppDispatch();
   const router = useRouter();
   const { addToast } = useToast();
+  const { user } = useAppSelector((state) => state.auth);
   const {
     financialLedgers,
     suspenseData,
@@ -81,6 +102,13 @@ function FinancialLedgerContent() {
     isCompanyLedgerLoading,
     companyLedgerError,
   } = useAppSelector((state) => state.ledger);
+
+  const isAllBranchAccess = user?.branchAccessType === "ALL";
+  const isFixedBranch = user?.branchAccessType === "SELECTED" && !!user?.branchId;
+  const [branches, setBranches] = React.useState<Branch[]>([]);
+  const [agencyBranchId, setAgencyBranchId] = React.useState<string>(
+    () => (isFixedBranch ? user!.branchId! : "")
+  );
 
   // Three tabs - AGENCY is the default.
   // Tab selection is persisted across navigations to/from detail pages:
@@ -146,6 +174,38 @@ function FinancialLedgerContent() {
   const [startDate, setStartDate] = React.useState<string>("");
   const [endDate, setEndDate] = React.useState<string>("");
 
+  // Load branches for AGENCY branch filter. Prefer Maharashtra when present.
+  React.useEffect(() => {
+    let active = true;
+    branchApi
+      .getActive()
+      .then((res) => {
+        if (!active) return;
+        const list = res.success && res.data?.branches ? res.data.branches : [];
+        setBranches(list);
+
+        if (isFixedBranch && user?.branchId) {
+          setAgencyBranchId(user.branchId);
+          return;
+        }
+
+        setAgencyBranchId((prev) => {
+          if (prev && list.some((branch) => branch.id === prev)) return prev;
+          return resolveDefaultBranchId(list);
+        });
+      })
+      .catch(() => {
+        /* swallow — dropdown stays empty and backend Maharashtra fallback still applies */
+        if (isFixedBranch && user?.branchId) {
+          setAgencyBranchId(user.branchId);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isFixedBranch, user]);
+
   // ===== Company-ledger fetch =====
   const fetchCompany = React.useCallback(
     async (sd: string, ed: string, page: number) => {
@@ -173,7 +233,7 @@ function FinancialLedgerContent() {
   }, [activeTab, startDate, endDate, currentPage, fetchCompany]);
 
   const fetchList = React.useCallback(
-    async (view: LedgerView, page: number, search: string) => {
+    async (view: LedgerView, page: number, search: string, branchId?: string) => {
       try {
         await dispatch(
           fetchAllFinancialLedgers({
@@ -181,6 +241,7 @@ function FinancialLedgerContent() {
             page,
             limit: 25,
             ...(search.trim() ? { search: search.trim() } : {}),
+            ...(view === "AGENCY" && branchId ? { branchId } : {}),
           })
         ).unwrap();
       } catch (err: any) {
@@ -190,13 +251,19 @@ function FinancialLedgerContent() {
     [dispatch, addToast]
   );
 
-  // Refetch the shared list whenever tab, page, or search changes. Company
-  // has its own paginated endpoint and must not call get-all?view=COMPANY.
+  // Refetch the shared list whenever tab, page, search, or AGENCY branch changes.
+  // Company has its own paginated endpoint and must not call get-all?view=COMPANY.
+  // For AGENCY, wait until a branch is resolved so the first request is scoped.
   React.useEffect(() => {
-    if (activeTab !== "COMPANY") {
-      fetchList(activeTab, currentPage, searchTerm);
-    }
-  }, [activeTab, currentPage, searchTerm, fetchList]);
+    if (activeTab === "COMPANY") return;
+    if (activeTab === "AGENCY" && !agencyBranchId) return;
+    fetchList(
+      activeTab,
+      currentPage,
+      searchTerm,
+      activeTab === "AGENCY" ? agencyBranchId : undefined
+    );
+  }, [activeTab, currentPage, searchTerm, agencyBranchId, fetchList]);
 
   const handleTabChange = (value: string) => {
     setActiveTab(value as LedgerView);
@@ -209,6 +276,11 @@ function FinancialLedgerContent() {
     setCurrentPage(1);
   };
 
+  const handleAgencyBranchChange = (value: string) => {
+    setAgencyBranchId(value);
+    setCurrentPage(1);
+  };
+
   const handleExport = async () => {
     setExporting(true);
     try {
@@ -217,6 +289,9 @@ function FinancialLedgerContent() {
           export: "true",
           view: activeTab,
           ...(searchTerm.trim() ? { search: searchTerm.trim() } : {}),
+          ...(activeTab === "AGENCY" && agencyBranchId
+            ? { branchId: agencyBranchId }
+            : {}),
         }).toString()}`,
         `ledger_${activeTab.toLowerCase()}.xlsx`
       );
@@ -452,7 +527,41 @@ function FinancialLedgerContent() {
               </Button>
             </div>
           ) : (
-            <div className="flex flex-col md:flex-row md:items-center gap-3">
+            <div className="flex flex-col md:flex-row md:items-end gap-3">
+              {activeTab === "AGENCY" && (
+                <div className="w-full md:w-72">
+                  <label className="block text-xs font-medium text-gray-500 uppercase mb-1">
+                    Branch
+                  </label>
+                  {isFixedBranch ? (
+                    <div className="flex items-center gap-2 px-3 py-2 text-sm rounded-md border border-gray-200 bg-gray-50 text-gray-700">
+                      <Building2 className="h-3.5 w-3.5 text-gray-500" />
+                      <span className="truncate">
+                        {branches.find((b) => b.id === agencyBranchId)?.name ||
+                          user?.branchId ||
+                          "Your branch"}
+                      </span>
+                    </div>
+                  ) : (
+                    <Select
+                      value={agencyBranchId || undefined}
+                      onValueChange={handleAgencyBranchChange}
+                      disabled={!isAllBranchAccess && branches.length <= 1}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select branch" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {branches.map((branch) => (
+                          <SelectItem key={branch.id} value={branch.id}>
+                            {branch.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </div>
+              )}
               <div className="flex-1">
                 <label className="block text-xs font-medium text-gray-500 uppercase mb-1">Search</label>
                 <div className="relative">
@@ -474,7 +583,7 @@ function FinancialLedgerContent() {
               <Button
                 variant="outline"
                 size="sm"
-                className="gap-1.5 md:self-end"
+                className="gap-1.5"
                 onClick={handleExport}
                 loading={exporting}
               >
