@@ -13,7 +13,10 @@ import { createPurchase } from "@/app/store/purchasesSlice";
 import { agencyApi } from "@/app/services/agency.service";
 import { productApi } from "@/app/services/product.service";
 import { branchApi } from "@/app/services/branch.service";
-import type { PurchaseTransportDetails } from "@/app/services/purchase.service";
+import {
+  purchaseApi,
+  type PurchaseTransportDetails,
+} from "@/app/services/purchase.service";
 import {
   purchaseOrderApi,
   type PurchaseOrderInvoiceEntry,
@@ -23,6 +26,7 @@ import { Product } from "@/app/types/product";
 import { Branch } from "@/app/types/branch";
 import { useRouter } from "next/navigation";
 import { AdvanceSummaryCard } from "@/app/transactions/components/AdvanceSummaryCard";
+import { FileDropzone } from "@/components/ui/file-dropzone";
 
 interface PurchaseItem {
   id: string;
@@ -119,6 +123,7 @@ export default function NewPurchasePage() {
   const [invoiceEntry, setInvoiceEntry] = React.useState<PurchaseOrderInvoiceEntry | null>(null);
   const [invoiceEntryLoading, setInvoiceEntryLoading] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
+  const [attachmentFile, setAttachmentFile] = React.useState<File | null>(null);
 
   const [voucherType, setVoucherType] = React.useState<"PURCHASE" | "RCM_PURCHASE">("PURCHASE");
 
@@ -313,6 +318,11 @@ export default function NewPurchasePage() {
       return;
     }
 
+    if (attachmentFile && attachmentFile.size > 10 * 1024 * 1024) {
+      addToast("Attachment must be 10MB or smaller", "error");
+      return;
+    }
+
     setLoading(true);
     try {
       // Round-off is derived from the unrounded grand total below in
@@ -321,7 +331,7 @@ export default function NewPurchasePage() {
       // < 0.5, positive if it's ≥ 0.5).
       const compactTransport$1 = compactTransport(transport);
 
-      await dispatch(
+      const created = await dispatch(
         createPurchase({
           agencyId: formData.agencyId,
           branchId: formData.branchId,
@@ -348,6 +358,23 @@ export default function NewPurchasePage() {
               })),
         })
       ).unwrap();
+
+      if (attachmentFile && created?.id) {
+        try {
+          await purchaseApi.uploadAttachment(created.id, attachmentFile);
+        } catch (uploadErr: unknown) {
+          const uploadMsg =
+            uploadErr instanceof Error
+              ? uploadErr.message
+              : "Attachment upload failed";
+          addToast(
+            `Purchase created, but attachment upload failed: ${uploadMsg}`,
+            "error"
+          );
+          router.push("/purchase-sales");
+          return;
+        }
+      }
 
       addToast("Purchase created successfully", "success");
       router.push("/purchase-sales");
@@ -961,16 +988,16 @@ export default function NewPurchasePage() {
               </div>
             </div>
 
-            {/* Remarks */}
-            {/* <div className="space-y-2">
-              <Label htmlFor="remarks">Remarks</Label>
-              <Textarea
-                id="remarks"
-                value={formData.remarks}
-                onChange={(e) => setFormData({ ...formData, remarks: e.target.value })}
-                rows={3}
+            <div className="space-y-2">
+              <Label htmlFor="purchaseAttachment">Invoice Attachment (PDF / Excel)</Label>
+              <FileDropzone
+                id="purchaseAttachment"
+                value={attachmentFile}
+                onChange={setAttachmentFile}
+                onError={(message) => addToast(message, "error")}
+                helperText="Optional. Max 10MB. Uploaded after the invoice is created."
               />
-            </div> */}
+            </div>
 
             {/* Actions */}
             <div className="flex items-center gap-3 pt-4">

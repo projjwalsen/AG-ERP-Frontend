@@ -101,6 +101,11 @@ export interface Purchase {
   createdBy?: PurchaseUser;
   createdAt: string;
   updatedAt?: string;
+  hasAttachment?: boolean;
+  attachmentOriginalName?: string | null;
+  attachmentMimeType?: string | null;
+  attachmentSizeBytes?: number | null;
+  attachmentUploadedAt?: string | null;
 }
 
 export interface PaginationMeta {

@@ -105,6 +105,11 @@ export interface Sales {
   createdBy?: SalesUser;
   createdAt: string;
   updatedAt?: string;
+  hasAttachment?: boolean;
+  attachmentOriginalName?: string | null;
+  attachmentMimeType?: string | null;
+  attachmentSizeBytes?: number | null;
+  attachmentUploadedAt?: string | null;
   invoiceDate?: string;
   otherReference?: string;
   roundOffAmount?: string;

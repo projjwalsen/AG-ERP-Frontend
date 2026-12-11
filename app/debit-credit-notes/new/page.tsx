@@ -115,10 +115,9 @@ function NewDebitCreditNoteContent() {
     [taxableAmount, gstAmounts]
   );
 
-  // GST type follows the place of supply: agency state == branch state ->
-  // CGST + SGST, different states -> IGST. The selected invoice is the
-  // authority (the note is created against its agency/branch); before an
-  // invoice is chosen, the agency/branch filters are used instead.
+  // GST type follows place of supply from agency/branch (or the linked
+  // invoice's agency/branch when one is selected): same state -> CGST+SGST,
+  // different states -> IGST.
   const agencyState =
     gstStateCode(selectedInvoice?.agency) ??
     gstStateCode(agencies.find((agency) => agency.id === (selectedInvoice?.agency?.id ?? agencyId)));
@@ -190,14 +189,28 @@ function NewDebitCreditNoteContent() {
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
 
-    if (!selectedInvoice) {
-      addToast("Please select an invoice", "error");
+    const resolvedAgencyId = selectedInvoice?.agency?.id || agencyId;
+    const resolvedBranchId = selectedInvoice?.branch?.id || branchId;
+
+    if (!resolvedAgencyId || !resolvedBranchId) {
+      addToast(
+        selectedInvoice
+          ? "Selected invoice does not include agency or branch details"
+          : "Agency and Branch are required",
+        "error"
+      );
       return;
     }
 
-    if (!selectedInvoice.agency?.id || !selectedInvoice.branch?.id) {
-      addToast("Selected invoice does not include agency or branch details", "error");
-      return;
+    if (selectedInvoice) {
+      if (selectedInvoice.agency?.id && selectedInvoice.agency.id !== resolvedAgencyId) {
+        addToast("Selected invoice belongs to another agency", "error");
+        return;
+      }
+      if (selectedInvoice.branch?.id && selectedInvoice.branch.id !== resolvedBranchId) {
+        addToast("Selected invoice belongs to another branch", "error");
+        return;
+      }
     }
 
     const trimmedDescription = description.trim();
@@ -221,10 +234,15 @@ function NewDebitCreditNoteContent() {
         createDebitCreditNote({
           type: noteType,
           sourceType,
-          agencyId: selectedInvoice.agency.id,
-          branchId: selectedInvoice.branch.id,
-          saleId: sourceType === "SALE" ? selectedInvoice.id : undefined,
-          purchaseId: sourceType === "PURCHASE" ? selectedInvoice.id : undefined,
+          agencyId: resolvedAgencyId,
+          branchId: resolvedBranchId,
+          // Only send invoice ids when linked — omit both for unlinked notes.
+          ...(sourceType === "SALE" && selectedInvoice
+            ? { saleId: selectedInvoice.id }
+            : {}),
+          ...(sourceType === "PURCHASE" && selectedInvoice
+            ? { purchaseId: selectedInvoice.id }
+            : {}),
           noteDate: dateInputToIso(noteDate),
           narration: narration.trim() || undefined,
           gstPercent: Number(gstPercent) || 0,
@@ -257,7 +275,10 @@ function NewDebitCreditNoteContent() {
           Back to Debit / Credit Notes
         </Button>
         <h1 className="text-2xl font-bold text-gray-900">Create {sourceLabel} Debit / Credit Note</h1>
-        <p className="mt-1 text-sm text-gray-500">Choose an approved {sourceLabel.toLowerCase()} invoice and create a pending adjustment note</p>
+        <p className="mt-1 text-sm text-gray-500">
+          Create a pending adjustment note. Optionally link an approved {sourceLabel.toLowerCase()}{" "}
+          invoice so this note can be tracked against that invoice.
+        </p>
       </div>
 
       <Card className="w-full">
@@ -297,7 +318,7 @@ function NewDebitCreditNoteContent() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="branch">Branch Filter</Label>
+                <Label htmlFor="branch">Branch *</Label>
                 <DataSelect
                   id="branch"
                   value={branchId}
@@ -305,7 +326,8 @@ function NewDebitCreditNoteContent() {
                     setBranchId(value);
                     setInvoiceId("");
                   }}
-                  placeholder="All Branches"
+                  placeholder="Select Branch"
+                  required
                   searchable
                   clearable
                   panelClassName="w-[420px]"
@@ -317,7 +339,7 @@ function NewDebitCreditNoteContent() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="agency">{sourceType === "SALE" ? "Client" : "Vendor"} Filter</Label>
+                <Label htmlFor="agency">{sourceType === "SALE" ? "Client" : "Vendor"} *</Label>
                 <DataSelect
                   id="agency"
                   value={agencyId}
@@ -325,7 +347,8 @@ function NewDebitCreditNoteContent() {
                     setAgencyId(value);
                     setInvoiceId("");
                   }}
-                  placeholder="All Agencies"
+                  placeholder={sourceType === "SALE" ? "Select Client" : "Select Vendor"}
+                  required
                   searchable
                   clearable
                   panelClassName="w-[460px]"
@@ -338,19 +361,24 @@ function NewDebitCreditNoteContent() {
                 />
               </div>
               <div className="space-y-2 md:col-span-2">
-                <Label htmlFor="invoice">Invoice *</Label>
+                <Label htmlFor="invoice">Invoice (optional)</Label>
                 <DataSelect
                   id="invoice"
                   value={invoiceId}
                   onChange={(value) => {
                     setInvoiceId(value);
                     const invoice = invoices.find((item) => item.id === value);
+                    if (invoice?.agency?.id) setAgencyId(invoice.agency.id);
+                    if (invoice?.branch?.id) setBranchId(invoice.branch.id);
                     if (invoice?.narration && !narration) {
                       setNarration(invoice.narration);
                     }
                   }}
-                  placeholder={invoicesLoading ? "Loading invoices..." : "Select Invoice"}
-                  required
+                  placeholder={
+                    invoicesLoading
+                      ? "Loading invoices..."
+                      : `Optional — link an approved ${sourceLabel.toLowerCase()} invoice`
+                  }
                   searchable
                   clearable
                   disabled={invoicesLoading}
@@ -365,6 +393,10 @@ function NewDebitCreditNoteContent() {
                   }}
                   placeholder="Search invoice number or agency"
                 />
+                <p className="text-xs text-gray-500">
+                  Leave blank for an unlinked note. Existing notes without an invoice stay valid.
+                  Selecting an invoice tracks this debit/credit note against that invoice.
+                </p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="noteDate">Note Date</Label>
@@ -456,7 +488,7 @@ function NewDebitCreditNoteContent() {
                       ? `Agency state ${agencyState} · Branch state ${branchState} → ${detectedGstMode === "IGST" ? "IGST only" : "CGST + SGST only"}`
                       : (selectedInvoice || agencyId) && !agencyState
                         ? "This agency has no GSTIN/state code on its master — choose the GST type manually."
-                        : "Auto-detects from the agency and branch state codes once an invoice is selected."}
+                        : "Auto-detects from the agency and branch state codes once agency/branch (or an invoice) is selected."}
                   </p>
                 </div>
               </div>

@@ -16,7 +16,10 @@ import { productApi } from "@/app/services/product.service";
 import { branchApi } from "@/app/services/branch.service";
 import { bankApi, type BankAccount } from "@/app/services/bank.service";
 import { inventoryApi } from "@/app/services/inventory.service";
-import type { SaleTransportDetails } from "@/app/services/sales.service";
+import {
+  salesApi,
+  type SaleTransportDetails,
+} from "@/app/services/sales.service";
 import {
   salesOrderApi,
   type SalesOrderInvoiceEntry,
@@ -27,6 +30,7 @@ import { Branch } from "@/app/types/branch";
 import type { AvailableBatch } from "@/app/types/inventory";
 import { useRouter } from "next/navigation";
 import { AdvanceSummaryCard } from "@/app/transactions/components/AdvanceSummaryCard";
+import { FileDropzone } from "@/components/ui/file-dropzone";
 
 /**
  * Per-product card carries a list of (batchId, quantity) allocations.
@@ -126,6 +130,7 @@ export default function NewSalePage() {
     [key: string]: boolean;
   }>({});
   const [loading, setLoading] = React.useState(false);
+  const [attachmentFile, setAttachmentFile] = React.useState<File | null>(null);
   const [bankAccounts, setBankAccounts] = React.useState<BankAccount[]>([]);
   const [salesOrders, setSalesOrders] = React.useState<
     { id: string; soNo: string; soDate?: string; agency?: { name?: string } }[]
@@ -633,13 +638,18 @@ export default function NewSalePage() {
       return;
     }
 
+    if (attachmentFile && attachmentFile.size > 10 * 1024 * 1024) {
+      addToast("Attachment must be 10MB or smaller", "error");
+      return;
+    }
+
     setLoading(true);
     try {
       // Round-off is computed from the unrounded grand total in
       // `summaryTotals` — the user doesn't fill it in. We always send
       // the auto-derived value to the backend.
 
-      await dispatch(
+      const created = await dispatch(
         createSale({
           salesOrderId: selectedSalesOrderId || undefined,
           agencyId: formData.agencyId,
@@ -676,6 +686,23 @@ export default function NewSalePage() {
           })),
         })
       ).unwrap();
+
+      if (attachmentFile && created?.id) {
+        try {
+          await salesApi.uploadAttachment(created.id, attachmentFile);
+        } catch (uploadErr: unknown) {
+          const uploadMsg =
+            uploadErr instanceof Error
+              ? uploadErr.message
+              : "Attachment upload failed";
+          addToast(
+            `Sales invoice created, but attachment upload failed: ${uploadMsg}`,
+            "error"
+          );
+          router.push("/purchase-sales?tab=sale");
+          return;
+        }
+      }
 
       addToast("Sales invoice created successfully", "success");
       router.push("/purchase-sales?tab=sale");
@@ -1562,18 +1589,16 @@ export default function NewSalePage() {
               />
             </div>
 
-            {/* Remarks */}
-            {/* <div className="space-y-2">
-              <Label htmlFor="remarks">Remarks</Label>
-              <Textarea
-                id="remarks"
-                value={formData.remarks}
-                onChange={(e) =>
-                  setFormData({ ...formData, remarks: e.target.value })
-                }
-                rows={3}
+            <div className="space-y-2">
+              <Label htmlFor="saleAttachment">Invoice Attachment (PDF / Excel)</Label>
+              <FileDropzone
+                id="saleAttachment"
+                value={attachmentFile}
+                onChange={setAttachmentFile}
+                onError={(message) => addToast(message, "error")}
+                helperText="Optional. Max 10MB. Uploaded after the invoice is created."
               />
-            </div> */}
+            </div>
 
             {/* Actions */}
             <div className="flex items-center gap-3 pt-4">

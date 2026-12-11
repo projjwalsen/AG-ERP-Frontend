@@ -1,6 +1,14 @@
 // Purchase API Service - matches backend API contract
-import { apiFetch } from "./api";
+import { apiFetch, API_BASE_URL } from "./api";
 import { Purchase, PurchasesListResponse } from "../types/purchase";
+
+export type InvoiceAttachmentMeta = {
+  hasAttachment: boolean;
+  attachmentOriginalName?: string | null;
+  attachmentMimeType?: string | null;
+  attachmentSizeBytes?: number | null;
+  attachmentUploadedAt?: string | null;
+};
 
 export interface GetPurchasesParams {
   page?: number;
@@ -120,5 +128,50 @@ export const purchaseApi = {
       method: "PATCH",
       body: { remarks: payload.remarks },
     });
+  },
+
+  // POST /api/purchases/:purchaseId/attachment
+  async uploadAttachment(
+    purchaseId: string,
+    file: File
+  ): Promise<{ success: boolean; message: string; data?: InvoiceAttachmentMeta }> {
+    const form = new FormData();
+    form.append("file", file);
+
+    const response = await fetch(`${API_BASE_URL}/api/purchases/${purchaseId}/attachment`, {
+      method: "POST",
+      credentials: "include",
+      body: form,
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({
+        message: `HTTP error! status: ${response.status}`,
+      }));
+      throw new Error(errorData.message || `HTTP error! status: ${response.status}`);
+    }
+
+    return response.json();
+  },
+
+  // GET /api/purchases/:purchaseId/attachment (inline view)
+  async viewAttachment(purchaseId: string): Promise<{ blob: Blob; filename: string }> {
+    const response = await fetch(`${API_BASE_URL}/api/purchases/${purchaseId}/attachment`, {
+      method: "GET",
+      credentials: "include",
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({
+        message: `HTTP error! status: ${response.status}`,
+      }));
+      throw new Error(errorData.message || `HTTP error! status: ${response.status}`);
+    }
+
+    const blob = await response.blob();
+    const disposition = response.headers.get("Content-Disposition") || "";
+    const match = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
+    const filename = match ? decodeURIComponent(match[1]) : `purchase-${purchaseId}-attachment`;
+    return { blob, filename };
   },
 };
