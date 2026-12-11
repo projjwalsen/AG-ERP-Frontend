@@ -7,6 +7,7 @@ import {
   PurchaseOrderStatus,
 } from "../types/purchase-order";
 import type { ProductUnit } from "../types/product";
+import type { OrderAdvanceSummary } from "../types/transaction";
 
 export interface GetPurchaseOrdersParams {
   page?: number;
@@ -66,6 +67,7 @@ export interface PurchaseOrderInvoiceEntry {
     stateCode?: string | null;
   };
   items: PurchaseOrderInvoiceEntryItem[];
+  advanceSummary?: OrderAdvanceSummary;
 }
 
 function unwrapPurchaseOrder(data?: PurchaseOrder | PurchaseOrderResponse) {

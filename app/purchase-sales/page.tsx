@@ -75,14 +75,24 @@ function PurchaseSalesContent() {
             Manage purchase invoices, sales invoices, and approvals
           </p>
         </div>
-        <Button
-          variant="outline"
-          className="w-fit gap-2 border-blue-500 text-blue-600 hover:bg-blue-50"
-          onClick={() => router.push("/purchase-order")}
-        >
-          <ArrowLeftRight className="h-4 w-4" />
-          Purchase Order
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            className="w-fit gap-2 border-blue-500 text-blue-600 hover:bg-blue-50"
+            onClick={() => router.push("/purchase-order")}
+          >
+            <ArrowLeftRight className="h-4 w-4" />
+            Purchase Order
+          </Button>
+          <Button
+            variant="outline"
+            className="w-fit gap-2 border-emerald-500 text-emerald-600 hover:bg-emerald-50"
+            onClick={() => router.push("/sales-order")}
+          >
+            <Receipt className="h-4 w-4" />
+            Sales Order
+          </Button>
+        </div>
       </div>
 
       <Tabs value={defaultTab} onValueChange={handleTabChange} className="w-full">

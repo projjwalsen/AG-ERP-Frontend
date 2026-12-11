@@ -9,6 +9,7 @@ import {
   TransactionDirection,
   GetTransactionsParams,
   CreateTransactionPayload,
+  CreateAdvancePayload,
   UpdateTransactionPayload,
   OutstandingInvoice,
   FifoPreviewResponse,
@@ -56,6 +57,7 @@ export const transactionApi = {
     if (params?.status) queryParams.append("status", params.status);
     if (params?.direction) queryParams.append("direction", params.direction);
     if (params?.paymentType) queryParams.append("paymentType", params.paymentType);
+    if (params?.settlementType) queryParams.append("settlementType", params.settlementType);
     if (params?.suspenseAccount !== undefined) {
       queryParams.append("suspenseAccount", String(params.suspenseAccount));
     }
@@ -83,6 +85,20 @@ export const transactionApi = {
     payload: CreateTransactionPayload
   ): Promise<{ success: boolean; message: string; data?: TransactionResponse }> {
     return apiFetch<TransactionResponse>("api/transactions/create", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  /**
+   * POST /api/transactions/advance
+   * Advance Payment (OUTWARD + purchaseOrderId) or Advance Receipt
+   * (INWARD + salesOrderId). Settlement is LUMPSUM | THIRD_PARTY only.
+   */
+  async createAdvance(
+    payload: CreateAdvancePayload
+  ): Promise<{ success: boolean; message: string; data?: TransactionResponse }> {
+    return apiFetch<TransactionResponse>("api/transactions/advance", {
       method: "POST",
       body: payload,
     });
@@ -204,6 +220,7 @@ export const transactionApi = {
     if (params?.status) queryParams.append("status", params.status);
     if (params?.direction) queryParams.append("direction", params.direction);
     if (params?.paymentType) queryParams.append("paymentType", params.paymentType);
+    if (params?.settlementType) queryParams.append("settlementType", params.settlementType);
     if (params?.suspenseAccount !== undefined) {
       queryParams.append("suspenseAccount", String(params.suspenseAccount));
     }

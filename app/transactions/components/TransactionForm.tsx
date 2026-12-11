@@ -11,6 +11,7 @@ import {
   Receipt,
   Layers,
   Landmark,
+  Users,
 } from "lucide-react";
 import {
   Card,
@@ -77,7 +78,7 @@ interface TransactionFormProps {
    */
   outstandingInvoices: OutstandingInvoice[];
   /**
-   * Latest FIFO projection for the Lumpsum settlement. When
+   * Latest FIFO projection for Third Party settlement. When
    * `canProceed` is false (or `reason` is set) the form shows a warning
    * strip and disables submit. Cleared when the user edits amount /
    * agency / 3rd-party.
@@ -292,17 +293,10 @@ export function TransactionForm({
   );
 
   // -----------------------------------------------------------------
-  // Settlement type radio replaces the previous "3rd Party" toggle.
-  //
-  //   INVOICE_TO_INVOICE — single agency + single invoice (sale/purchase
-  //                        depending on direction). Amount is locked
-  //                        to invoice.outstandingAmount. No 3rd party.
-  //
-  //   LUMPSUM            — primary agency + a 3rd-party counter-party
-  //                        + free-form amount that gets FIFO-split on
-  //                        approval.
-  //
-  // The new flow removes the old `paymentType: "THIRD_PARTY"` mode.
+  // Settlement type:
+  //   INVOICE_TO_INVOICE — agency + invoice picker, no third party
+  //   LUMPSUM            — Direct against primary agency only
+  //   THIRD_PARTY        — agency + required third party (must differ)
   // -----------------------------------------------------------------
   const [settlementType, setSettlementType] =
     React.useState<SettlementType>("INVOICE_TO_INVOICE");
@@ -335,13 +329,11 @@ export function TransactionForm({
 
   const isSuspense = agencyId === SUSPENSE_AGENCY_VALUE;
   const realAgencyId = isSuspense ? "" : agencyId;
+  const isThirdPartySettlement = settlementType === "THIRD_PARTY";
+  const isDirectSettlement = settlementType === "LUMPSUM";
 
-  // For LUMPSUM the form auto-fills "CASH" as paymentThrough — the
-  // backend treats counter-party transfers as cash-equivalent.
   const effectivePaymentThrough: PaymentThrough | "" = isSuspense
     ? ""
-    : settlementType === "LUMPSUM"
-    ? "CASH"
     : paymentThrough;
 
   const selectedBranch = branches.find((b) => b.id === branchId) || null;
@@ -365,7 +357,10 @@ export function TransactionForm({
   // Switching settlement type invalidates cross-mode state.
   React.useEffect(() => {
     setSelectedInvoiceId("");
-    setErrors((prev) => ({ ...prev, settlementType: "" }));
+    if (settlementType !== "THIRD_PARTY") {
+      setThirdPartyAgencyId("");
+    }
+    setErrors((prev) => ({ ...prev, settlementType: "", thirdPartyAgencyId: "" }));
   }, [settlementType]);
 
   // Suspense disables settlement-type-driven fetches; clear the
@@ -419,7 +414,7 @@ export function TransactionForm({
   React.useEffect(() => {
     if (!onContextChange) return;
     const reportedThirdPartyId =
-      settlementType === "LUMPSUM" ? thirdPartyAgencyId : "";
+      settlementType === "THIRD_PARTY" ? thirdPartyAgencyId : "";
     const key = [
       branchId,
       agencyId,
@@ -435,7 +430,7 @@ export function TransactionForm({
       direction: type,
       settlementType: isSuspense ? undefined : settlementType,
       thirdPartyAgencyId:
-        settlementType === "LUMPSUM" ? reportedThirdPartyId || undefined : undefined,
+        settlementType === "THIRD_PARTY" ? reportedThirdPartyId || undefined : undefined,
     });
   }, [
     branchId,
@@ -448,7 +443,7 @@ export function TransactionForm({
     onContextChange,
   ]);
 
-  // ----- Lumpsum FIFO preview (debounced as the user types) -----
+  // ----- Third Party FIFO preview (debounced as the user types) -----
   const debouncedRequestFifo = useDebouncedCallback(
     (params: Parameters<NonNullable<typeof onRequestFifoPreview>>[0]) => {
       onRequestFifoPreview?.(params);
@@ -457,7 +452,7 @@ export function TransactionForm({
   );
 
   React.useEffect(() => {
-    if (settlementType !== "LUMPSUM") return;
+    if (settlementType !== "THIRD_PARTY") return;
     if (!onRequestFifoPreview) return;
     debouncedRequestFifo({
       primaryAgencyId: realAgencyId || undefined,
@@ -523,10 +518,9 @@ export function TransactionForm({
     ? null
     : requiredReferenceField(effectivePaymentThrough as PaymentThrough);
 
-  // Only valid for INVOICE_TO_INVOICE (no payment block on LUMPSUM
-  // since paymentThrough is CASH).
-  const showPaymentBlock =
-    !isSuspense && settlementType === "INVOICE_TO_INVOICE";
+  // Payment instruments apply to all non-suspense settlements (Direct,
+  // Third Party, and Invoice-to-Invoice).
+  const showPaymentBlock = !isSuspense;
 
   const transactionNoRequired =
     showPaymentBlock &&
@@ -549,14 +543,17 @@ export function TransactionForm({
           next.selectedInvoiceId = "Pick a valid invoice";
         }
       } else if (settlementType === "LUMPSUM") {
-        if (!thirdPartyAgencyId) {
+        if (thirdPartyAgencyId) {
           next.thirdPartyAgencyId =
-            "Counter-party agency is required for Lumpsum settlement";
+            "Third party is not allowed for Direct (Lumpsum) settlement";
+        }
+      } else if (settlementType === "THIRD_PARTY") {
+        if (!thirdPartyAgencyId) {
+          next.thirdPartyAgencyId = "Third party agency is required";
         } else if (thirdPartyAgencyId === realAgencyId) {
           next.thirdPartyAgencyId =
-            "Counter-party must differ from the primary agency";
+            "Primary and Third Party agencies cannot be the same";
         }
-        // Block submit when the backend preview says we can't.
         if (fifoPreview && fifoPreview.canProceed === false) {
           next.amount =
             fifoPreview.reason ?? "Amount exceeds available outstanding";
@@ -603,12 +600,8 @@ export function TransactionForm({
     setErrors(v);
     if (Object.keys(v).length > 0) return;
 
-    // For LUMPSUM the backend ignores paymentThrough (CASH is implicit),
-    // so we don't send it. For INVOICE_TO_INVOICE we send the user's
-    // selection; for Suspense we send "CASH".
     let paymentThroughOut: PaymentThrough;
     if (isSuspense) paymentThroughOut = "CASH";
-    else if (settlementType === "LUMPSUM") paymentThroughOut = "CASH";
     else
       paymentThroughOut = paymentThrough
         ? (paymentThrough as PaymentThrough)
@@ -623,7 +616,9 @@ export function TransactionForm({
       paymentMode,
       amount,
       ...(isSuspense || !realAgencyId ? {} : { agencyId: realAgencyId }),
-      ...(settlementType === "LUMPSUM" && !isSuspense && thirdPartyAgencyId
+      // Only THIRD_PARTY may carry a third-party agency. Never send for
+      // Direct (LUMPSUM) or Invoice-to-Invoice.
+      ...(settlementType === "THIRD_PARTY" && !isSuspense && thirdPartyAgencyId
         ? { thirdPartyAgencyId }
         : {}),
       ...(settlementType === "INVOICE_TO_INVOICE" &&
@@ -734,10 +729,14 @@ export function TransactionForm({
                 </div>
               </div>
 
-              <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2">
+              <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-2">
                 {SETTLEMENT_TYPE_OPTIONS.map((opt) => {
                   const Icon =
-                    opt.value === "INVOICE_TO_INVOICE" ? Receipt : Layers;
+                    opt.value === "INVOICE_TO_INVOICE"
+                      ? Receipt
+                      : opt.value === "THIRD_PARTY"
+                        ? Users
+                        : Layers;
                   const active = settlementType === opt.value;
                   return (
                     <button
@@ -867,18 +866,17 @@ export function TransactionForm({
             </div>
           )}
 
-          {/* Row 4: 3rd party + FIFO (LUMPSUM) */}
-          {!isSuspense && settlementType === "LUMPSUM" && (
+          {/* Row 4: Third party (THIRD_PARTY only) */}
+          {!isSuspense && isThirdPartySettlement && (
             <div className="border-t border-gray-100 pt-4 space-y-3">
               <div>
                 <p className="text-sm font-medium text-gray-900">
-                  Counter-party Agency
+                  Third Party Agency
                   <span className="text-red-500 ml-0.5">*</span>
                 </p>
                 <p className="text-xs text-gray-500">
-                  Funds flow through this counter-party. The amount you
-                  enter below will be split (FIFO) across both agencies'
-                  outstanding invoices on approval.
+                  Required for Third Party settlement. Must differ from the
+                  primary agency.
                 </p>
               </div>
               <ThirdPartyAgencySection
@@ -907,7 +905,7 @@ export function TransactionForm({
             </div>
           )}
 
-          {/* Row 5: Payment block — INVOICE_TO_INVOICE only */}
+          {/* Row 5: Payment block */}
           {showPaymentBlock && (
             <div className="border-t border-gray-100 pt-4 space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1146,8 +1144,8 @@ export function TransactionForm({
             </div>
           </div>
 
-          {/* Row 6b: FIFO preview (LUMPSUM only) */}
-          {settlementType === "LUMPSUM" && !isSuspense && (
+          {/* Row 6b: FIFO preview (THIRD_PARTY only) */}
+          {isThirdPartySettlement && !isSuspense && (
             <div className="border-t border-gray-100 pt-4">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <p className="text-sm font-medium text-gray-900">
@@ -1189,7 +1187,9 @@ export function TransactionForm({
                   <span className="font-medium text-gray-700">
                     {settlementType === "INVOICE_TO_INVOICE"
                       ? "Invoice to Invoice"
-                      : "Lumpsum"}
+                      : isDirectSettlement
+                        ? "Direct (Lumpsum)"
+                        : "Third Party"}
                   </span>
                 </>
               )}

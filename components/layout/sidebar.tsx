@@ -242,12 +242,17 @@ const buildSidebarItems = (): SidebarItem[] => [
   },
   { title: "Purchase & Sales", href: "/purchase-sales", icon: ShoppingCart, module: "PURCHASE" },
   { title: "Purchase Order", href: "/purchase-order", icon: ArrowLeftRight, module: "PURCHASE" },
+  { title: "Sales Order", href: "/sales-order", icon: Receipt, module: "SALE" },
   { title: "Credit/Debit Notes", href: "/debit-credit-notes", icon: FileText, module: "DRCR_NOTE" },
   {
     title: "Transactions",
     href: "/transactions",
     icon: CreditCard,
     module: "TRANSACTION",
+    children: [
+      { title: "Transactions", href: "/transactions", icon: CreditCard },
+      { title: "Advances", href: "/transactions/advances", icon: Receipt },
+    ],
   },
   { title: "Inventory Management", href: "/inventory-management", icon: Package, module: "PRODUCT" },
   {

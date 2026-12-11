@@ -21,6 +21,7 @@ import {
   BookOpen,
   CreditCard,
   Download,
+  Receipt,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -60,6 +61,7 @@ const moduleIcons: Record<string, React.ElementType> = {
   PURCHASE: ShoppingCart,
   SALE: ShoppingCart, // sidebar has one "Purchase & Sales" icon
   PURCHASE_ORDER: ArrowLeftRight,
+  SALES_ORDER: Receipt,
   AGENCY: Briefcase,
   JOURNAL: FileText,
   MANUFACTURING: Factory,
@@ -83,6 +85,7 @@ const moduleColors: Record<string, { box: string; label: string; row: string }> 
   PURCHASE: { box: "bg-green-50 text-green-700", label: "text-green-700", row: "bg-green-50/50 hover:bg-green-50" },
   SALE: { box: "bg-emerald-50 text-emerald-700", label: "text-emerald-700", row: "bg-emerald-50/50 hover:bg-emerald-50" },
   PURCHASE_ORDER: { box: "bg-sky-50 text-sky-700", label: "text-sky-700", row: "bg-sky-50/50 hover:bg-sky-50" },
+  SALES_ORDER: { box: "bg-lime-50 text-lime-700", label: "text-lime-700", row: "bg-lime-50/50 hover:bg-lime-50" },
   AGENCY: { box: "bg-amber-50 text-amber-700", label: "text-amber-700", row: "bg-amber-50/50 hover:bg-amber-50" },
   JOURNAL: { box: "bg-violet-50 text-violet-700", label: "text-violet-700", row: "bg-violet-50/50 hover:bg-violet-50" },
   MANUFACTURING: { box: "bg-orange-50 text-orange-700", label: "text-orange-700", row: "bg-orange-50/50 hover:bg-orange-50" },

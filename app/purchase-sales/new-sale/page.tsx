@@ -17,11 +17,16 @@ import { branchApi } from "@/app/services/branch.service";
 import { bankApi, type BankAccount } from "@/app/services/bank.service";
 import { inventoryApi } from "@/app/services/inventory.service";
 import type { SaleTransportDetails } from "@/app/services/sales.service";
+import {
+  salesOrderApi,
+  type SalesOrderInvoiceEntry,
+} from "@/app/services/sales-order.service";
 import { Agency } from "@/app/types/agency";
 import { Product } from "@/app/types/product";
 import { Branch } from "@/app/types/branch";
 import type { AvailableBatch } from "@/app/types/inventory";
 import { useRouter } from "next/navigation";
+import { AdvanceSummaryCard } from "@/app/transactions/components/AdvanceSummaryCard";
 
 /**
  * Per-product card carries a list of (batchId, quantity) allocations.
@@ -122,6 +127,13 @@ export default function NewSalePage() {
   }>({});
   const [loading, setLoading] = React.useState(false);
   const [bankAccounts, setBankAccounts] = React.useState<BankAccount[]>([]);
+  const [salesOrders, setSalesOrders] = React.useState<
+    { id: string; soNo: string; soDate?: string; agency?: { name?: string } }[]
+  >([]);
+  const [selectedSalesOrderId, setSelectedSalesOrderId] = React.useState("");
+  const [invoiceEntry, setInvoiceEntry] = React.useState<SalesOrderInvoiceEntry | null>(null);
+  const [invoiceEntryLoading, setInvoiceEntryLoading] = React.useState(false);
+  const pendingSoQuantities = React.useRef<Record<string, number>>({});
 
   const [formData, setFormData] = React.useState({
     agencyId: "",
@@ -186,12 +198,20 @@ export default function NewSalePage() {
     fetchData();
   }, []);
 
+  const formatDateInput = (value?: string | null): string => {
+    if (!value) return "";
+    return value.slice(0, 10);
+  };
+
+  const toSaleUnit = (unit?: string): "KG" | "LTR" => (unit === "LTR" ? "LTR" : "KG");
+
   const fetchData = async () => {
     try {
-      const [branchesRes, agenciesRes, productsRes] = await Promise.all([
+      const [branchesRes, agenciesRes, productsRes, salesOrdersRes] = await Promise.all([
         branchApi.getActive(),
         agencyApi.getAll(),
         productApi.getActive(),
+        salesOrderApi.getAll({ status: "APPROVED", limit: 1000 }),
       ]);
 
       if (branchesRes.success && branchesRes.data) {
@@ -206,8 +226,118 @@ export default function NewSalePage() {
       if (productsRes.success && productsRes.data) {
         setProducts(Array.isArray(productsRes.data.products) ? productsRes.data.products : []);
       }
+      if (salesOrdersRes.success && salesOrdersRes.data) {
+        setSalesOrders(salesOrdersRes.data.data || []);
+      }
     } catch (err) {
       console.error("Failed to fetch data", err);
+    }
+  };
+
+  const handleSalesOrderChange = async (salesOrderId: string) => {
+    setSelectedSalesOrderId(salesOrderId);
+    setInvoiceEntry(null);
+    pendingSoQuantities.current = {};
+
+    if (!salesOrderId) {
+      setFormData((prev) => ({
+        ...prev,
+        agencyId: "",
+        branchId: "",
+        bankAccountId: "",
+        buyerOrderNo: "",
+        buyerOrderDate: "",
+      }));
+      setTransport((prev) => ({
+        ...prev,
+        buyerOrderNo: "",
+        buyerOrderDate: "",
+        purchaseOrderNo: "",
+        purchaseOrderDate: "",
+      }));
+      setItems([
+        {
+          id: "1",
+          productId: "",
+          productName: "",
+          unit: "KG",
+          salePrice: 0,
+          gst: null,
+          batches: [],
+        },
+      ]);
+      return;
+    }
+
+    setInvoiceEntryLoading(true);
+    try {
+      const response = await salesOrderApi.getInvoiceEntry(salesOrderId);
+      if (!response.success || !response.data) {
+        addToast(response.message || "Failed to fetch sales order details", "error");
+        return;
+      }
+
+      const entry = response.data;
+      setInvoiceEntry(entry);
+      setFormData((prev) => ({
+        ...prev,
+        agencyId: entry.agency.id,
+        branchId: entry.branch.id,
+        bankAccountId: "",
+        remarks: prev.remarks || entry.remarks || "",
+        buyerOrderNo: entry.soNo,
+        buyerOrderDate: formatDateInput(entry.soDate),
+      }));
+      setTransport((prev) => ({
+        ...prev,
+        buyerOrderNo: entry.soNo,
+        buyerOrderDate: formatDateInput(entry.soDate),
+        purchaseOrderNo: entry.soNo,
+        purchaseOrderDate: formatDateInput(entry.soDate),
+      }));
+
+      const nextItems: SaleItem[] = entry.items.map((item) => {
+        const unit = toSaleUnit(item.unit);
+        return {
+          id: item.salesOrderItemId,
+          productId: item.productId,
+          productName: item.productName,
+          unit,
+          salePrice: Number(item.sellingPrice) || 0,
+          gst: Number(item.gstPercent) || null,
+          batches: [],
+        };
+      });
+      pendingSoQuantities.current = Object.fromEntries(
+        nextItems.map((item, index) => [
+          item.id,
+          Number(entry.items[index]?.quantity) || Number(entry.items[index]?.orderedQuantity) || 0,
+        ])
+      );
+      setItems(
+        nextItems.length
+          ? nextItems
+          : [
+              {
+                id: "1",
+                productId: "",
+                productName: "",
+                unit: "KG",
+                salePrice: 0,
+                gst: null,
+                batches: [],
+              },
+            ]
+      );
+      nextItems.forEach((item) => {
+        if (item.productId && entry.branch.id) {
+          void fetchAvailableBatches(entry.branch.id, item.productId, item.id);
+        }
+      });
+    } catch (err: unknown) {
+      addToast(err instanceof Error ? err.message : "Failed to fetch sales order details", "error");
+    } finally {
+      setInvoiceEntryLoading(false);
     }
   };
 
@@ -260,11 +390,16 @@ export default function NewSalePage() {
   // GST is IGST.
   const selectedAgency = agencies.find((agency) => agency.id === formData.agencyId);
   const selectedBranch = branches.find((branch) => branch.id === formData.branchId);
-  const agencyStateCode = selectedAgency?.stateCode?.trim() || undefined;
-  const branchStateCode = getBranchStateCode(selectedBranch);
+  // Agency/branch come from the selected SO; fall back to the invoice-entry
+  // payload in case the client is not on the first page of the agency list.
+  const agencyStateCode =
+    (selectedAgency?.stateCode || invoiceEntry?.agency.stateCode)?.trim() || undefined;
+  const branchStateCode =
+    getBranchStateCode(selectedBranch) || getBranchStateCode(invoiceEntry?.branch);
   const isIntraState = Boolean(
     agencyStateCode && branchStateCode && agencyStateCode === branchStateCode
   );
+  const soLocked = Boolean(selectedSalesOrderId);
 
   const splitGst = (
     gst: number | null
@@ -367,17 +502,20 @@ export default function NewSalePage() {
           item.batches.length === list.length &&
           item.batches.every((b) => candidateIds.has(b.batchId));
         if (sameAsList) return item;
-        return {
-          ...item,
-          batches: list.map((b) => ({
-            id: String(Math.floor(Math.random() * 1e9)),
-            batchId: String(b.id),
-            batchNo: String(b.batchNo ?? b.id),
-            availableQtyKG: Number(b.availableQtyKG) || 0,
-            availableQtyLTR: Number(b.availableQtyLTR) || 0,
-            quantity: 0,
-          })),
-        };
+        const pendingQty = pendingSoQuantities.current[item.id];
+        const batches = list.map((b, index) => ({
+          id: String(Math.floor(Math.random() * 1e9)),
+          batchId: String(b.id),
+          batchNo: String(b.batchNo ?? b.id),
+          availableQtyKG: Number(b.availableQtyKG) || 0,
+          availableQtyLTR: Number(b.availableQtyLTR) || 0,
+          // Put the SO ordered qty on the first batch; user can redistribute.
+          quantity: index === 0 && pendingQty != null ? pendingQty : 0,
+        }));
+        if (pendingQty != null) {
+          delete pendingSoQuantities.current[item.id];
+        }
+        return { ...item, batches };
       })
     );
   }, [availableBatches]);
@@ -503,6 +641,7 @@ export default function NewSalePage() {
 
       await dispatch(
         createSale({
+          salesOrderId: selectedSalesOrderId || undefined,
           agencyId: formData.agencyId,
           branchId: formData.branchId,
           invoiceDate: formData.invoiceDate,
@@ -609,7 +748,9 @@ export default function NewSalePage() {
           Back to Purchase & Sales
         </Button>
         <h1 className="text-2xl font-bold text-gray-900">New Sales Invoice</h1>
-        <p className="text-gray-500 mt-1">Create a new sales invoice for client</p>
+        <p className="text-gray-500 mt-1">
+          Create a sales invoice from an approved sales order, or enter details manually
+        </p>
       </div>
 
       <Card className="w-full">
@@ -623,26 +764,66 @@ export default function NewSalePage() {
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Header Section */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="branch">Branch *</Label>
+              <div className="space-y-2 md:col-span-3">
+                <Label htmlFor="salesOrder">Sales Order</Label>
                 <DataSelect
-                  id="branch"
-                  value={formData.branchId}
-                  onChange={(v) =>
-                    setFormData({ ...formData, branchId: v, bankAccountId: "" })
-                  }
-                  placeholder="Select Branch"
-                  required
+                  id="salesOrder"
+                  value={selectedSalesOrderId}
+                  onChange={handleSalesOrderChange}
+                  placeholder="Select approved Sales Order (optional)"
                   searchable
                   clearable
-                  options={branches.map<DataSelectOption>((branch) => ({
-                    value: branch.id,
-                    label: branch.name,
-                    description: [branch.code, branch.city, branch.state]
+                  disabled={invoiceEntryLoading}
+                  panelClassName="w-[560px]"
+                  options={salesOrders.map<DataSelectOption>((order) => ({
+                    value: order.id,
+                    label: order.soNo,
+                    description: [order.agency?.name, formatDateInput(order.soDate)]
                       .filter(Boolean)
-                      .join(" • "),
+                      .join(" - "),
                   }))}
                 />
+              </div>
+              {invoiceEntry?.advanceSummary && (
+                <div className="md:col-span-3">
+                  <AdvanceSummaryCard
+                    summary={invoiceEntry.advanceSummary}
+                    kind="sale"
+                  />
+                </div>
+              )}
+              <div className="space-y-2">
+                <Label htmlFor="branch">Branch *</Label>
+                {soLocked ? (
+                  <Input
+                    id="branch"
+                    value={
+                      invoiceEntry?.branch.name ||
+                      branches.find((branch) => branch.id === formData.branchId)?.name ||
+                      ""
+                    }
+                    readOnly
+                  />
+                ) : (
+                  <DataSelect
+                    id="branch"
+                    value={formData.branchId}
+                    onChange={(v) =>
+                      setFormData({ ...formData, branchId: v, bankAccountId: "" })
+                    }
+                    placeholder="Select Branch"
+                    required
+                    searchable
+                    clearable
+                    options={branches.map<DataSelectOption>((branch) => ({
+                      value: branch.id,
+                      label: branch.name,
+                      description: [branch.code, branch.city, branch.state]
+                        .filter(Boolean)
+                        .join(" • "),
+                    }))}
+                  />
+                )}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="bankAccount">Bank Account</Label>
@@ -668,25 +849,37 @@ export default function NewSalePage() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="agency">Client *</Label>
-                <DataSelect
-                  id="agency"
-                  value={formData.agencyId}
-                  onChange={(v) => setFormData({ ...formData, agencyId: v })}
-                  placeholder="Select Client"
-                  required
-                  searchable
-                  clearable
-                  panelClassName="w-[420px]"
-                  options={agencies.map<DataSelectOption>((agency) => ({
-                    value: agency.id,
-                    label: agency.name,
-                    description: [agency.contactPerson, agency.email, agency.gstin]
-                      .filter(Boolean)
-                      .join(" • "),
-                    badge: agency.type,
-                  }))}
-                />
+                <Label htmlFor="agency">Customer *</Label>
+                {soLocked ? (
+                  <Input
+                    id="agency"
+                    value={
+                      invoiceEntry?.agency.name ||
+                      agencies.find((agency) => agency.id === formData.agencyId)?.name ||
+                      ""
+                    }
+                    readOnly
+                  />
+                ) : (
+                  <DataSelect
+                    id="agency"
+                    value={formData.agencyId}
+                    onChange={(v) => setFormData({ ...formData, agencyId: v })}
+                    placeholder="Select Customer"
+                    required
+                    searchable
+                    clearable
+                    panelClassName="w-[420px]"
+                    options={agencies.map<DataSelectOption>((agency) => ({
+                      value: agency.id,
+                      label: agency.name,
+                      description: [agency.contactPerson, agency.email, agency.gstin]
+                        .filter(Boolean)
+                        .join(" • "),
+                      badge: agency.type,
+                    }))}
+                  />
+                )}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="invoiceDate">Invoice Date *</Label>

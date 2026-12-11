@@ -8,6 +8,7 @@ import {
 import {
   AgencyOutstanding,
   CreateTransactionPayload,
+  CreateAdvancePayload,
   FifoPreviewResponse,
   GetTransactionsParams,
   OutstandingInvoice,
@@ -253,6 +254,25 @@ export const createTransaction = createAsyncThunk<
   } catch (error: unknown) {
     const message =
       error instanceof Error ? error.message : "Failed to create transaction";
+    return rejectWithValue(message);
+  }
+});
+
+// POST /api/transactions/advance
+export const createAdvanceTransaction = createAsyncThunk<
+  TransactionResponse,
+  CreateAdvancePayload,
+  { rejectValue: string }
+>("transactions/createAdvance", async (payload, { rejectWithValue }) => {
+  try {
+    const response = await transactionApi.createAdvance(payload);
+    if (response.success && response.data) {
+      return response.data;
+    }
+    return rejectWithValue(response.message || "Failed to create advance");
+  } catch (error: unknown) {
+    const message =
+      error instanceof Error ? error.message : "Failed to create advance";
     return rejectWithValue(message);
   }
 });
@@ -514,6 +534,20 @@ const transactionsSlice = createSlice({
       .addCase(createTransaction.rejected, (state, action) => {
         state.isSubmitting = false;
         state.error = action.payload || "Failed to create transaction";
+      })
+      .addCase(createAdvanceTransaction.pending, (state) => {
+        state.isSubmitting = true;
+        state.error = null;
+      })
+      .addCase(createAdvanceTransaction.fulfilled, (state, action) => {
+        state.isSubmitting = false;
+        if (action.payload.data) {
+          state.transactions.unshift(castTransaction(action.payload.data));
+        }
+      })
+      .addCase(createAdvanceTransaction.rejected, (state, action) => {
+        state.isSubmitting = false;
+        state.error = action.payload || "Failed to create advance";
       })
       // updateTransaction
       .addCase(updateTransaction.pending, (state) => {

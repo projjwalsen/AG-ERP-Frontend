@@ -22,6 +22,7 @@ import { Agency } from "@/app/types/agency";
 import { Product } from "@/app/types/product";
 import { Branch } from "@/app/types/branch";
 import { useRouter } from "next/navigation";
+import { AdvanceSummaryCard } from "@/app/transactions/components/AdvanceSummaryCard";
 
 interface PurchaseItem {
   id: string;
@@ -135,6 +136,11 @@ export default function NewPurchasePage() {
     React.useState<PurchaseTransportDetails>({ ...emptyTransport });
 
   const [items, setItems] = React.useState<PurchaseItem[]>([]);
+
+  const isRcmPurchase = voucherType === "RCM_PURCHASE";
+  const requiresPurchaseOrder = !isRcmPurchase;
+  // RCM purchases never use a PO — agency/branch are chosen manually.
+  const canSelectPartyManually = isRcmPurchase;
 
   async function fetchData() {
     try {
@@ -275,13 +281,18 @@ export default function NewPurchasePage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!selectedPurchaseOrderId) {
+    if (requiresPurchaseOrder && !selectedPurchaseOrderId) {
       addToast("Please select a purchase order", "error");
       return;
     }
 
     if (!formData.agencyId || !formData.branchId) {
-      addToast("Selected purchase order does not include agency and branch", "error");
+      addToast(
+        selectedPurchaseOrderId
+          ? "Selected purchase order does not include agency and branch"
+          : "Agency and Branch are required",
+        "error"
+      );
       return;
     }
 
@@ -290,14 +301,14 @@ export default function NewPurchasePage() {
       return;
     }
 
-    if (voucherType === "RCM_PURCHASE") {
+    if (isRcmPurchase) {
       setItems([]);
     }
 
     const validItems = items.filter(
       (item) => item.productId && item.batchNo && item.quantity && item.purchasePrice
     );
-    if (voucherType !== "RCM_PURCHASE" && validItems.length === 0) {
+    if (!isRcmPurchase && validItems.length === 0) {
       addToast("Please add at least one valid product item", "error");
       return;
     }
@@ -314,7 +325,9 @@ export default function NewPurchasePage() {
         createPurchase({
           agencyId: formData.agencyId,
           branchId: formData.branchId,
-          purchaseOrderId: selectedPurchaseOrderId,
+          purchaseOrderId: isRcmPurchase
+            ? undefined
+            : selectedPurchaseOrderId || undefined,
           invoiceNo: formData.invoiceNo.trim(),
           invoiceDate: dateInputToIso(formData.invoiceDate) || undefined,
           supplierInvoiceDate:
@@ -324,7 +337,7 @@ export default function NewPurchasePage() {
           roundOffAmount: summaryTotals.roundOff,
           remarks: formData.remarks.trim() || undefined,
           transport: compactTransport$1,
-          items: voucherType === "RCM_PURCHASE"
+          items: isRcmPurchase
             ? []
             : validItems.map((item) => ({
                 productId: item.productId,
@@ -420,7 +433,11 @@ export default function NewPurchasePage() {
           Back to Purchase & Sales
         </Button>
         <h1 className="text-2xl font-bold text-gray-900">New Purchase Invoice</h1>
-        <p className="text-gray-500 mt-1">Create a purchase invoice from an approved purchase order</p>
+        <p className="text-gray-500 mt-1">
+          {isRcmPurchase
+            ? "Create an RCM purchase invoice (no purchase order required)"
+            : "Create a purchase invoice from an approved purchase order"}
+        </p>
       </div>
 
       <Card className="w-full">
@@ -434,27 +451,37 @@ export default function NewPurchasePage() {
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Header Section */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-2 md:col-span-2">
-                <Label htmlFor="purchaseOrder">Purchase Order *</Label>
-                <DataSelect
-                  id="purchaseOrder"
-                  value={selectedPurchaseOrderId}
-                  onChange={handlePurchaseOrderChange}
-                  placeholder="Select Purchase Order"
-                  required
-                  searchable
-                  clearable
-                  disabled={invoiceEntryLoading}
-                  panelClassName="w-[560px]"
-                  options={purchaseOrders.map<DataSelectOption>((order) => ({
-                    value: order.id,
-                    label: order.poNo,
-                    description: [order.agency?.name, formatDateInput(order.poDate)]
-                      .filter(Boolean)
-                      .join(" - "),
-                  }))}
-                />
-              </div>
+              {!isRcmPurchase && (
+                <div className="space-y-2 md:col-span-2">
+                  <Label htmlFor="purchaseOrder">Purchase Order *</Label>
+                  <DataSelect
+                    id="purchaseOrder"
+                    value={selectedPurchaseOrderId}
+                    onChange={handlePurchaseOrderChange}
+                    placeholder="Select Purchase Order"
+                    required={requiresPurchaseOrder}
+                    searchable
+                    clearable
+                    disabled={invoiceEntryLoading}
+                    panelClassName="w-[560px]"
+                    options={purchaseOrders.map<DataSelectOption>((order) => ({
+                      value: order.id,
+                      label: order.poNo,
+                      description: [order.agency?.name, formatDateInput(order.poDate)]
+                        .filter(Boolean)
+                        .join(" - "),
+                    }))}
+                  />
+                </div>
+              )}
+              {!isRcmPurchase && invoiceEntry?.advanceSummary && (
+                <div className="md:col-span-2">
+                  <AdvanceSummaryCard
+                    summary={invoiceEntry.advanceSummary}
+                    kind="purchase"
+                  />
+                </div>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="invoiceNo">Invoice Number *</Label>
                 <Input
@@ -474,7 +501,20 @@ export default function NewPurchasePage() {
                     const nextType = e.target.value as "PURCHASE" | "RCM_PURCHASE";
                     setVoucherType(nextType);
                     if (nextType === "RCM_PURCHASE") {
+                      // PO is not used for RCM — clear any prior selection.
+                      setSelectedPurchaseOrderId("");
+                      setInvoiceEntry(null);
                       setItems([]);
+                      setFormData((prev) => ({
+                        ...prev,
+                        agencyId: "",
+                        branchId: "",
+                      }));
+                      setTransport((prev) => ({
+                        ...prev,
+                        purchaseOrderNo: "",
+                        purchaseOrderDate: "",
+                      }));
                     }
                   }}
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
@@ -485,15 +525,33 @@ export default function NewPurchasePage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="branch">Branch *</Label>
-                <Input
-                  id="branch"
-                  value={
-                    invoiceEntry?.branch.name ||
-                    branches.find((branch) => branch.id === formData.branchId)?.name ||
-                    ""
-                  }
-                  readOnly
-                />
+                {canSelectPartyManually ? (
+                  <DataSelect
+                    id="branch"
+                    value={formData.branchId}
+                    onChange={(branchId) =>
+                      setFormData((prev) => ({ ...prev, branchId }))
+                    }
+                    placeholder="Select Branch"
+                    required
+                    searchable
+                    options={branches.map<DataSelectOption>((branch) => ({
+                      value: branch.id,
+                      label: branch.name,
+                      description: branch.code,
+                    }))}
+                  />
+                ) : (
+                  <Input
+                    id="branch"
+                    value={
+                      invoiceEntry?.branch.name ||
+                      branches.find((branch) => branch.id === formData.branchId)?.name ||
+                      ""
+                    }
+                    readOnly
+                  />
+                )}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="invoiceDate">Invoice Date</Label>
@@ -537,21 +595,44 @@ export default function NewPurchasePage() {
 
             <div className="space-y-2">
               <Label htmlFor="agency">Vendor *</Label>
-              <Input
-                id="agency"
-                value={
-                  invoiceEntry?.agency.name ||
-                  agencies.find((agency) => agency.id === formData.agencyId)?.name ||
-                  ""
-                }
-                readOnly
-              />
+              {canSelectPartyManually ? (
+                <DataSelect
+                  id="agency"
+                  value={formData.agencyId}
+                  onChange={(agencyId) =>
+                    setFormData((prev) => ({ ...prev, agencyId }))
+                  }
+                  placeholder="Select Vendor"
+                  required
+                  searchable
+                  options={agencies.map<DataSelectOption>((agency) => ({
+                    value: agency.id,
+                    label: agency.name,
+                    description: agency.gstin || undefined,
+                  }))}
+                />
+              ) : (
+                <Input
+                  id="agency"
+                  value={
+                    invoiceEntry?.agency.name ||
+                    agencies.find((agency) => agency.id === formData.agencyId)?.name ||
+                    ""
+                  }
+                  readOnly
+                />
+              )}
             </div>
 
             {/* Products Section */}
             <div className="space-y-4">
               <div className="flex justify-between items-center">
                 <h3 className="text-lg font-semibold">Purchase Items</h3>
+                {isRcmPurchase && (
+                  <p className="text-sm text-amber-700">
+                    Inventory items are not used for RCM Purchase.
+                  </p>
+                )}
               </div>
 
               {/* Items Table */}
@@ -638,7 +719,9 @@ export default function NewPurchasePage() {
                     {items.length === 0 && (
                       <tr>
                         <td colSpan={9} className="px-4 py-8 text-center text-gray-500">
-                          Select a purchase order to populate items.
+                          {isRcmPurchase
+                            ? "Inventory items are not used for RCM Purchase."
+                            : "Select a purchase order to populate items."}
                         </td>
                       </tr>
                     )}
@@ -735,15 +818,17 @@ export default function NewPurchasePage() {
                     required
                   />
                 </div> */}
-                <div className="space-y-2">
-                  <Label htmlFor="purchaseOrderDate">Purchase Order Date</Label>
-                  <Input
-                    id="purchaseOrderDate"
-                    type="date"
-                    value={transport.purchaseOrderDate ?? ""}
-                    readOnly
-                  />
-                </div>
+                {!isRcmPurchase && (
+                  <div className="space-y-2">
+                    <Label htmlFor="purchaseOrderDate">Purchase Order Date</Label>
+                    <Input
+                      id="purchaseOrderDate"
+                      type="date"
+                      value={transport.purchaseOrderDate ?? ""}
+                      readOnly
+                    />
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label htmlFor="receiptNoteNo">Receipt Note No</Label>
                   <Input

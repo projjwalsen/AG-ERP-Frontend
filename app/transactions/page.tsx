@@ -39,6 +39,7 @@ import {
   Agency,
   Branch,
   PaymentMode,
+  SettlementType,
   Transaction,
   TransactionDirection,
   TransactionStatus,
@@ -258,6 +259,7 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
   const [search, setSearch] = React.useState<string>("");
   const [branchFilter, setBranchFilter] = React.useState<string>("");
   const [paymentModeFilter, setPaymentModeFilter] = React.useState<string>("");
+  const [settlementFilter, setSettlementFilter] = React.useState<string>("");
   const [statusFilter, setStatusFilter] = React.useState<string>("");
   const [dateFrom, setDateFrom] = React.useState<string>("");
   const [dateTo, setDateTo] = React.useState<string>("");
@@ -299,8 +301,9 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
     if (search.trim()) params.search = search.trim();
     if (branchFilter) params.branchId = branchFilter;
     if (statusFilter) params.status = statusFilter as TransactionStatus;
+    if (settlementFilter) params.settlementType = settlementFilter as SettlementType;
     dispatch(fetchAllTransactions(params));
-  }, [dispatch, currentPage, search, branchFilter, statusFilter, direction]);
+  }, [dispatch, currentPage, search, branchFilter, statusFilter, settlementFilter, direction]);
 
   React.useEffect(() => {
     fetchTransactions();
@@ -406,6 +409,7 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
     setSearch("");
     setBranchFilter("");
     setPaymentModeFilter("");
+    setSettlementFilter("");
     setStatusFilter("");
     setDateFrom("");
     setDateTo("");
@@ -415,6 +419,7 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
     !!search ||
     !!branchFilter ||
     !!paymentModeFilter ||
+    !!settlementFilter ||
     !!statusFilter ||
     !!dateFrom ||
     !!dateTo;
@@ -478,6 +483,24 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
           )}
           {canWrite && (
             <>
+              <Link href="/transactions/advances">
+                <Button variant="outline" className="gap-2 border-amber-500 text-amber-700 hover:bg-amber-50">
+                  <FileText className="h-4 w-4" />
+                  Advances
+                </Button>
+              </Link>
+              <Link
+                href={
+                  isInward
+                    ? "/transactions/advances/receipt"
+                    : "/transactions/advances/payment"
+                }
+              >
+                <Button variant="outline" className="gap-2">
+                  <Plus className="h-4 w-4" />
+                  {isInward ? "Advance Receipt" : "Advance Payment"}
+                </Button>
+              </Link>
               <ImportButton
                 registerType="PURCHASE"
                 label="Import Purchase Register"
@@ -576,6 +599,20 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
                 { label: "Offline", value: "OFFLINE" },
               ]}
               className="w-44"
+            />
+            <FilterSelect
+              value={settlementFilter}
+              onChange={(v) => {
+                setSettlementFilter(v);
+                setCurrentPage(1);
+              }}
+              placeholder="All Settlements"
+              options={[
+                { label: "Invoice to Invoice", value: "INVOICE_TO_INVOICE" },
+                { label: "Direct (Lumpsum)", value: "LUMPSUM" },
+                { label: "Third Party", value: "THIRD_PARTY" },
+              ]}
+              className="w-48"
             />
             <FilterSelect
               value={statusFilter}

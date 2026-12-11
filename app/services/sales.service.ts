@@ -112,6 +112,7 @@ export interface CreateSalesItem {
 }
 
 export interface CreateSalesPayload {
+  salesOrderId?: string;
   agencyId: string;
   branchId: string;
   invoiceNo?: string;
