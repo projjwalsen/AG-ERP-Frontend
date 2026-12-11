@@ -1,23 +1,14 @@
-// Manufacturing API Service - matches backend AG-ERP-Backend/src/modules/manufacturing/
+// Manufacturing API Service — Blending flow (no recipe endpoints)
 import { apiFetch } from "./api";
 import {
   CreateManufacturePayload,
-  CreateRecipePayload,
   ManufacturePreview,
   ManufactureResponse,
   ManufacturesListResponse,
   PreviewRequest,
   ProductManufactureStatus,
-  ProductRecipeStatus,
-  RecipeResponse,
-  RecipesListResponse,
   RejectManufacturePayload,
-  RejectRecipePayload,
 } from "../types/manufacturing";
-
-export interface ListRecipesParams {
-  status?: ProductRecipeStatus;
-}
 
 export interface ListManufacturesParams {
   status?: ProductManufactureStatus;
@@ -25,64 +16,14 @@ export interface ListManufacturesParams {
 }
 
 /**
- * Backend wire shape for all manufacturing endpoints.
- *  - /recipes        :  data: { recipe }  (POST, PATCH approve, PATCH reject)
- *  - /recipes list   :  data: { recipes }
- *  - /preview        :  data: <flat ManufacturePreview>  (NOT wrapped)
- *  - /manufactures   :  data: { manufacture }
- *  - /manufactures list: data: { manufactures }
+ * Backend wire shape:
+ *  - POST /preview        → data: ManufacturePreview (flat)
+ *  - POST /manufactures   → data: { manufacture }
+ *  - GET  /manufactures   → data: { manufactures }
+ *  - PATCH .../approve|reject → data: { manufacture }
  */
 export const manufacturingApi = {
-  // ----- Recipes -----
-
-  // POST /api/manufacturing/recipes
-  async createRecipe(
-    payload: CreateRecipePayload
-  ): Promise<{ success: boolean; message: string; data?: RecipeResponse }> {
-    return apiFetch<RecipeResponse>("api/manufacturing/recipes", {
-      method: "POST",
-      body: payload,
-    });
-  },
-
-  // GET /api/manufacturing/recipes?status=DRAFT|APPROVED|LOCKED|REJECTED
-  async listRecipes(
-    params?: ListRecipesParams
-  ): Promise<{ success: boolean; message: string; data?: RecipesListResponse }> {
-    const queryParams = new URLSearchParams();
-    if (params?.status) queryParams.append("status", params.status);
-    const query = queryParams.toString();
-    const url = query
-      ? `api/manufacturing/recipes?${query}`
-      : "api/manufacturing/recipes";
-    return apiFetch<RecipesListResponse>(url);
-  },
-
-  // PATCH /api/manufacturing/recipes/:recipeId/approve
-  async approveRecipe(
-    recipeId: string
-  ): Promise<{ success: boolean; message: string; data?: RecipeResponse }> {
-    return apiFetch<RecipeResponse>(
-      `api/manufacturing/recipes/${recipeId}/approve`,
-      { method: "PATCH" }
-    );
-  },
-
-  // PATCH /api/manufacturing/recipes/:recipeId/reject
-  async rejectRecipe(
-    recipeId: string,
-    payload: RejectRecipePayload = {}
-  ): Promise<{ success: boolean; message: string; data?: RecipeResponse }> {
-    return apiFetch<RecipeResponse>(
-      `api/manufacturing/recipes/${recipeId}/reject`,
-      { method: "PATCH", body: payload }
-    );
-  },
-
-  // ----- Preview -----
-
   // POST /api/manufacturing/preview
-  // Note: backend returns a FLAT object (no recipe wrapper) under `data`.
   async preview(
     payload: PreviewRequest
   ): Promise<{ success: boolean; message: string; data?: ManufacturePreview }> {
@@ -91,8 +32,6 @@ export const manufacturingApi = {
       body: payload,
     });
   },
-
-  // ----- Manufactures -----
 
   // POST /api/manufacturing/manufactures
   async createManufacture(

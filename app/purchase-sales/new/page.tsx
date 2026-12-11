@@ -149,22 +149,44 @@ export default function NewPurchasePage() {
 
   async function fetchData() {
     try {
-      const [branchesRes, agenciesRes, productsRes, purchaseOrdersRes] = await Promise.all([
-        branchApi.getActive(),
-        agencyApi.getAll(),
-        productApi.getActive(),
-        purchaseOrderApi.getAll({ status: "APPROVED", limit: 1000 }),
-      ]);
+      // Agencies: page through VENDOR + BOTH (same pattern as Purchase Order
+      // create). A single getAll() page + client filter silently drops vendors
+      // that fall outside the first page — dropdown then looks "broken".
+      const [branchesRes, vendorRes, bothRes, productsRes, purchaseOrdersRes] =
+        await Promise.all([
+          branchApi.getActive(),
+          agencyApi.getAllPages({ type: "VENDOR" }),
+          agencyApi.getAllPages({ type: "BOTH" }),
+          productApi.getActive(),
+          purchaseOrderApi.getAll({ status: "APPROVED", limit: 1000 }),
+        ]);
 
       if (branchesRes.success && branchesRes.data) {
-        setBranches(branchesRes.data.branches || []);
-      }
-      if (agenciesRes.success && agenciesRes.data) {
-        const vendorAgencies = agenciesRes.data.agencies.filter(
-          (a: Agency) => a.type === "VENDOR" || a.type === "BOTH"
+        setBranches(
+          Array.isArray(branchesRes.data.branches) ? branchesRes.data.branches : []
         );
-        setAgencies(vendorAgencies);
+      } else if (!branchesRes.success) {
+        addToast(branchesRes.message || "Failed to load branches", "error");
       }
+
+      const vendorAgencies = [
+        ...(vendorRes.success && vendorRes.data ? vendorRes.data.agencies || [] : []),
+        ...(bothRes.success && bothRes.data ? bothRes.data.agencies || [] : []),
+      ].filter(
+        (agency: Agency) => agency.type === "VENDOR" || agency.type === "BOTH"
+      );
+      setAgencies(
+        [...new Map(vendorAgencies.map((agency) => [agency.id, agency])).values()].sort(
+          (a, b) => a.name.localeCompare(b.name)
+        )
+      );
+      if (!vendorRes.success && !bothRes.success) {
+        addToast(
+          vendorRes.message || bothRes.message || "Failed to load vendors",
+          "error"
+        );
+      }
+
       if (productsRes.success && productsRes.data) {
         setProducts(Array.isArray(productsRes.data.products) ? productsRes.data.products : []);
       }
@@ -173,6 +195,10 @@ export default function NewPurchasePage() {
       }
     } catch (err) {
       console.error("Failed to fetch data", err);
+      addToast(
+        err instanceof Error ? err.message : "Failed to load purchase form data",
+        "error"
+      );
     }
   }
 
@@ -559,14 +585,21 @@ export default function NewPurchasePage() {
                     onChange={(branchId) =>
                       setFormData((prev) => ({ ...prev, branchId }))
                     }
-                    placeholder="Select Branch"
+                    placeholder={
+                      branches.length === 0 ? "No branches available" : "Select Branch"
+                    }
                     required
                     searchable
-                    options={branches.map<DataSelectOption>((branch) => ({
-                      value: branch.id,
-                      label: branch.name,
-                      description: branch.code,
-                    }))}
+                    clearable
+                    options={branches
+                      .filter((branch) => branch.id && branch.name)
+                      .map<DataSelectOption>((branch) => ({
+                        value: branch.id,
+                        label: branch.name,
+                        description: [branch.code, branch.city, branch.state]
+                          .filter(Boolean)
+                          .join(" • "),
+                      }))}
                   />
                 ) : (
                   <Input
@@ -577,6 +610,7 @@ export default function NewPurchasePage() {
                       ""
                     }
                     readOnly
+                    placeholder="Select a purchase order first"
                   />
                 )}
               </div>
@@ -629,14 +663,23 @@ export default function NewPurchasePage() {
                   onChange={(agencyId) =>
                     setFormData((prev) => ({ ...prev, agencyId }))
                   }
-                  placeholder="Select Vendor"
+                  placeholder={
+                    agencies.length === 0 ? "No vendors available" : "Select Vendor"
+                  }
                   required
                   searchable
-                  options={agencies.map<DataSelectOption>((agency) => ({
-                    value: agency.id,
-                    label: agency.name,
-                    description: agency.gstin || undefined,
-                  }))}
+                  clearable
+                  panelClassName="w-[420px]"
+                  options={agencies
+                    .filter((agency) => agency.id && agency.name)
+                    .map<DataSelectOption>((agency) => ({
+                      value: agency.id,
+                      label: agency.name,
+                      description: [agency.contactPerson, agency.email, agency.gstin]
+                        .filter(Boolean)
+                        .join(" • "),
+                      badge: agency.type,
+                    }))}
                 />
               ) : (
                 <Input
@@ -647,6 +690,7 @@ export default function NewPurchasePage() {
                     ""
                   }
                   readOnly
+                  placeholder="Select a purchase order first"
                 />
               )}
             </div>

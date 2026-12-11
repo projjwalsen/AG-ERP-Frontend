@@ -1,103 +1,40 @@
-// Manufacturing Types - matches backend AG-ERP-Backend/src/modules/manufacturing/
+// Manufacturing Types — Blending flow (backend /api/manufacturing/*)
 
 import { ProductUnit, ProductType } from "./product";
 
-export type ProductRecipeStatus = "DRAFT" | "APPROVED" | "LOCKED" | "REJECTED";
 export type ProductManufactureStatus = "DRAFT" | "APPROVED" | "REJECTED";
+export type ManufactureType = "BLENDING";
 
-// Mirror of Prisma Decimal — Prisma returns these as JSON strings by default.
-// Manufacturing service explicitly rounds to number on /preview, /create,
-// and /approve, but the raw /recipes/:id responses still serialize
-// Decimal(18,3) as a string. Keep these typed as `string | number` so
-// both the human-friendly formatted display and the raw response work.
+/** Prisma Decimal may arrive as string or number depending on endpoint. */
 export type DecimalLike = string | number;
 
-// ----- Recipe -----
-
-export interface RecipeItem {
-  id?: string;
-  recipeId?: string;
+export interface ManufactureItemInput {
   productId: string;
-  /** Decimal(18,3) — string when from raw /recipes, number when from preview. */
-  quantity: DecimalLike;
+  batchId: string;
+  quantity: number;
   unit: ProductUnit;
-  createdAt?: string;
-  product?: {
-    id: string;
-    name: string;
-    sku?: string;
-    productType?: ProductType;
-    baseUnit?: ProductUnit;
-  };
+  /** Optional override; otherwise batch/product density is used. */
+  density?: number;
 }
 
-export interface ProductRecipe {
-  id: string;
-  outputProductId: string;
-  /** Decimal(18,3) — server returns as string. */
-  outputQuantity: DecimalLike;
-  outputUnit: ProductUnit;
-  version: number;
-  remarks: string | null;
-  status: ProductRecipeStatus;
-  createdById: string;
-  approvedById: string | null;
-  approvedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-  outputProduct: {
-    id: string;
-    name: string;
-    sku?: string;
-    productType?: ProductType;
-    baseUnit?: ProductUnit;
-    applicableGST?: number;
-    sellPricePerUnit?: number;
-    hsnNo?: string;
-  };
-  items: RecipeItem[];
-}
-
-export interface CreateRecipePayload {
+/** Shared body for POST /preview and POST /manufactures */
+export interface CreateManufacturePayload {
+  branchId: string;
   outputProductId: string;
   outputQuantity: number;
   outputUnit: ProductUnit;
+  overheadCost?: number;
   remarks?: string;
-  items: {
-    productId: string;
-    quantity: number;
-    unit: ProductUnit;
-  }[];
+  items: ManufactureItemInput[];
 }
 
-export interface RejectRecipePayload {
-  remarks?: string;
-}
+export type PreviewRequest = CreateManufacturePayload;
 
-export interface RecipeResponse {
-  recipe: ProductRecipe;
-}
-
-export interface RecipesListResponse {
-  recipes: ProductRecipe[];
-}
-
-// ----- Preview -----
-
-export interface PreviewAllocation {
+export interface PreviewShortage {
   productId: string;
-  productName: string;
-  batchId: string;
-  batchNo: string;
-  quantity: number;
-  unit: ProductUnit;
-  unitCost: number;
-  totalCost: number;
-}
-
-export interface PreviewInsufficient {
-  productId: string;
-  productName: string;
+  productName?: string;
+  batchId?: string;
+  batchNo?: string;
   requiredQuantity: number;
   availableQuantity: number;
   shortage: number;
@@ -105,22 +42,60 @@ export interface PreviewInsufficient {
 }
 
 export interface ManufacturePreview {
-  recipe: ProductRecipe;
-  outputQuantity: number;
   canManufacture: boolean;
-  allocations: PreviewAllocation[];
-  insufficient: PreviewInsufficient[];
-  totalManufacturingCost: number;
-  unitManufacturingCost: number;
-}
-
-export interface PreviewRequest {
-  recipeId: string;
-  branchId: string;
   outputQuantity: number;
+  outputUnit?: ProductUnit;
+  outputDensity?: number;
+  /** Raw material cost (Σ purchasePrice × qty) */
+  rmCost?: number;
+  rawMaterialCost?: number;
+  overheadCost?: number;
+  totalCost?: number;
+  totalManufacturingCost?: number;
+  unitCost?: number;
+  unitManufacturingCost?: number;
+  shortages?: PreviewShortage[];
+  /** Legacy key some responses may still use */
+  insufficient?: PreviewShortage[];
+  items?: Array<{
+    productId: string;
+    productName?: string;
+    batchId: string;
+    batchNo?: string;
+    quantity: number;
+    unit: ProductUnit;
+    density?: number;
+    purchasePrice?: number;
+    unitCost?: number;
+    totalCost?: number;
+  }>;
 }
 
-// ----- Manufacture -----
+export interface ProductManufactureItem {
+  id?: string;
+  manufactureId?: string;
+  productId: string;
+  batchId: string;
+  quantity: DecimalLike;
+  unit: ProductUnit;
+  density?: DecimalLike | null;
+  unitCost?: number;
+  totalCost?: number;
+  purchasePrice?: number;
+  product?: {
+    id: string;
+    name: string;
+    sku?: string;
+    density?: number;
+  };
+  batch?: {
+    id: string;
+    batchNo: string;
+    purchasePrice?: number;
+  };
+  productName?: string;
+  batchNo?: string;
+}
 
 export interface ProductManufactureConsumption {
   id: string;
@@ -131,19 +106,27 @@ export interface ProductManufactureConsumption {
   unit: ProductUnit;
   unitCost: number;
   totalCost: number;
-  createdAt: string;
+  density?: number | null;
+  createdAt?: string;
   productName?: string;
+  batchNo?: string;
+  product?: { id: string; name: string; sku?: string };
+  batch?: { id: string; batchNo: string };
 }
 
 export interface ProductManufacture {
   id: string;
-  recipeId: string;
+  type?: ManufactureType | string;
   outputProductId: string;
   branchId: string;
   outputBatchId: string | null;
   outputBatchNo: string;
   outputQuantity: DecimalLike;
   outputUnit: ProductUnit;
+  outputDensity?: DecimalLike | null;
+  overheadCost?: number;
+  rmCost?: number;
+  rawMaterialCost?: number;
   totalManufacturingCost: number;
   unitManufacturingCost: number;
   remarks: string | null;
@@ -159,8 +142,15 @@ export interface ProductManufacture {
     name: string;
     sku?: string;
     productType?: ProductType;
+    density?: number;
   };
-  recipe?: ProductRecipe;
+  branch?: {
+    id: string;
+    name: string;
+    code?: string;
+  };
+  /** Composition lines (draft + approved) */
+  items?: ProductManufactureItem[];
   consumptions?: ProductManufactureConsumption[];
   voucher?: {
     id: string;
@@ -179,13 +169,6 @@ export interface ProductManufacture {
   };
 }
 
-export interface CreateManufacturePayload {
-  recipeId: string;
-  branchId: string;
-  outputQuantity: number;
-  remarks?: string;
-}
-
 export interface RejectManufacturePayload {
   remarks?: string;
 }
@@ -198,19 +181,73 @@ export interface ManufacturesListResponse {
   manufactures: ProductManufacture[];
 }
 
-// ----- Helpers -----
+// ----- Helpers (keep in sync with backend blending math) -----
 
-/**
- * Prisma Decimal values arrive as JSON strings for some endpoints and
- * numbers for others (manufacturing service explicitly `Number(...)`
- * converts on preview/create/approve). This helper normalises to a
- * finite number for display without losing the integer part.
- *
- * Use this only for DISPLAY formatting — never for arithmetic on raw
- * backend-decision data. The backend is authoritative.
- */
 export function toFiniteNumber(value: DecimalLike | null | undefined, fallback = 0): number {
   if (value === null || value === undefined || value === "") return fallback;
   const n = typeof value === "number" ? value : Number(value);
   return Number.isFinite(n) ? n : fallback;
+}
+
+export function sumQuantities(items: Array<{ quantity: number }>): number {
+  return items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+}
+
+/** Weighted output density = Σ(qtyᵢ × densᵢ) / Σ(qtyᵢ) */
+export function calcOutputDensity(
+  items: Array<{ quantity: number; density: number }>
+): number {
+  const qty = sumQuantities(items);
+  if (qty <= 0) return 0;
+  const weighted = items.reduce(
+    (sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.density) || 0),
+    0
+  );
+  return weighted / qty;
+}
+
+/** RM cost = Σ(purchasePriceᵢ × qtyᵢ) */
+export function calcRmCost(
+  items: Array<{ quantity: number; purchasePrice: number }>
+): number {
+  return items.reduce(
+    (sum, item) =>
+      sum + (Number(item.quantity) || 0) * (Number(item.purchasePrice) || 0),
+    0
+  );
+}
+
+export function calcTotalCost(rmCost: number, overheadCost = 0): number {
+  return (Number(rmCost) || 0) + Math.max(0, Number(overheadCost) || 0);
+}
+
+export function calcUnitCost(totalCost: number, outputQty: number): number {
+  if (!(outputQty > 0)) return 0;
+  return totalCost / outputQty;
+}
+
+export function quantitiesMatch(a: number, b: number, tolerance = 0.001): boolean {
+  return Math.abs((Number(a) || 0) - (Number(b) || 0)) <= tolerance;
+}
+
+export function previewRmCost(preview: ManufacturePreview | null | undefined): number {
+  if (!preview) return 0;
+  return toFiniteNumber(preview.rmCost ?? preview.rawMaterialCost);
+}
+
+export function previewTotalCost(preview: ManufacturePreview | null | undefined): number {
+  if (!preview) return 0;
+  return toFiniteNumber(preview.totalCost ?? preview.totalManufacturingCost);
+}
+
+export function previewUnitCost(preview: ManufacturePreview | null | undefined): number {
+  if (!preview) return 0;
+  return toFiniteNumber(preview.unitCost ?? preview.unitManufacturingCost);
+}
+
+export function previewShortages(
+  preview: ManufacturePreview | null | undefined
+): PreviewShortage[] {
+  if (!preview) return [];
+  return preview.shortages || preview.insufficient || [];
 }

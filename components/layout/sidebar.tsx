@@ -25,6 +25,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
 import { getProfile, logout, fetchUserAccess } from "@/app/store/authSlice";
+import {
+  applyDocumentTheme,
+  getStoredThemeIsDark,
+  toggleThemeWithTransition,
+} from "@/lib/theme";
 
 // Permission check helper
 const hasPermission = (permissions: any[], module: string, action: string): boolean => {
@@ -100,26 +105,18 @@ export function SidebarWrapper({ children }: { children: React.ReactNode }) {
   // Restore saved theme preference (light theme is always the default).
   React.useEffect(() => {
     try {
-      const saved = window.localStorage.getItem("erp-theme");
-      const dark = saved === "dark";
+      const dark = getStoredThemeIsDark();
       setIsDark(dark);
-      document.documentElement.classList.toggle("dark", dark);
+      applyDocumentTheme(dark);
     } catch {
-      document.documentElement.classList.remove("dark");
+      applyDocumentTheme(false);
     }
   }, []);
 
   const toggleTheme = () => {
-    setIsDark((prev) => {
-      const next = !prev;
-      document.documentElement.classList.toggle("dark", next);
-      try {
-        window.localStorage.setItem("erp-theme", next ? "dark" : "light");
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
+    const next = !isDark;
+    setIsDark(next);
+    toggleThemeWithTransition(next);
   };
 
   // Don't show sidebar on login and home pages, but keep global theme toggle accessible

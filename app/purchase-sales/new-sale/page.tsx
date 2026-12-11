@@ -212,22 +212,44 @@ export default function NewSalePage() {
 
   const fetchData = async () => {
     try {
-      const [branchesRes, agenciesRes, productsRes, salesOrdersRes] = await Promise.all([
-        branchApi.getActive(),
-        agencyApi.getAll(),
-        productApi.getActive(),
-        salesOrderApi.getAll({ status: "APPROVED", limit: 1000 }),
-      ]);
+      // Customers: page through CLIENT + BOTH (same pattern as Sales Order
+      // create). A single getAll() page + client filter silently drops
+      // customers outside the first page — dropdown then looks empty/broken.
+      const [branchesRes, clientRes, bothRes, productsRes, salesOrdersRes] =
+        await Promise.all([
+          branchApi.getActive(),
+          agencyApi.getAllPages({ type: "CLIENT" }),
+          agencyApi.getAllPages({ type: "BOTH" }),
+          productApi.getActive(),
+          salesOrderApi.getAll({ status: "APPROVED", limit: 1000 }),
+        ]);
 
       if (branchesRes.success && branchesRes.data) {
-        setBranches(branchesRes.data.branches || []);
-      }
-      if (agenciesRes.success && agenciesRes.data) {
-        const clientAgencies = agenciesRes.data.agencies.filter(
-          (a: Agency) => a.type === "CLIENT" || a.type === "BOTH"
+        setBranches(
+          Array.isArray(branchesRes.data.branches) ? branchesRes.data.branches : []
         );
-        setAgencies(clientAgencies);
+      } else if (!branchesRes.success) {
+        addToast(branchesRes.message || "Failed to load branches", "error");
       }
+
+      const customerAgencies = [
+        ...(clientRes.success && clientRes.data ? clientRes.data.agencies || [] : []),
+        ...(bothRes.success && bothRes.data ? bothRes.data.agencies || [] : []),
+      ].filter(
+        (agency: Agency) => agency.type === "CLIENT" || agency.type === "BOTH"
+      );
+      setAgencies(
+        [...new Map(customerAgencies.map((agency) => [agency.id, agency])).values()].sort(
+          (a, b) => a.name.localeCompare(b.name)
+        )
+      );
+      if (!clientRes.success && !bothRes.success) {
+        addToast(
+          clientRes.message || bothRes.message || "Failed to load customers",
+          "error"
+        );
+      }
+
       if (productsRes.success && productsRes.data) {
         setProducts(Array.isArray(productsRes.data.products) ? productsRes.data.products : []);
       }
@@ -236,6 +258,10 @@ export default function NewSalePage() {
       }
     } catch (err) {
       console.error("Failed to fetch data", err);
+      addToast(
+        err instanceof Error ? err.message : "Failed to load sales form data",
+        "error"
+      );
     }
   };
 
@@ -836,19 +862,27 @@ export default function NewSalePage() {
                     id="branch"
                     value={formData.branchId}
                     onChange={(v) =>
-                      setFormData({ ...formData, branchId: v, bankAccountId: "" })
+                      setFormData((prev) => ({
+                        ...prev,
+                        branchId: v,
+                        bankAccountId: "",
+                      }))
                     }
-                    placeholder="Select Branch"
+                    placeholder={
+                      branches.length === 0 ? "No branches available" : "Select Branch"
+                    }
                     required
                     searchable
                     clearable
-                    options={branches.map<DataSelectOption>((branch) => ({
-                      value: branch.id,
-                      label: branch.name,
-                      description: [branch.code, branch.city, branch.state]
-                        .filter(Boolean)
-                        .join(" • "),
-                    }))}
+                    options={branches
+                      .filter((branch) => branch.id && branch.name)
+                      .map<DataSelectOption>((branch) => ({
+                        value: branch.id,
+                        label: branch.name,
+                        description: [branch.code, branch.city, branch.state]
+                          .filter(Boolean)
+                          .join(" • "),
+                      }))}
                   />
                 )}
               </div>
@@ -857,7 +891,9 @@ export default function NewSalePage() {
                 <DataSelect
                   id="bankAccount"
                   value={formData.bankAccountId}
-                  onChange={(v) => setFormData({ ...formData, bankAccountId: v })}
+                  onChange={(v) =>
+                    setFormData((prev) => ({ ...prev, bankAccountId: v }))
+                  }
                   placeholder={
                     formData.branchId
                       ? "Select bank account"
@@ -891,20 +927,26 @@ export default function NewSalePage() {
                   <DataSelect
                     id="agency"
                     value={formData.agencyId}
-                    onChange={(v) => setFormData({ ...formData, agencyId: v })}
-                    placeholder="Select Customer"
+                    onChange={(v) =>
+                      setFormData((prev) => ({ ...prev, agencyId: v }))
+                    }
+                    placeholder={
+                      agencies.length === 0 ? "No customers available" : "Select Customer"
+                    }
                     required
                     searchable
                     clearable
                     panelClassName="w-[420px]"
-                    options={agencies.map<DataSelectOption>((agency) => ({
-                      value: agency.id,
-                      label: agency.name,
-                      description: [agency.contactPerson, agency.email, agency.gstin]
-                        .filter(Boolean)
-                        .join(" • "),
-                      badge: agency.type,
-                    }))}
+                    options={agencies
+                      .filter((agency) => agency.id && agency.name)
+                      .map<DataSelectOption>((agency) => ({
+                        value: agency.id,
+                        label: agency.name,
+                        description: [agency.contactPerson, agency.email, agency.gstin]
+                          .filter(Boolean)
+                          .join(" • "),
+                        badge: agency.type,
+                      }))}
                   />
                 )}
               </div>

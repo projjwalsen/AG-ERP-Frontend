@@ -18,6 +18,11 @@ import {
 import { mockNotifications } from "@/data/mockData";
 import { useAppDispatch, useAppSelector } from "../../app/store/hooks";
 import { logout } from "../../app/store/authSlice";
+import {
+  applyDocumentTheme,
+  getStoredThemeIsDark,
+  toggleThemeWithTransition,
+} from "@/lib/theme";
 
 interface NavbarProps {
   sidebarCollapsed: boolean;
@@ -32,6 +37,12 @@ function Navbar({ sidebarCollapsed, onMenuClick }: NavbarProps) {
   const [isDark, setIsDark] = React.useState(false);
   const unreadCount = mockNotifications.filter((n) => !n.isRead).length;
 
+  React.useEffect(() => {
+    const dark = getStoredThemeIsDark();
+    setIsDark(dark);
+    applyDocumentTheme(dark);
+  }, []);
+
   const handleLogout = async () => {
     try {
       await dispatch(logout()).unwrap();
@@ -42,8 +53,9 @@ function Navbar({ sidebarCollapsed, onMenuClick }: NavbarProps) {
   };
 
   const toggleTheme = () => {
-    setIsDark(!isDark);
-    document.documentElement.classList.toggle("dark");
+    const next = !isDark;
+    setIsDark(next);
+    toggleThemeWithTransition(next);
   };
 
   const userInitials = user?.name
