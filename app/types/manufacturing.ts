@@ -230,6 +230,86 @@ export function quantitiesMatch(a: number, b: number, tolerance = 0.001): boolea
   return Math.abs((Number(a) || 0) - (Number(b) || 0)) <= tolerance;
 }
 
+/** Manufacturing quantities are stored to 3 decimal places. */
+export function formatManufactureQty(value: DecimalLike | null | undefined): string {
+  return toFiniteNumber(value).toFixed(3);
+}
+
+export interface CompositionBatchLine {
+  key: string;
+  batchId: string;
+  batchNo: string;
+  quantity: number;
+  unit: ProductUnit;
+  density: number | null;
+  unitCost: number | null;
+  totalCost: number | null;
+}
+
+export interface CompositionProductGroup {
+  key: string;
+  productId: string;
+  productName: string;
+  unit: ProductUnit;
+  quantity: number;
+  batches: CompositionBatchLine[];
+}
+
+/** Group composition rows by product so the view can show a batch-wise breakdown. */
+export function groupCompositionByProduct(
+  manufacture: ProductManufacture
+): CompositionProductGroup[] {
+  const sources =
+    manufacture.items && manufacture.items.length > 0
+      ? manufacture.items
+      : manufacture.consumptions || [];
+
+  const groups = new Map<string, CompositionProductGroup>();
+
+  sources.forEach((line, idx) => {
+    const productName = line.productName || line.product?.name || line.productId;
+    const key = line.productId || productName;
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        key,
+        productId: line.productId,
+        productName,
+        unit: line.unit,
+        quantity: 0,
+        batches: [],
+      };
+      groups.set(key, group);
+    }
+
+    const quantity = toFiniteNumber(line.quantity);
+    group.quantity += quantity;
+    const unitCost = line.unitCost != null ? toFiniteNumber(line.unitCost) : null;
+    const totalCost =
+      line.totalCost != null
+        ? toFiniteNumber(line.totalCost)
+        : unitCost != null
+          ? unitCost * quantity
+          : null;
+
+    group.batches.push({
+      key: line.id || `${line.batchId}-${idx}`,
+      batchId: line.batchId,
+      batchNo: line.batchNo || line.batch?.batchNo || line.batchId,
+      quantity,
+      unit: line.unit,
+      density:
+        line.density != null && line.density !== ""
+          ? toFiniteNumber(line.density)
+          : null,
+      unitCost,
+      totalCost,
+    });
+  });
+
+  return Array.from(groups.values());
+}
+
 export function previewRmCost(preview: ManufacturePreview | null | undefined): number {
   if (!preview) return 0;
   return toFiniteNumber(preview.rmCost ?? preview.rawMaterialCost);
