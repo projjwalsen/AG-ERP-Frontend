@@ -46,6 +46,10 @@ import { StatusBadge } from "../components/StatusBadge";
 import { TransactionTimeline } from "../components/TransactionTimeline";
 import { RejectionModal } from "../components/RejectionModal";
 import { AuditLog, MockTransactionStatus } from "../types/mock";
+import {
+  isAdvanceTransaction,
+  settlementTypeLabel,
+} from "@/app/types/transaction";
 
 // ============== INFO ROW ==============
 function InfoRow({
@@ -447,7 +451,11 @@ export default function TransactionDetailsPage() {
                   ) : (
                     <ArrowUpFromLine className="h-3 w-3" />
                   )}
-                  {txn.direction}
+                  {isAdvanceTransaction(txn)
+                    ? isInward
+                      ? "Advance Receipt"
+                      : "Advance Payment"
+                    : txn.direction}
                 </span>
               }
             />
@@ -462,9 +470,23 @@ export default function TransactionDetailsPage() {
               value={<StatusBadge status={txn.status} size="sm" />}
             />
             <InfoRow
-              label="Payment Type"
-              value={txn.paymentType}
+              label="Settlement"
+              value={
+                settlementTypeLabel(
+                  txn.settlementType ??
+                    (txn.paymentType === "THIRD_PARTY"
+                      ? "THIRD_PARTY"
+                      : null)
+                )
+              }
             />
+            {(txn.purchaseOrder?.poNo || txn.salesOrder?.soNo) && (
+              <InfoRow
+                label={txn.purchaseOrder?.poNo ? "Purchase Order" : "Sales Order"}
+                value={txn.purchaseOrder?.poNo || txn.salesOrder?.soNo || "—"}
+                mono
+              />
+            )}
           </div>
           {txn.remarks && (
             <div className="mt-4 pt-4 border-t border-gray-100">

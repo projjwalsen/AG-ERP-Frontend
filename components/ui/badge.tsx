@@ -26,14 +26,14 @@ const badgeVariants = cva(
 );
 
 export interface BadgeProps
-  extends React.HTMLAttributes<HTMLDivElement>,
+  extends React.HTMLAttributes<HTMLSpanElement>,
     VariantProps<typeof badgeVariants> {
   dot?: boolean;
 }
 
 function Badge({ className, variant, dot, children, ...props }: BadgeProps) {
   return (
-    <div className={cn(badgeVariants({ variant }), className)} {...props}>
+    <span className={cn(badgeVariants({ variant }), className)} {...props}>
       {dot && (
         <span
           className={cn("mr-1.5 h-1.5 w-1.5 rounded-full", {
@@ -47,7 +47,7 @@ function Badge({ className, variant, dot, children, ...props }: BadgeProps) {
         />
       )}
       {children}
-    </div>
+    </span>
   );
 }
 

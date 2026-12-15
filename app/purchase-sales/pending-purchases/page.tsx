@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ShoppingCart, ArrowLeft, Eye, CheckCircle, XCircle } from "lucide-react";
+import { ShoppingCart, ArrowLeft, Eye, CheckCircle, XCircle, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -16,6 +16,7 @@ import { purchaseApi } from "@/app/services/purchase.service";
 import { Purchase } from "@/app/types/purchase";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { hasModulePermission } from "@/lib/usePermissions";
+import { openBlobInNewTab } from "@/lib/openAttachment";
 import { useRouter } from "next/navigation";
 
 export default function PendingPurchasesPage() {
@@ -45,6 +46,7 @@ function PendingPurchasesContent() {
     purchase: null,
   });
   const [viewLoading, setViewLoading] = React.useState(false);
+  const [attachmentLoading, setAttachmentLoading] = React.useState(false);
 
   const [approveModal, setApproveModal] = React.useState<{ open: boolean; purchase: Purchase | null }>({
     open: false,
@@ -87,6 +89,23 @@ function PendingPurchasesContent() {
       setViewModal({ open: false, purchase: null });
     } finally {
       setViewLoading(false);
+    }
+  };
+
+  const handleViewAttachment = async (purchase: Purchase) => {
+    setAttachmentLoading(true);
+    try {
+      const { blob } = await purchaseApi.viewAttachment(purchase.id);
+      const win = openBlobInNewTab(blob);
+      if (!win) {
+        addToast("Allow pop-ups to view attachment", "error");
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Failed to open attachment";
+      addToast(msg, "error");
+    } finally {
+      setAttachmentLoading(false);
     }
   };
 
@@ -650,6 +669,27 @@ function PendingPurchasesContent() {
                 <div className="border rounded-lg p-4">
                   <h4 className="text-xs text-gray-500 uppercase mb-2">Remarks</h4>
                   <p className="text-sm">{viewModal.purchase.remarks}</p>
+                </div>
+              )}
+
+              {viewModal.purchase.hasAttachment && (
+                <div className="border rounded-lg p-4 flex items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-xs text-gray-500 uppercase mb-1">Attachment</h4>
+                    <p className="text-sm font-medium">
+                      {viewModal.purchase.attachmentOriginalName || "Invoice attachment"}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="gap-2"
+                    loading={attachmentLoading}
+                    onClick={() => handleViewAttachment(viewModal.purchase!)}
+                  >
+                    <Paperclip className="h-4 w-4" />
+                    View attachment
+                  </Button>
                 </div>
               )}
             </div>

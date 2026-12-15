@@ -11,24 +11,23 @@ export type TransactionDirection = "INWARD" | "OUTWARD";
 export type TransactionStatus = "PENDING" | "APPROVED" | "REJECTED";
 export type TransactionPaymentType = "NORMAL" | "THIRD_PARTY";
 /**
- * Settlement type the backend expects on create/update. The previous
- * "3rd Party Transaction" toggle used `paymentType: "THIRD_PARTY"`; the
- * new flow asks the user to pick *how* the payment is settled:
+ * Settlement type the backend expects on create/update.
  *
- *   - INVOICE_TO_INVOICE  → apply the payment against one specific invoice
- *                           (sale for INWARD, purchase for OUTWARD). The
- *                           transaction amount MUST equal the invoice's
- *                           outstanding — server-enforced.
+ *   - INVOICE_TO_INVOICE  → apply against one specific invoice
+ *                           (sale for INWARD, purchase for OUTWARD).
+ *   - LUMPSUM             → Direct / lumpsum against the primary agency
+ *                           only. NO third party.
+ *   - THIRD_PARTY         → primary agency + required thirdPartyAgencyId
+ *                           (must differ). No invoice picker.
  *
- *   - LUMPSUM             → apply a single amount that gets FIFO-allocated
- *                           across the primary agency's outstanding
- *                           invoices AND the third-party counter-party's
- *                           invoices on approval. Requires a third-party
- *                           agency; primary and third-party agencies must
- *                           differ; both must have enough outstanding for
- *                           the requested amount.
+ * There is NO SettlementType.ADVANCE — advances use
+ * POST /api/transactions/advance and are identified by purchaseOrderId /
+ * salesOrderId on the row.
  */
-export type SettlementType = "INVOICE_TO_INVOICE" | "LUMPSUM";
+export type SettlementType = "INVOICE_TO_INVOICE" | "LUMPSUM" | "THIRD_PARTY";
+
+/** Settlement types allowed on the Advance create endpoint. */
+export type AdvanceSettlementType = "LUMPSUM" | "THIRD_PARTY";
 
 export const SETTLEMENT_TYPE_OPTIONS: {
   value: SettlementType;
@@ -43,11 +42,47 @@ export const SETTLEMENT_TYPE_OPTIONS: {
   },
   {
     value: "LUMPSUM",
-    label: "Lumpsum",
+    label: "Direct (Lumpsum)",
     description:
-      "Apply a single amount that gets FIFO-allocated across both the primary and counter-party agency invoices on approval.",
+      "Direct settlement against the primary agency only. Third party is not allowed.",
+  },
+  {
+    value: "THIRD_PARTY",
+    label: "Third Party",
+    description:
+      "Settlement involving a third-party agency. Primary and third party must differ.",
   },
 ];
+
+export const ADVANCE_SETTLEMENT_TYPE_OPTIONS: {
+  value: AdvanceSettlementType;
+  label: string;
+  description: string;
+}[] = [
+  {
+    value: "LUMPSUM",
+    label: "Direct (Lumpsum)",
+    description: "Advance against the primary agency only. No third party.",
+  },
+  {
+    value: "THIRD_PARTY",
+    label: "Third Party",
+    description: "Advance with a required third-party agency (must differ).",
+  },
+];
+
+export function settlementTypeLabel(type?: SettlementType | string | null): string {
+  switch (type) {
+    case "LUMPSUM":
+      return "Direct";
+    case "THIRD_PARTY":
+      return "Third Party";
+    case "INVOICE_TO_INVOICE":
+      return "Invoice to Invoice";
+    default:
+      return type ? String(type) : "-";
+  }
+}
 /**
  * Legacy ONLINE / OFFLINE bucket kept only for display in read paths where
  * the server hasn't migrated to `paymentThrough` yet. New payloads should
@@ -138,6 +173,18 @@ export interface Transaction {
    */
   saleId?: string | null;
   purchaseId?: string | null;
+  /**
+   * Present on Advance Payment rows (POST /api/transactions/advance,
+   * direction OUTWARD). Never sent on normal /create.
+   */
+  purchaseOrderId?: string | null;
+  /**
+   * Present on Advance Receipt rows (direction INWARD). Never sent on
+   * normal /create.
+   */
+  salesOrderId?: string | null;
+  purchaseOrder?: { id: string; poNo?: string; poDate?: string } | null;
+  salesOrder?: { id: string; soNo?: string; soDate?: string } | null;
   amount: number;
   paymentMode: PaymentMode;
   /**
@@ -234,6 +281,7 @@ export interface GetTransactionsParams {
   status?: TransactionStatus;
   direction?: TransactionDirection;
   paymentType?: TransactionPaymentType;
+  settlementType?: SettlementType;
   suspenseAccount?: boolean;
 }
 
@@ -248,8 +296,8 @@ export interface CreateTransactionPayload {
   suspense: boolean;
   agencyId?: string;
   /**
-   * Required when settlementType === 'LUMPSUM'. Backend rejects
-   * third-party for invoice-to-invoice settlements.
+   * Required when settlementType === 'THIRD_PARTY'. Must not be sent for
+   * LUMPSUM (Direct) or INVOICE_TO_INVOICE.
    */
   thirdPartyAgencyId?: string;
   /**
@@ -296,7 +344,8 @@ export interface UpdateTransactionPayload {
   settlementType?: SettlementType;
   suspense?: boolean;
   agencyId?: string;
-  thirdPartyAgencyId?: string;
+  /** Pass null to clear when switching away from THIRD_PARTY. */
+  thirdPartyAgencyId?: string | null;
   saleId?: string;
   purchaseId?: string;
   amount?: number;
@@ -344,13 +393,69 @@ export interface FifoAgencyPreview {
 }
 
 export interface FifoPreviewResponse {
-  settlementType: "LUMPSUM";
+  settlementType: "LUMPSUM" | "THIRD_PARTY";
   direction: TransactionDirection;
   requestedAmount: number;
   canProceed: boolean;
   reason: string | null;
   primaryAgency: FifoAgencyPreview;
   thirdPartyAgency: FifoAgencyPreview;
+}
+
+/** Shared advance summary returned on PO/SO invoice-entry payloads. */
+export interface OrderAdvanceSummaryItem {
+  id: string;
+  transactionNo: string;
+  amount: number;
+  settlementType: SettlementType | string;
+  direction: TransactionDirection;
+  transactionDate?: string | null;
+  appliedAmount?: number;
+}
+
+export interface OrderAdvanceSummary {
+  orderTotal: number;
+  advancesTotal: number;
+  appliedTotal: number;
+  unappliedAdvances: number;
+  remainingAfterAdvance: number;
+  advances: OrderAdvanceSummaryItem[];
+}
+
+/**
+ * Body for POST /api/transactions/advance.
+ * OUTWARD + purchaseOrderId → Advance Payment (APAY-…)
+ * INWARD  + salesOrderId    → Advance Receipt (ARCPT-…)
+ */
+export interface CreateAdvancePayload {
+  branchId: string;
+  direction: TransactionDirection;
+  settlementType: AdvanceSettlementType;
+  agencyId: string;
+  thirdPartyAgencyId?: string;
+  purchaseOrderId?: string;
+  salesOrderId?: string;
+  amount: number;
+  paymentMode?: PaymentMode;
+  paymentThrough: PaymentThrough | string;
+  bankAccountId?: string;
+  transactionRefNo?: string;
+  referenceNo?: string;
+  remarks?: string;
+  transactionDate?: string;
+}
+
+export function isAdvanceTransaction(txn: {
+  purchaseOrderId?: string | null;
+  salesOrderId?: string | null;
+  purchaseOrder?: unknown;
+  salesOrder?: unknown;
+  transactionNo?: string;
+}): boolean {
+  if (txn.purchaseOrderId || txn.salesOrderId) return true;
+  if (txn.purchaseOrder || txn.salesOrder) return true;
+  const no = txn.transactionNo?.toUpperCase() ?? "";
+  return no.startsWith("APAY-") || no.startsWith("ARCPT-");
 }
 export interface RejectTransactionPayload {
   transactionId: string;

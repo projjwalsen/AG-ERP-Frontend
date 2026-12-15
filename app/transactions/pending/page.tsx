@@ -223,7 +223,12 @@ export default function PendingAuthenticationPage() {
             transactionId: activeTxn.id,
             payload: {
               agencyId: edit.agencyId || undefined,
-              thirdPartyAgencyId: edit.thirdPartyAgencyId ?? undefined,
+              // Only Third Party settlements carry a counter-party.
+              // Clear it when switching to Direct / Invoice-to-Invoice.
+              thirdPartyAgencyId:
+                edit.settlementType === "THIRD_PARTY"
+                  ? edit.thirdPartyAgencyId || undefined
+                  : null,
               settlementType: edit.settlementType,
               paymentThrough: edit.paymentThrough,
               paymentMode: edit.paymentMode,

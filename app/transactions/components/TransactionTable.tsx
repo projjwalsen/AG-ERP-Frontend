@@ -15,7 +15,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { StatusBadge } from "./StatusBadge";
-import { Agency, Branch, Transaction } from "@/app/types/transaction";
+import {
+  Agency,
+  Branch,
+  Transaction,
+  isAdvanceTransaction,
+  settlementTypeLabel,
+} from "@/app/types/transaction";
 
 interface TransactionTableProps {
   transactions: Transaction[];
@@ -96,10 +102,13 @@ export function TransactionTable({
                   Type
                 </th>
                 <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">
+                  Settlement
+                </th>
+                <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">
                   Agency
                 </th>
                 <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">
-                  Ref No
+                  Order / Ref
                 </th>
                 <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">
                   Payment Through
@@ -121,6 +130,25 @@ export function TransactionTable({
             <tbody className="divide-y divide-gray-100">
               {transactions.map((txn) => {
                 const isInward = txn.direction === "INWARD";
+                const advance = isAdvanceTransaction(txn);
+                const orderNo =
+                  txn.purchaseOrder?.poNo ||
+                  txn.salesOrder?.soNo ||
+                  null;
+                const settlement = txn.settlementType
+                  ? settlementTypeLabel(txn.settlementType)
+                  : txn.paymentType === "THIRD_PARTY"
+                    ? "Third Party"
+                    : "-";
+                const settlementClass =
+                  txn.settlementType === "LUMPSUM"
+                    ? "bg-slate-100 text-slate-700"
+                    : txn.settlementType === "THIRD_PARTY" ||
+                        txn.paymentType === "THIRD_PARTY"
+                      ? "bg-purple-100 text-purple-700"
+                      : txn.settlementType === "INVOICE_TO_INVOICE"
+                        ? "bg-sky-100 text-sky-700"
+                        : "bg-gray-100 text-gray-600";
                 return (
                   <tr key={txn.id} className="hover:bg-gray-50">
                     <td className="px-4 py-3">
@@ -130,6 +158,11 @@ export function TransactionTable({
                       <p className="text-[11px] text-gray-400">
                         {branchName(txn)}
                       </p>
+                      {advance && (
+                        <span className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700">
+                          Advance
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-sm text-gray-700">
                       {formatDate(txn.createdAt)}
@@ -147,7 +180,20 @@ export function TransactionTable({
                         ) : (
                           <ArrowUpFromLine className="h-3 w-3" />
                         )}
-                        {isInward ? "Inward" : "Outward"}
+                        {advance
+                          ? isInward
+                            ? "Advance Receipt"
+                            : "Advance Payment"
+                          : isInward
+                            ? "Inward"
+                            : "Outward"}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${settlementClass}`}
+                      >
+                        {settlement}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-sm font-medium">
@@ -156,11 +202,22 @@ export function TransactionTable({
                           Suspense
                         </span>
                       ) : (
-                        agencyName(txn)
+                        <>
+                          {agencyName(txn)}
+                          {txn.thirdPartyAgency?.name ? (
+                            <p className="text-[11px] text-purple-600">
+                              3P: {txn.thirdPartyAgency.name}
+                            </p>
+                          ) : null}
+                        </>
                       )}
                     </td>
                     <td className="px-4 py-3 text-sm font-mono text-gray-700">
-                      {txn.transactionRefNo || txn.referenceNo || "-"}
+                      {orderNo ? (
+                        <span className="font-medium text-gray-900">{orderNo}</span>
+                      ) : (
+                        txn.transactionRefNo || txn.referenceNo || "-"
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <span className="inline-flex items-center gap-1 text-sm text-gray-700">

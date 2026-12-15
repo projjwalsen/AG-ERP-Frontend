@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Receipt, ArrowLeft, Eye, CheckCircle, XCircle, FileText } from "lucide-react";
+import { Receipt, ArrowLeft, Eye, CheckCircle, XCircle, FileText, Paperclip } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -15,6 +15,7 @@ import { salesApi } from "@/app/services/sales.service";
 import { Sales } from "@/app/types/sales";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { hasModulePermission } from "@/lib/usePermissions";
+import { openBlobInNewTab } from "@/lib/openAttachment";
 import { useRouter } from "next/navigation";
 
 export default function PendingSalesPage() {
@@ -66,6 +67,7 @@ function PendingSalesContent() {
     saleId: string | null;
   }>({ open: false, loading: false, objectUrl: null, filename: "", saleId: null });
   const [pdfActionLoading, setPdfActionLoading] = React.useState(false);
+  const [attachmentLoading, setAttachmentLoading] = React.useState(false);
 
   // Revoke any active blob URL when the preview closes / component unmounts
   React.useEffect(() => {
@@ -93,6 +95,23 @@ function PendingSalesContent() {
       addToast(err?.message || "Failed to preview invoice", "error");
     } finally {
       setPdfActionLoading(false);
+    }
+  };
+
+  const handleViewAttachment = async (sale: Sales) => {
+    setAttachmentLoading(true);
+    try {
+      const { blob } = await salesApi.viewAttachment(sale.id);
+      const win = openBlobInNewTab(blob);
+      if (!win) {
+        addToast("Allow pop-ups to view attachment", "error");
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Failed to open attachment";
+      addToast(msg, "error");
+    } finally {
+      setAttachmentLoading(false);
     }
   };
 
@@ -700,6 +719,27 @@ function PendingSalesContent() {
                 <div className="border rounded-lg p-4">
                   <h4 className="text-xs text-gray-500 uppercase mb-2">Remarks</h4>
                   <p className="text-sm">{viewModal.sale.remarks}</p>
+                </div>
+              )}
+
+              {viewModal.sale.hasAttachment && (
+                <div className="border rounded-lg p-4 flex items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-xs text-gray-500 uppercase mb-1">Attachment</h4>
+                    <p className="text-sm font-medium">
+                      {viewModal.sale.attachmentOriginalName || "Invoice attachment"}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="gap-2"
+                    loading={attachmentLoading}
+                    onClick={() => handleViewAttachment(viewModal.sale!)}
+                  >
+                    <Paperclip className="h-4 w-4" />
+                    View attachment
+                  </Button>
                 </div>
               )}
             </div>

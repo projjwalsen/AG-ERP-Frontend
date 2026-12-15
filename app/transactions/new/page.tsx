@@ -159,9 +159,9 @@ function NewTransactionContent() {
         });
       }
 
-      // 3rd-party outstanding — only shown when settlement is LUMPSUM.
+      // 3rd-party outstanding — only shown when settlement is THIRD_PARTY.
       const wantsThirdParty =
-        ctx.settlementType === "LUMPSUM" && !!ctx.thirdPartyAgencyId;
+        ctx.settlementType === "THIRD_PARTY" && !!ctx.thirdPartyAgencyId;
 
       if (wantsThirdParty) {
         if (
@@ -217,7 +217,7 @@ function NewTransactionContent() {
 
   /**
    * Fire a FIFO pre-flight. Called from the form whenever amount /
-   * primary / 3rd-party / branch change in Lumpsum mode, debounced so
+   * primary / 3rd-party / branch change in Third Party mode, debounced so
    * the backend isn't hammered as the user types.
    */
   const requestFifoPreview = React.useCallback(

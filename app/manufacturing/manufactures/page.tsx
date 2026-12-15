@@ -9,19 +9,12 @@ import {
   RefreshCcw,
   Eye,
   ShieldCheck,
-  AlertTriangle,
   CheckCircle2,
   XCircle,
-  X,
   Clock,
   Search,
-  ArrowDown,
-  ArrowUp,
-  Package,
+  AlertTriangle,
   Layers,
-  IndianRupee,
-  Save,
-  ClipboardList,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -31,33 +24,29 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/layout";
-import { DataSelect, DataSelectOption } from "@/components/ui/data-select";
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { useAppSelector } from "@/app/store/hooks";
 import { hasModulePermission, usePermissions } from "@/lib/usePermissions";
 import { manufacturingApi } from "@/app/services/manufacturing.service";
 import { branchApi } from "@/app/services/branch.service";
-import { inventoryApi } from "@/app/services/inventory.service";
-import { productApi } from "@/app/services/product.service";
 import { formatDateTime, formatCurrency } from "@/lib/utils";
 import {
-  ManufacturePreview,
   ProductManufacture,
   ProductManufactureStatus,
-  ProductRecipe,
   toFiniteNumber,
 } from "@/app/types/manufacturing";
-import { ProductUnit } from "@/app/types/product";
 import { Branch } from "@/app/types/branch";
-import { AvailableBatch, InventorySummaryRecord } from "@/app/types/inventory";
-
-// =====================================================================
-// Status badge
-// =====================================================================
 
 function ManufactureStatusBadge({ status }: { status: ProductManufactureStatus | string }) {
-  const config: Record<string, { variant: "default" | "success" | "warning" | "error" | "secondary" | "info" | "purple" | "outline"; icon: React.ElementType; label: string }> = {
-    DRAFT: { variant: "outline", icon: Clock, label: "Pending" },
+  const config: Record<
+    string,
+    {
+      variant: "default" | "success" | "warning" | "error" | "secondary" | "info" | "purple" | "outline";
+      icon: React.ElementType;
+      label: string;
+    }
+  > = {
+    DRAFT: { variant: "outline", icon: Clock, label: "Draft" },
     APPROVED: { variant: "success", icon: CheckCircle2, label: "Approved" },
     REJECTED: { variant: "error", icon: XCircle, label: "Rejected" },
   };
@@ -71,37 +60,44 @@ function ManufactureStatusBadge({ status }: { status: ProductManufactureStatus |
   );
 }
 
-// =====================================================================
-// Approve / Reject modals — REMOVED FROM THIS PAGE.
-//
-// Approve/reject actions now live on the dedicated
-// /manufacturing/manufactures/pending page (mirroring the
-// transactions pending page). The main list is read-only and
-// shows an Eye button to view the document + a "Sell this product"
-// shortcut for APPROVED documents.
-// =====================================================================
-
-// =====================================================================
-// Detail dialog — view-only, shows inventory + voucher
-// =====================================================================
+function compositionLines(m: ProductManufacture) {
+  if (m.items && m.items.length > 0) return m.items;
+  if (m.consumptions && m.consumptions.length > 0) {
+    return m.consumptions.map((c) => ({
+      id: c.id,
+      productId: c.productId,
+      batchId: c.batchId,
+      quantity: c.quantity,
+      unit: c.unit,
+      density: c.density,
+      unitCost: c.unitCost,
+      totalCost: c.totalCost,
+      productName: c.productName || c.product?.name,
+      batchNo: c.batchNo || c.batch?.batchNo,
+      product: c.product,
+      batch: c.batch,
+    }));
+  }
+  return [];
+}
 
 function ManufactureDetailModal({
   open,
   manufacture,
-  inventoryBefore,
-  inventoryAfter,
-  summary,
+  branchName,
   onClose,
 }: {
   open: boolean;
   manufacture: ProductManufacture | null;
-  inventoryBefore: AvailableBatch[];
-  inventoryAfter: AvailableBatch[];
-  summary: InventorySummaryRecord | null;
+  branchName: string;
   onClose: () => void;
 }) {
   if (!open || !manufacture) return null;
-  const approved = manufacture.status === "APPROVED";
+  const lines = compositionLines(manufacture);
+  const overhead = Number(manufacture.overheadCost) || 0;
+  const rm =
+    Number(manufacture.rmCost ?? manufacture.rawMaterialCost) ||
+    Math.max(0, (manufacture.totalManufacturingCost || 0) - overhead);
 
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
@@ -110,10 +106,10 @@ function ManufactureDetailModal({
           <div className="flex items-start justify-between gap-3">
             <div>
               <h3 className="text-lg font-semibold text-gray-900">
-                Composition — {manufacture.outputBatchNo}
+                Blending — {manufacture.outputBatchNo || "Draft"}
               </h3>
               <p className="text-sm text-gray-500">
-                {manufacture.outputProduct?.name || "—"} · {manufacture.status}
+                {manufacture.outputProduct?.name || "—"} · {branchName}
               </p>
             </div>
             <ManufactureStatusBadge status={manufacture.status} />
@@ -121,74 +117,91 @@ function ManufactureDetailModal({
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
             <div>
+              <p className="text-xs text-gray-500 uppercase">Type</p>
+              <p className="font-medium text-gray-900">{manufacture.type || "BLENDING"}</p>
+            </div>
+            <div>
               <p className="text-xs text-gray-500 uppercase">Output Qty</p>
               <p className="font-medium text-gray-900">
                 {toFiniteNumber(manufacture.outputQuantity)} {manufacture.outputUnit}
               </p>
             </div>
             <div>
-              <p className="text-xs text-gray-500 uppercase">Total Cost</p>
-              <p className="font-medium text-gray-900">
-                {formatCurrency(manufacture.totalManufacturingCost || 0)}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500 uppercase">Unit Cost</p>
-              <p className="font-medium text-gray-900">
-                {formatCurrency(manufacture.unitManufacturingCost || 0)} / {manufacture.outputUnit}
+              <p className="text-xs text-gray-500 uppercase">Output density</p>
+              <p className="font-medium text-gray-900 font-mono">
+                {manufacture.outputDensity != null
+                  ? toFiniteNumber(manufacture.outputDensity).toFixed(4)
+                  : "—"}
               </p>
             </div>
             <div>
               <p className="text-xs text-gray-500 uppercase">Created</p>
               <p className="text-gray-900">{formatDateTime(manufacture.createdAt)}</p>
             </div>
-            {manufacture.approvedAt && (
-              <div>
-                <p className="text-xs text-gray-500 uppercase">Approved</p>
-                <p className="text-gray-900">{formatDateTime(manufacture.approvedAt)}</p>
-              </div>
-            )}
+            <div>
+              <p className="text-xs text-gray-500 uppercase">RM cost</p>
+              <p className="font-medium text-gray-900">{formatCurrency(rm)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-gray-500 uppercase">Overhead</p>
+              <p className="font-medium text-gray-900">{formatCurrency(overhead)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-gray-500 uppercase">Total cost</p>
+              <p className="font-medium text-gray-900">
+                {formatCurrency(manufacture.totalManufacturingCost || 0)}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-gray-500 uppercase">Unit cost</p>
+              <p className="font-medium text-gray-900">
+                {formatCurrency(manufacture.unitManufacturingCost || 0)} /{" "}
+                {manufacture.outputUnit}
+              </p>
+            </div>
           </div>
 
           {manufacture.remarks && (
             <div>
               <p className="text-xs text-gray-500 uppercase">Remarks</p>
-              <p className="text-sm text-gray-900 whitespace-pre-line">
-                {manufacture.remarks}
-              </p>
+              <p className="text-sm text-gray-900 whitespace-pre-line">{manufacture.remarks}</p>
             </div>
           )}
 
-          {approved && manufacture.consumptions && manufacture.consumptions.length > 0 && (
+          {lines.length > 0 && (
             <div>
               <p className="text-sm font-medium text-gray-900 mb-2 flex items-center gap-2">
-                <ArrowUp className="h-4 w-4 text-red-500" />
-                Materials Consumed
+                <Layers className="h-4 w-4 text-blue-500" />
+                Composition
               </p>
               <div className="border border-gray-200 rounded-md overflow-hidden">
                 <table className="w-full text-xs">
                   <thead className="bg-gray-50 text-gray-600">
                     <tr>
                       <th className="text-left px-2 py-1.5 font-medium">Product</th>
+                      <th className="text-left px-2 py-1.5 font-medium">Batch</th>
                       <th className="text-right px-2 py-1.5 font-medium">Qty</th>
-                      <th className="text-right px-2 py-1.5 font-medium">Unit Cost</th>
-                      <th className="text-right px-2 py-1.5 font-medium">Total</th>
+                      <th className="text-right px-2 py-1.5 font-medium">Density</th>
+                      <th className="text-right px-2 py-1.5 font-medium">Unit cost</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {manufacture.consumptions.map((c) => (
-                      <tr key={c.id} className="border-t border-gray-100">
+                    {lines.map((line, idx) => (
+                      <tr key={line.id || `${line.productId}-${line.batchId}-${idx}`} className="border-t border-gray-100">
                         <td className="px-2 py-1.5 text-gray-900">
-                          {c.productName || c.productId}
+                          {line.productName || line.product?.name || line.productId}
+                        </td>
+                        <td className="px-2 py-1.5 font-mono text-gray-600">
+                          {line.batchNo || line.batch?.batchNo || line.batchId}
                         </td>
                         <td className="px-2 py-1.5 text-right font-mono">
-                          {c.quantity} {c.unit}
+                          {toFiniteNumber(line.quantity)} {line.unit}
                         </td>
                         <td className="px-2 py-1.5 text-right font-mono">
-                          {formatCurrency(c.unitCost || 0)}
+                          {line.density != null ? toFiniteNumber(line.density) : "—"}
                         </td>
                         <td className="px-2 py-1.5 text-right font-mono">
-                          {formatCurrency(c.totalCost || 0)}
+                          {line.unitCost != null ? formatCurrency(line.unitCost) : "—"}
                         </td>
                       </tr>
                     ))}
@@ -198,7 +211,7 @@ function ManufactureDetailModal({
             </div>
           )}
 
-          {approved && manufacture.voucher && (
+          {manufacture.status === "APPROVED" && manufacture.voucher && (
             <div className="bg-green-50 border border-green-200 rounded-md p-3 text-sm space-y-1">
               <p className="font-medium text-green-900 flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4" />
@@ -208,64 +221,15 @@ function ManufactureDetailModal({
                 Voucher No:{" "}
                 <span className="font-mono">{manufacture.voucher.voucherNo}</span>
               </p>
-              <p className="text-green-800">
-                Type: {manufacture.voucher.voucherType}
-              </p>
+              <p className="text-green-800">Type: {manufacture.voucher.voucherType}</p>
             </div>
           )}
 
-          {approved && inventoryAfter.length > 0 && (
-            <div>
-              <p className="text-sm font-medium text-gray-900 mb-2 flex items-center gap-2">
-                <Layers className="h-4 w-4 text-blue-500" />
-                Output Batch Inventory
-              </p>
-              <div className="border border-gray-200 rounded-md overflow-hidden">
-                <table className="w-full text-xs">
-                  <thead className="bg-gray-50 text-gray-600">
-                    <tr>
-                      <th className="text-left px-2 py-1.5 font-medium">Batch</th>
-                      <th className="text-right px-2 py-1.5 font-medium">Available (KG)</th>
-                      <th className="text-right px-2 py-1.5 font-medium">Available (LTR)</th>
-                      <th className="text-right px-2 py-1.5 font-medium">Unit Cost</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {inventoryAfter.map((b) => (
-                      <tr key={b.id} className="border-t border-gray-100">
-                        <td className="px-2 py-1.5 font-mono text-gray-900">
-                          {b.batchNo}
-                        </td>
-                        <td className="px-2 py-1.5 text-right font-mono">
-                          {b.availableQtyKG}
-                        </td>
-                        <td className="px-2 py-1.5 text-right font-mono">
-                          {b.availableQtyLTR}
-                        </td>
-                        <td className="px-2 py-1.5 text-right font-mono">
-                          {formatCurrency(b.purchasePrice || 0)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {approved && summary && (
-            <div className="bg-blue-50 border border-blue-200 rounded-md p-3 text-sm space-y-1">
-              <p className="font-medium text-blue-900 flex items-center gap-2">
-                <Package className="h-4 w-4" />
-                Inventory summary for {summary.name}
-              </p>
-              <p className="text-blue-800">
-                Total stock:{" "}
-                <span className="font-mono">{summary.totalStockKG} KG</span> /{" "}
-                <span className="font-mono">{summary.totalStockLTR} LTR</span>{" "}
-                across {summary.branchCount} branch(es)
-              </p>
-            </div>
+          {manufacture.status === "DRAFT" && (
+            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">
+              <AlertTriangle className="h-3.5 w-3.5 inline -mt-0.5 mr-1" />
+              Draft documents do not change inventory or accounting until approved.
+            </p>
           )}
 
           <div className="flex justify-end pt-2">
@@ -279,421 +243,166 @@ function ManufactureDetailModal({
   );
 }
 
-// =====================================================================
-// New-manufacture modal — preview, then create
-// =====================================================================
-
-function NewManufactureDialog({
+function ApproveModal({
   open,
-  recipes,
-  branches,
-  onClose,
-  onCreated,
+  manufacture,
+  loading,
+  onCancel,
+  onConfirm,
 }: {
   open: boolean;
-  recipes: ProductRecipe[];
-  branches: Branch[];
-  onClose: () => void;
-  onCreated: (m: ProductManufacture) => void;
+  manufacture: ProductManufacture | null;
+  loading: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
 }) {
-  const { addToast } = useToast();
-  const { user } = useAppSelector((state) => state.auth);
-
-  // Approved compositions only — backend /preview rejects others.
-  const approvedRecipes = React.useMemo(
-    () => recipes.filter((r) => r.status === "APPROVED" || r.status === "LOCKED"),
-    [recipes]
-  );
-
-  const recipeOptions: DataSelectOption[] = React.useMemo(
-    () =>
-      approvedRecipes.map((r) => ({
-        value: r.id,
-        label: r.outputProduct?.name || "—",
-        description: `v${r.version} · ${r.items?.length || 0} items · ${r.outputQuantity} ${r.outputUnit}`,
-        badge: r.status,
-      })),
-    [approvedRecipes]
-  );
-
-  const branchOptions: DataSelectOption[] = React.useMemo(
-    () => branches.map((b) => ({ value: b.id, label: b.name, description: b.code })),
-    [branches]
-  );
-
-  // Single-branch user: lock to their branch; otherwise require a pick.
-  const isSingleBranch = user?.branchAccessType === "SELECTED" && !!user?.branchId;
-  const defaultBranchId = isSingleBranch ? user!.branchId! : "";
-
-  const [recipeId, setRecipeId] = React.useState("");
-  const [branchId, setBranchId] = React.useState(defaultBranchId);
-  const [outputQuantity, setOutputQuantity] = React.useState("");
-  const [remarks, setRemarks] = React.useState("");
-  const [preview, setPreview] = React.useState<ManufacturePreview | null>(null);
-  const [previewing, setPreviewing] = React.useState(false);
-  const [creating, setCreating] = React.useState(false);
-
-  // Reset when dialog opens
-  React.useEffect(() => {
-    if (open) {
-      setRecipeId("");
-      setBranchId(defaultBranchId);
-      setOutputQuantity("");
-      setRemarks("");
-      setPreview(null);
-    }
-  }, [open, defaultBranchId]);
-
-  // Auto-generate a preview when the required inputs are complete.
-  React.useEffect(() => {
-    if (!open) return;
-    if (!recipeId || !branchId || Number(outputQuantity) <= 0) {
-      setPreview(null);
-      return;
-    }
-
-    let cancelled = false;
-    setPreviewing(true);
-    setPreview(null);
-
-    const runPreview = async () => {
-      try {
-        const res = await manufacturingApi.preview({
-          recipeId,
-          branchId,
-          outputQuantity: Number(outputQuantity),
-        });
-        if (!cancelled && res.success && res.data) {
-          setPreview(res.data);
-        } else if (!cancelled) {
-          setPreview(null);
-        }
-      } catch {
-        if (!cancelled) {
-          setPreview(null);
-        }
-      } finally {
-        if (!cancelled) {
-          setPreviewing(false);
-        }
-      }
-    };
-
-    runPreview();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [open, recipeId, branchId, outputQuantity]);
-
-  if (!open) return null;
-
-  const selectedRecipe = approvedRecipes.find((r) => r.id === recipeId);
-
-  const handleCreate = async () => {
-    if (!preview || !preview.canManufacture) return;
-    setCreating(true);
-    try {
-      const res = await manufacturingApi.createManufacture({
-        recipeId,
-        branchId,
-        outputQuantity: Number(outputQuantity),
-        remarks: remarks.trim() || undefined,
-      });
-      if (res.success && res.data?.manufacture) {
-        addToast("Manufacturing document created as Pending", "success");
-        onCreated(res.data.manufacture);
-      } else {
-        addToast(res.message || "Failed to create manufacturing document", "error");
-      }
-    } catch (err: any) {
-      addToast(err?.message || "Failed to create manufacturing document", "error");
-    } finally {
-      setCreating(false);
-    }
-  };
-
+  if (!open || !manufacture) return null;
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-      <Card className="max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+      <Card className="max-w-lg w-full">
         <CardContent className="pt-6 space-y-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-purple-100 rounded-full">
-                <Factory className="h-6 w-6 text-purple-600" />
-              </div>
-              <h3 className="text-lg font-semibold text-gray-900">
-                New Manufacturing
-              </h3>
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-green-100 rounded-full">
+              <ShieldCheck className="h-6 w-6 text-green-600" />
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={onClose}
-              className="text-gray-500 hover:text-gray-700"
-              aria-label="Close new manufacturing dialog"
-            >
-              <X className="h-4 w-4" />
-            </Button>
+            <h3 className="text-lg font-semibold text-gray-900">Approve Blending</h3>
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div className="space-y-2 md:col-span-2">
-              <Label>Approved Composition *</Label>
-              <DataSelect
-                value={recipeId}
-                onChange={setRecipeId}
-                options={recipeOptions}
-                placeholder="Select an approved composition"
-                searchable
-                clearable
-                disablePortal
-              />
-              {approvedRecipes.length === 0 && (
-                <p className="text-xs text-amber-700">
-                  No approved compositions available. Approve a composition first.
-                </p>
-              )}
-            </div>
-
-            {!isSingleBranch && (
-              <div className="space-y-2">
-                <Label>Branch *</Label>
-                <DataSelect
-                  value={branchId}
-                  onChange={setBranchId}
-                  options={branchOptions}
-                  placeholder="Select branch"
-                  searchable
-                  clearable
-                  disablePortal
-                />
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <Label>Output Quantity *</Label>
-              <Input
-                type="number"
-                step="0.001"
-                min="0"
-                value={outputQuantity}
-                onChange={(e) => setOutputQuantity(e.target.value)}
-                placeholder="100"
-              />
-              {selectedRecipe && (
-                <p className="text-xs text-gray-500">
-                  Composition defines 1 batch = {toFiniteNumber(selectedRecipe.outputQuantity)} {selectedRecipe.outputUnit}
-                </p>
-              )}
-            </div>
+          <p className="text-sm text-gray-600">
+            Approving will consume selected batches, create output batch{" "}
+            <span className="font-mono">{manufacture.outputBatchNo || "BLD-…"}</span>, update
+            output density, and post inventory + journal.
+          </p>
+          <div className="bg-gray-50 rounded-lg p-3 text-sm space-y-1">
+            <p>
+              <span className="text-gray-500">Output: </span>
+              <span className="font-medium">
+                {toFiniteNumber(manufacture.outputQuantity)} {manufacture.outputUnit} of{" "}
+                {manufacture.outputProduct?.name || "—"}
+              </span>
+            </p>
+            <p>
+              <span className="text-gray-500">Unit cost: </span>
+              <span className="font-medium">
+                {formatCurrency(manufacture.unitManufacturingCost || 0)}
+              </span>
+            </p>
           </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="mfg-remarks">Remarks</Label>
-            <Textarea
-              id="mfg-remarks"
-              value={remarks}
-              onChange={(e) => setRemarks(e.target.value)}
-              rows={2}
-              placeholder="e.g., E20 production batch"
-            />
-          </div>
-
-          <div className="flex justify-between gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-              disabled={previewing || creating}
-            >
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={onCancel} disabled={loading}>
               Cancel
             </Button>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                onClick={handleCreate}
-                loading={creating}
-                disabled={!preview || !preview.canManufacture || creating}
-                className="bg-purple-600 hover:bg-purple-700 text-white"
-              >
-                <Save className="h-4 w-4 mr-2" />
-                Create Manufactures
-              </Button>
-            </div>
+            <Button
+              onClick={onConfirm}
+              loading={loading}
+              className="bg-green-600 hover:bg-green-700 text-white"
+            >
+              Yes, Approve
+            </Button>
           </div>
-
-          {/* Preview panel */}
-          {preview && (
-            <div className="border-t border-gray-200 pt-3 space-y-3">
-              {preview.canManufacture ? (
-                <div className="bg-green-50 border border-green-200 rounded-md p-3 text-sm flex items-center gap-2 text-green-800">
-                  <CheckCircle2 className="h-4 w-4" />
-                  All raw materials are available — manufacturing can proceed.
-                </div>
-              ) : (
-                <div className="bg-red-50 border border-red-200 rounded-md p-3 text-sm space-y-2">
-                  <p className="font-medium text-red-900 flex items-center gap-2">
-                    <AlertTriangle className="h-4 w-4" />
-                    Insufficient stock
-                  </p>
-                  <ul className="text-red-800 list-disc pl-5 space-y-0.5">
-                    {preview.insufficient.map((s, i) => (
-                      <li key={i}>
-                        Insufficient stock of {s.productName}. Required:{" "}
-                        {s.requiredQuantity} {s.unit}, Available: {s.availableQuantity}{" "}
-                        {s.unit}, Shortage: {s.shortage} {s.unit}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {preview.canManufacture ? (
-                <>
-                  {preview.allocations.length > 0 && (
-                    <div>
-                      <p className="text-xs text-gray-500 uppercase mb-1">
-                        FIFO Allocations
-                      </p>
-                      <div className="border border-gray-200 rounded-md overflow-hidden">
-                        <table className="w-full text-xs">
-                          <thead className="bg-gray-50 text-gray-600">
-                            <tr>
-                              <th className="text-left px-2 py-1.5 font-medium">Material</th>
-                              <th className="text-left px-2 py-1.5 font-medium">Batch</th>
-                              <th className="text-right px-2 py-1.5 font-medium">Qty</th>
-                              <th className="text-right px-2 py-1.5 font-medium">Unit Cost</th>
-                              <th className="text-right px-2 py-1.5 font-medium">Total</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {preview.allocations.map((a, i) => (
-                              <tr key={i} className="border-t border-gray-100">
-                                <td className="px-2 py-1.5 text-gray-900">
-                                  {a.productName}
-                                </td>
-                                <td className="px-2 py-1.5 font-mono text-gray-600">
-                                  {a.batchNo}
-                                </td>
-                                <td className="px-2 py-1.5 text-right font-mono">
-                                  {a.quantity} {a.unit}
-                                </td>
-                                <td className="px-2 py-1.5 text-right font-mono">
-                                  {formatCurrency(a.unitCost)}
-                                </td>
-                                <td className="px-2 py-1.5 text-right font-mono">
-                                  {formatCurrency(a.totalCost)}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="bg-gray-50 rounded-md p-3 text-sm flex items-center justify-between">
-                    <div>
-                      <p className="text-xs text-gray-500">Total manufacturing cost</p>
-                      <p className="text-lg font-bold text-gray-900">
-                        {formatCurrency(preview.totalManufacturingCost)}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-xs text-gray-500">Unit cost</p>
-                      <p className="text-lg font-bold text-gray-900">
-                        {formatCurrency(preview.unitManufacturingCost)} / {selectedRecipe?.outputUnit || ""}
-                      </p>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div className="bg-gray-50 rounded-md p-3 text-sm space-y-2">
-                  <p className="text-xs text-gray-500 uppercase">FIFO Allocations</p>
-                  <p className="text-base font-medium text-gray-700">Not available</p>
-                  <div>
-                    <p className="text-xs text-gray-500">Total manufacturing cost</p>
-                    <p className="text-lg font-bold text-gray-900">Not available</p>
-                  </div>
-                </div>
-              )}
-
-              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">
-                <AlertTriangle className="h-3.5 w-3.5 inline -mt-0.5 mr-1" />
-                Creating a Pending document does not change inventory or
-                accounting. Inventory is only impacted on approval.
-              </p>
-            </div>
-          )}
         </CardContent>
       </Card>
     </div>
   );
 }
 
-// =====================================================================
-// Main page
-// =====================================================================
+function RejectModal({
+  open,
+  manufacture,
+  loading,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean;
+  manufacture: ProductManufacture | null;
+  loading: boolean;
+  onCancel: () => void;
+  onConfirm: (remarks: string) => void;
+}) {
+  const [remarks, setRemarks] = React.useState("");
+  React.useEffect(() => {
+    if (open) setRemarks("");
+  }, [open, manufacture?.id]);
+  if (!open || !manufacture) return null;
+  return (
+    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+      <Card className="max-w-md w-full">
+        <CardContent className="pt-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2 bg-red-100 rounded-full">
+              <AlertTriangle className="h-6 w-6 text-red-600" />
+            </div>
+            <h3 className="text-lg font-semibold text-gray-900">Reject Blending</h3>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="reject-remarks">Reason</Label>
+            <Textarea
+              id="reject-remarks"
+              value={remarks}
+              onChange={(e) => setRemarks(e.target.value)}
+              rows={3}
+              placeholder="Why is this blending rejected?"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={onCancel} disabled={loading}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => onConfirm(remarks.trim())}
+              loading={loading}
+              className="bg-red-600 hover:bg-red-700 text-white"
+            >
+              Yes, Reject
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
 
 export default function ManufacturesPage() {
   const router = useRouter();
   const { addToast } = useToast();
-  const { permissions, user } = useAppSelector((state) => state.auth);
+  const { permissions } = useAppSelector((state) => state.auth);
   const { canView, canWrite } = usePermissions("PRODUCT");
 
   const [manufactures, setManufactures] = React.useState<ProductManufacture[]>([]);
-  const [recipes, setRecipes] = React.useState<ProductRecipe[]>([]);
   const [branches, setBranches] = React.useState<Branch[]>([]);
   const [loading, setLoading] = React.useState(false);
+  const [submitting, setSubmitting] = React.useState(false);
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<ProductManufactureStatus | "">("");
-
   const [viewing, setViewing] = React.useState<ProductManufacture | null>(null);
-  const [viewInventoryBefore, setViewInventoryBefore] = React.useState<AvailableBatch[]>([]);
-  const [viewInventoryAfter, setViewInventoryAfter] = React.useState<AvailableBatch[]>([]);
-  const [viewSummary, setViewSummary] = React.useState<InventorySummaryRecord | null>(null);
+  const [approving, setApproving] = React.useState<ProductManufacture | null>(null);
+  const [rejecting, setRejecting] = React.useState<ProductManufacture | null>(null);
 
-  const [newOpen, setNewOpen] = React.useState(false);
-
-  // Effective branch for the current user
-  const isSingleBranch = user?.branchAccessType === "SELECTED" && !!user?.branchId;
-  const effectiveBranchId = isSingleBranch ? user!.branchId! : undefined;
-
-  // NOTE: the permission gate lives AFTER all hook calls below — moving
-  // it earlier caused "Rendered more hooks than during the previous
-  // render" because `usePermissions(permissions)` returns false until
-  // `fetchUserAccess` resolves, which would change the hook count
-  // between renders.
+  const branchName = React.useCallback(
+    (id: string, m?: ProductManufacture) =>
+      m?.branch?.name || branches.find((b) => b.id === id)?.name || id,
+    [branches]
+  );
 
   const loadAll = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [mfgRes, recipeRes, branchRes] = await Promise.all([
+      const [mfgRes, branchRes] = await Promise.all([
         manufacturingApi.listManufactures(
           statusFilter ? { status: statusFilter } : undefined
         ),
-        manufacturingApi.listRecipes({ status: "APPROVED" }),
         branchApi.getActive().catch(() => ({ success: false, message: "", data: undefined })),
       ]);
       if (mfgRes.success && mfgRes.data?.manufactures) {
         setManufactures(mfgRes.data.manufactures);
       } else {
         setManufactures([]);
-      }
-      if (recipeRes.success && recipeRes.data?.recipes) {
-        setRecipes(recipeRes.data.recipes);
-      } else {
-        setRecipes([]);
+        if (mfgRes.message) addToast(mfgRes.message, "error");
       }
       if (branchRes.success && branchRes.data?.branches) {
         setBranches(branchRes.data.branches);
-      } else {
-        setBranches([]);
       }
-    } catch (err: any) {
-      addToast(err?.message || "Failed to load manufacturing data", "error");
+    } catch (err: unknown) {
+      addToast(err instanceof Error ? err.message : "Failed to load blending documents", "error");
     } finally {
       setLoading(false);
     }
@@ -703,46 +412,44 @@ export default function ManufacturesPage() {
     loadAll();
   }, [loadAll]);
 
-  // After a pending manufacturing document is created, refresh the list and open its detail view
-  const handleCreated = async (m: ProductManufacture) => {
-    setNewOpen(false);
-    addToast(
-      `Pending ${m.outputBatchNo} created. Approve to consume raw materials and add finished goods.`,
-      "info"
-    );
-    await loadAll();
-    setViewing(m);
-    await loadInventoryForView(m);
+  const handleApprove = async () => {
+    if (!approving) return;
+    setSubmitting(true);
+    try {
+      const res = await manufacturingApi.approveManufacture(approving.id);
+      if (res.success) {
+        addToast(
+          `Blending ${res.data?.manufacture?.outputBatchNo || ""} approved`,
+          "success"
+        );
+        setApproving(null);
+        await loadAll();
+      } else {
+        addToast(res.message || "Failed to approve blending", "error");
+      }
+    } catch (err: unknown) {
+      addToast(err instanceof Error ? err.message : "Failed to approve blending", "error");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  // Load inventory (batches + summary) for the detail dialog
-  const loadInventoryForView = async (m: ProductManufacture) => {
-    if (!m.outputProductId || !m.branchId) {
-      setViewInventoryBefore([]);
-      setViewInventoryAfter([]);
-      setViewSummary(null);
-      return;
-    }
+  const handleReject = async (remarks: string) => {
+    if (!rejecting) return;
+    setSubmitting(true);
     try {
-      // available batches in the branch for this product
-      const batchesRes = await inventoryApi.getAvailableBatches({
-        branchId: m.branchId,
-        productId: m.outputProductId,
-      });
-      setViewInventoryAfter(batchesRes.data || []);
-
-      // product summary
-      const summaryRes = await inventoryApi.getSummary({
-        productId: m.outputProductId,
-        limit: 1,
-      });
-      const rec = summaryRes.data?.data?.[0] || null;
-      setViewSummary(rec);
-      setViewInventoryBefore([]);
-    } catch (err) {
-      // non-fatal — UI just shows what we have
-      setViewInventoryAfter([]);
-      setViewSummary(null);
+      const res = await manufacturingApi.rejectManufacture(rejecting.id, { remarks });
+      if (res.success) {
+        addToast("Blending rejected", "success");
+        setRejecting(null);
+        await loadAll();
+      } else {
+        addToast(res.message || "Failed to reject blending", "error");
+      }
+    } catch (err: unknown) {
+      addToast(err instanceof Error ? err.message : "Failed to reject blending", "error");
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -759,11 +466,6 @@ export default function ManufacturesPage() {
     );
   }, [manufactures, search]);
 
-  // (previewForApproval memo removed — the confirm-approve modal lives on
-  //  the dedicated pending page now, and the main list is view-only)
-
-  // Permission gate — placed AFTER all hook calls so the hook count
-  // stays stable across renders while `fetchUserAccess` is in flight.
   if (!canView && !hasModulePermission(permissions, "PRODUCT", "VIEW")) {
     return (
       <div className="min-h-screen bg-gray-50 p-6">
@@ -790,14 +492,13 @@ export default function ManufacturesPage() {
 
       <PageHeader
         title="Manufacturing"
-        description="Create and approve composition documents from approved compositions"
+        description="Blending drafts — create, approve, or reject composition runs"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" onClick={loadAll} disabled={loading}>
               <RefreshCcw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} />
               Refresh
             </Button>
-           
             {canWrite && (
               <>
                 <Button
@@ -808,13 +509,9 @@ export default function ManufacturesPage() {
                   <ShieldCheck className="h-4 w-4 mr-2" />
                   Pending Approvals
                 </Button>
-                <Button
-                  onClick={() => setNewOpen(true)}
-                  disabled={recipes.length === 0}
-                  className="bg-purple-600 hover:bg-purple-700 text-white"
-                >
+                <Button onClick={() => router.push("/manufacturing/manufactures/new")}>
                   <Plus className="h-4 w-4 mr-2" />
-                  New Manufacturing
+                  Create Blending
                 </Button>
               </>
             )}
@@ -824,7 +521,6 @@ export default function ManufacturesPage() {
 
       <Card className="mt-4">
         <CardContent className="pt-6 space-y-4">
-          {/* Filters */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div className="md:col-span-2 relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -838,20 +534,17 @@ export default function ManufacturesPage() {
             <select
               value={statusFilter}
               onChange={(e) =>
-                setStatusFilter(
-                  (e.target.value || "") as ProductManufactureStatus | ""
-                )
+                setStatusFilter((e.target.value || "") as ProductManufactureStatus | "")
               }
               className="h-10 border border-gray-200 rounded-md px-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
             >
               <option value="">All statuses</option>
-              <option value="DRAFT">Pending</option>
+              <option value="DRAFT">Draft</option>
               <option value="APPROVED">Approved</option>
               <option value="REJECTED">Rejected</option>
             </select>
           </div>
 
-          {/* Table */}
           {loading ? (
             <div className="space-y-2">
               {[...Array(4)].map((_, i) => (
@@ -861,17 +554,15 @@ export default function ManufacturesPage() {
           ) : filtered.length === 0 ? (
             <div className="py-12 text-center text-gray-500">
               <Factory className="h-10 w-10 mx-auto text-gray-300 mb-3" />
-              <p className="text-sm">No manufacturing documents found</p>
-              {canWrite && recipes.length > 0 && (
-                <Button className="mt-4" onClick={() => setNewOpen(true)}>
+              <p className="text-sm">No blending documents found</p>
+              {canWrite && (
+                <Button
+                  className="mt-4"
+                  onClick={() => router.push("/manufacturing/manufactures/new")}
+                >
                   <Plus className="h-4 w-4 mr-2" />
-                  Create one
+                  Create Blending
                 </Button>
-              )}
-              {canWrite && recipes.length === 0 && (
-                <p className="text-xs mt-2 text-amber-700">
-                  You need at least one APPROVED composition to create a manufacturing document.
-                </p>
               )}
             </div>
           ) : (
@@ -883,7 +574,8 @@ export default function ManufacturesPage() {
                     <th className="text-left px-3 py-2 font-medium">Output</th>
                     <th className="text-left px-3 py-2 font-medium">Branch</th>
                     <th className="text-right px-3 py-2 font-medium">Qty</th>
-                    <th className="text-right px-3 py-2 font-medium">Cost</th>
+                    <th className="text-right px-3 py-2 font-medium">Overhead</th>
+                    <th className="text-right px-3 py-2 font-medium">Unit cost</th>
                     <th className="text-left px-3 py-2 font-medium">Status</th>
                     <th className="text-left px-3 py-2 font-medium">Created</th>
                     <th className="text-right px-3 py-2 font-medium">Actions</th>
@@ -893,7 +585,7 @@ export default function ManufacturesPage() {
                   {filtered.map((m) => (
                     <tr key={m.id} className="border-t border-gray-100 hover:bg-gray-50">
                       <td className="px-3 py-2 font-mono text-gray-900">
-                        {m.outputBatchNo}
+                        {m.outputBatchNo || "—"}
                       </td>
                       <td className="px-3 py-2">
                         <p className="font-medium text-gray-900">
@@ -903,15 +595,15 @@ export default function ManufacturesPage() {
                           {m.outputProduct?.sku || "—"}
                         </p>
                       </td>
-                      <td className="px-3 py-2 text-gray-700">
-                        {branches.find((b) => b.id === m.branchId)?.name ||
-                          m.branchId}
-                      </td>
+                      <td className="px-3 py-2 text-gray-700">{branchName(m.branchId, m)}</td>
                       <td className="px-3 py-2 text-right font-mono text-gray-700">
                         {toFiniteNumber(m.outputQuantity)} {m.outputUnit}
                       </td>
                       <td className="px-3 py-2 text-right font-mono text-gray-700">
-                        {formatCurrency(m.totalManufacturingCost || 0)}
+                        {formatCurrency(Number(m.overheadCost) || 0)}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-gray-700">
+                        {formatCurrency(m.unitManufacturingCost || 0)}
                       </td>
                       <td className="px-3 py-2">
                         <ManufactureStatusBadge status={m.status} />
@@ -924,23 +616,33 @@ export default function ManufacturesPage() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={async () => {
-                              setViewing(m);
-                              await loadInventoryForView(m);
-                            }}
+                            onClick={() => setViewing(m)}
                             title="View details"
                           >
                             <Eye className="h-4 w-4" />
                           </Button>
                           {canWrite && m.status === "DRAFT" && (
-                            <span
-                              className="text-xs text-gray-400 px-2"
-                              title="Approve/reject from the Pending Approvals page"
-                            >
-                              pending review
-                            </span>
+                            <>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-green-700"
+                                onClick={() => setApproving(m)}
+                                title="Approve"
+                              >
+                                <CheckCircle2 className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-red-600"
+                                onClick={() => setRejecting(m)}
+                                title="Reject"
+                              >
+                                <XCircle className="h-4 w-4" />
+                              </Button>
+                            </>
                           )}
-                         
                         </div>
                       </td>
                     </tr>
@@ -952,29 +654,28 @@ export default function ManufacturesPage() {
         </CardContent>
       </Card>
 
-      <NewManufactureDialog
-        open={newOpen}
-        recipes={recipes}
-        branches={branches}
-        onClose={() => setNewOpen(false)}
-        onCreated={handleCreated}
-      />
-
       <ManufactureDetailModal
         open={!!viewing}
         manufacture={viewing}
-        inventoryBefore={viewInventoryBefore}
-        inventoryAfter={viewInventoryAfter}
-        summary={viewSummary}
+        branchName={viewing ? branchName(viewing.branchId, viewing) : ""}
         onClose={() => setViewing(null)}
+      />
+      <ApproveModal
+        open={!!approving}
+        manufacture={approving}
+        loading={submitting}
+        onCancel={() => setApproving(null)}
+        onConfirm={handleApprove}
+      />
+      <RejectModal
+        open={!!rejecting}
+        manufacture={rejecting}
+        loading={submitting}
+        onCancel={() => setRejecting(null)}
+        onConfirm={handleReject}
       />
 
       <ToastContainer />
     </div>
   );
-}
-
-// Local icon alias to avoid an extra import statement in the JSX
-function ClipboardListIcon() {
-  return <ClipboardList className="h-4 w-4" />;
 }

@@ -4,38 +4,9 @@ export type ProductUnit = "KG" | "LTR" | "MT" | "NOS";
 
 // Backend enum from prisma/schema.prisma
 // - PURCHASED  : only ever bought from vendors
-// - MANUFACTURED: produced in-house from a recipe
+// - MANUFACTURED: produced in-house via Manufacturing (blending)
 // - BOTH       : can be purchased AND manufactured
 export type ProductType = "PURCHASED" | "MANUFACTURED" | "BOTH";
-
-export interface ProductRecipeItemSummary {
-  id?: string;
-  recipeId?: string;
-  productId: string;
-  quantity: number | string;
-  unit: ProductUnit;
-  product?: {
-    id: string;
-    name: string;
-    sku?: string;
-  };
-}
-
-export interface ProductRecipeOutput {
-  id: string;
-  outputProductId: string;
-  outputQuantity: number | string;
-  outputUnit: ProductUnit;
-  version: number;
-  remarks?: string | null;
-  status?: string;
-  createdById?: string;
-  approvedById?: string | null;
-  approvedAt?: string | null;
-  createdAt?: string;
-  updatedAt?: string;
-  items: ProductRecipeItemSummary[];
-}
 
 export interface Product {
   id: string;
@@ -57,7 +28,6 @@ export interface Product {
   isActive: boolean;
   createdAt?: string;
   updatedAt?: string;
-  recipeOutputs?: ProductRecipeOutput[];
   conversionPreview?: {
     formula?: string;
     density?: number;
