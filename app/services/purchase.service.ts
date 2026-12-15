@@ -58,6 +58,14 @@ export interface CreatePurchasePayload {
   roundOffAmount?: number;
   remarks?: string;
   path?: string;
+  isTdsApplicable?: boolean | null;
+  tdsPercent?: number | null;
+  tdsAmount?: number | null;
+  tdsCategoryId?: string | null;
+  isTcsApplicable?: boolean | null;
+  tcsPercent?: number | null;
+  tcsAmount?: number | null;
+  tcsCategoryId?: string | null;
   transport?: PurchaseTransportDetails;
   items: {
     productId: string;

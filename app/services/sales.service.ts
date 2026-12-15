@@ -127,6 +127,14 @@ export interface CreateSalesPayload {
   referenceNo?: string;
   referenceDate?: string;
   roundOffAmount?: number;
+  isTdsApplicable?: boolean | null;
+  tdsPercent?: number | null;
+  tdsAmount?: number | null;
+  tdsCategoryId?: string | null;
+  isTcsApplicable?: boolean | null;
+  tcsPercent?: number | null;
+  tcsAmount?: number | null;
+  tcsCategoryId?: string | null;
   bankAccountId?: string;
   suppliersRef?: string;
   deliveryNote?: string;

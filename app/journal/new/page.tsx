@@ -63,6 +63,12 @@ interface FormState {
   paymentThrough: PaymentType;
   remarks: string;
   journalDate: string;
+  isTdsApplicable: "" | "yes" | "no";
+  tdsPercent: number;
+  tdsCategoryId: string;
+  isTcsApplicable: "" | "yes" | "no";
+  tcsPercent: number;
+  tcsCategoryId: string;
 }
 
 const initialForm: FormState = {
@@ -75,6 +81,12 @@ const initialForm: FormState = {
   paymentThrough: "CASH",
   remarks: "",
   journalDate: "",
+  isTdsApplicable: "",
+  tdsPercent: 0,
+  tdsCategoryId: "",
+  isTcsApplicable: "",
+  tcsPercent: 0,
+  tcsCategoryId: "",
 };
 
 export default function NewJournalPage() {
@@ -86,6 +98,8 @@ export default function NewJournalPage() {
   const [branches, setBranches] = React.useState<Branch[]>([]);
   const [journalHeads, setJournalHeads] = React.useState<JournalHead[]>([]);
   const [categories, setCategories] = React.useState<JournalCategory[]>([]);
+  const [tdsLedgers, setTdsLedgers] = React.useState<JournalCategory[]>([]);
+  const [tcsLedgers, setTcsLedgers] = React.useState<JournalCategory[]>([]);
   const [loadingBranches, setLoadingBranches] = React.useState(true);
   const [loadingHeads, setLoadingHeads] = React.useState(true);
   const [form, setForm] = React.useState<FormState>(initialForm);
@@ -97,6 +111,20 @@ export default function NewJournalPage() {
       if (res.success) setCategories(res.data?.categories || []);
     }).catch(() => addToast("Failed to load journal categories", "error"));
   }, []);
+
+  React.useEffect(() => {
+    if (form.isTdsApplicable !== "yes") return;
+    journalCategoryApi.listTax("TDS").then((res) => {
+      if (res.success) setTdsLedgers(res.data?.categories || []);
+    }).catch(() => addToast("Failed to load TDS ledgers", "error"));
+  }, [form.isTdsApplicable, addToast]);
+
+  React.useEffect(() => {
+    if (form.isTcsApplicable !== "yes") return;
+    journalCategoryApi.listTax("TCS").then((res) => {
+      if (res.success) setTcsLedgers(res.data?.categories || []);
+    }).catch(() => addToast("Failed to load TCS ledgers", "error"));
+  }, [form.isTcsApplicable, addToast]);
 
   const fetchBranches = async () => {
     setLoadingBranches(true);
@@ -162,6 +190,14 @@ export default function NewJournalPage() {
       addToast("Amount must be greater than 0", "error");
       return;
     }
+    if (form.isTdsApplicable === "yes" && !form.tdsCategoryId) {
+      addToast("Select a TDS ledger", "error");
+      return;
+    }
+    if (form.isTcsApplicable === "yes" && !form.tcsCategoryId) {
+      addToast("Select a TCS ledger", "error");
+      return;
+    }
 
     setShowConfirm(true);
   };
@@ -170,6 +206,15 @@ export default function NewJournalPage() {
     setShowConfirm(false);
     setLoading(true);
     try {
+      const tdsAmount =
+        form.isTdsApplicable === "yes"
+          ? Number(((Number(form.amount) || 0) * (form.tdsPercent || 0)) / 100).toFixed(2)
+          : null;
+      const tcsAmount =
+        form.isTcsApplicable === "yes"
+          ? Number(((Number(form.amount) || 0) * (form.tcsPercent || 0)) / 100).toFixed(2)
+          : null;
+
       const res = await journalApi.create({
         branchId: form.branchId,
         journalHeadId: form.journalHeadId,
@@ -180,6 +225,14 @@ export default function NewJournalPage() {
         paymentThrough: form.paymentThrough,
         remarks: form.remarks.trim() || undefined,
         journalDate: dateInputToIso(form.journalDate) || undefined,
+        isTdsApplicable: form.isTdsApplicable === "" ? null : form.isTdsApplicable === "yes",
+        tdsPercent: form.isTdsApplicable === "yes" ? form.tdsPercent : null,
+        tdsAmount: tdsAmount !== null ? Number(tdsAmount) : null,
+        tdsCategoryId: form.isTdsApplicable === "yes" ? form.tdsCategoryId || null : null,
+        isTcsApplicable: form.isTcsApplicable === "" ? null : form.isTcsApplicable === "yes",
+        tcsPercent: form.isTcsApplicable === "yes" ? form.tcsPercent : null,
+        tcsAmount: tcsAmount !== null ? Number(tcsAmount) : null,
+        tcsCategoryId: form.isTcsApplicable === "yes" ? form.tcsCategoryId || null : null,
       });
 
       if (res.success) {
@@ -494,6 +547,144 @@ export default function NewJournalPage() {
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="journal-tds">Is TDS applicable</Label>
+                  <select
+                    id="journal-tds"
+                    value={form.isTdsApplicable}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        isTdsApplicable: e.target.value as "" | "yes" | "no",
+                        tdsPercent: e.target.value === "yes" ? form.tdsPercent : 0,
+                        tdsCategoryId: e.target.value === "yes" ? form.tdsCategoryId : "",
+                      })
+                    }
+                    className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                    disabled={loading}
+                  >
+                    <option value="">Not set</option>
+                    <option value="yes">Yes</option>
+                    <option value="no">No</option>
+                  </select>
+                </div>
+                {form.isTdsApplicable === "yes" && (
+                  <>
+                    <div className="space-y-2">
+                      <Label htmlFor="journal-tds-percent">TDS %</Label>
+                      <Input
+                        id="journal-tds-percent"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={form.tdsPercent || ""}
+                        onChange={(e) =>
+                          setForm({ ...form, tdsPercent: Number(e.target.value) || 0 })
+                        }
+                        disabled={loading}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>TDS Amount</Label>
+                      <Input
+                        value={(((Number(form.amount) || 0) * (form.tdsPercent || 0)) / 100).toFixed(2)}
+                        readOnly
+                        className="bg-gray-50"
+                      />
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label htmlFor="journal-tds-ledger">TDS Ledger *</Label>
+                      <select
+                        id="journal-tds-ledger"
+                        value={form.tdsCategoryId}
+                        onChange={(e) => setForm({ ...form, tdsCategoryId: e.target.value })}
+                        className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                        required
+                        disabled={loading}
+                      >
+                        <option value="">Select TDS ledger under TDS subheads</option>
+                        {tdsLedgers.map((ledger) => (
+                          <option key={ledger.id} value={ledger.id}>
+                            {ledger.name}
+                            {ledger.journalHead?.name ? ` (${ledger.journalHead.name})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="journal-tcs">Is TCS applicable</Label>
+                  <select
+                    id="journal-tcs"
+                    value={form.isTcsApplicable}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        isTcsApplicable: e.target.value as "" | "yes" | "no",
+                        tcsPercent: e.target.value === "yes" ? form.tcsPercent : 0,
+                        tcsCategoryId: e.target.value === "yes" ? form.tcsCategoryId : "",
+                      })
+                    }
+                    className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                    disabled={loading}
+                  >
+                    <option value="">Not set</option>
+                    <option value="yes">Yes</option>
+                    <option value="no">No</option>
+                  </select>
+                </div>
+                {form.isTcsApplicable === "yes" && (
+                  <>
+                    <div className="space-y-2">
+                      <Label htmlFor="journal-tcs-percent">TCS %</Label>
+                      <Input
+                        id="journal-tcs-percent"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={form.tcsPercent || ""}
+                        onChange={(e) =>
+                          setForm({ ...form, tcsPercent: Number(e.target.value) || 0 })
+                        }
+                        disabled={loading}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>TCS Amount</Label>
+                      <Input
+                        value={(((Number(form.amount) || 0) * (form.tcsPercent || 0)) / 100).toFixed(2)}
+                        readOnly
+                        className="bg-gray-50"
+                      />
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label htmlFor="journal-tcs-ledger">TCS Ledger *</Label>
+                      <select
+                        id="journal-tcs-ledger"
+                        value={form.tcsCategoryId}
+                        onChange={(e) => setForm({ ...form, tcsCategoryId: e.target.value })}
+                        className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                        required
+                        disabled={loading}
+                      >
+                        <option value="">Select TCS ledger under TCS subheads</option>
+                        {tcsLedgers.map((ledger) => (
+                          <option key={ledger.id} value={ledger.id}>
+                            {ledger.name}
+                            {ledger.journalHead?.name ? ` (${ledger.journalHead.name})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="space-y-2">

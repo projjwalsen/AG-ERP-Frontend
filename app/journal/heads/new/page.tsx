@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, Layers, Save } from "lucide-react";
+import { ArrowLeft, BookOpen, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,9 +18,11 @@ import {
 import {
   getJournalHeadPath,
   JournalHead,
-  JournalHeadType,
   JournalHeadLevel,
+  JournalGroupType,
 } from "@/app/types/journal";
+
+const GROUP_TYPES: JournalGroupType[] = ["ASSET", "LIABILITY", "EXPENSES", "INCOME"];
 
 export default function NewJournalHeadPage() {
   const router = useRouter();
@@ -30,9 +32,9 @@ export default function NewJournalHeadPage() {
   const [loading, setLoading] = React.useState(false);
   const [form, setForm] = React.useState<CreateJournalHeadPayload>({
     name: "",
-    type: "INWARD",
     headType: "PARENT",
     parentId: null,
+    groupType: null,
   });
 
   React.useEffect(() => {
@@ -42,10 +44,10 @@ export default function NewJournalHeadPage() {
         if (response.success) {
           setHeads(response.data?.journalHeads ?? []);
         } else {
-          addToast(response.message || "Failed to load parent heads", "error");
+          addToast(response.message || "Failed to load primary groups", "error");
         }
       } catch (error: any) {
-        addToast(error?.message || "Failed to load parent heads", "error");
+        addToast(error?.message || "Failed to load primary groups", "error");
       } finally {
         setLoadingHeads(false);
       }
@@ -59,7 +61,7 @@ export default function NewJournalHeadPage() {
     .map((head) => ({
       value: head.id,
       label: getJournalHeadPath(head, heads),
-      badge: head.type ?? undefined,
+      badge: head.groupType ?? undefined,
     }));
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -69,12 +71,8 @@ export default function NewJournalHeadPage() {
       addToast("Name is required", "error");
       return;
     }
-    if (!form.type) {
-      addToast("Type is required (INWARD, OUTWARD, or BOTH)", "error");
-      return;
-    }
     if (form.headType === "SUBHEAD" && !form.parentId) {
-      addToast("Parent head is required for a subhead", "error");
+      addToast("Primary group is required for a secondary group", "error");
       return;
     }
 
@@ -82,20 +80,20 @@ export default function NewJournalHeadPage() {
     try {
       const response = await journalHeadApi.create({
         name,
-        type: form.type,
         headType: form.headType,
         parentId: form.parentId || null,
+        groupType: form.headType === "PARENT" ? form.groupType || null : null,
       });
 
       if (!response.success) {
-        addToast(response.message || "Failed to create journal head", "error");
+        addToast(response.message || "Failed to create group", "error");
         return;
       }
 
-      addToast("Journal head created successfully", "success");
-      router.push("/journal");
+      addToast("Group created successfully", "success");
+      router.push("/journal/groups");
     } catch (error: any) {
-      addToast(error?.message || "Failed to create journal head", "error");
+      addToast(error?.message || "Failed to create group", "error");
     } finally {
       setLoading(false);
     }
@@ -105,17 +103,17 @@ export default function NewJournalHeadPage() {
     <div className="w-full min-h-screen bg-gray-50">
       <div className="p-6">
         <PageHeader
-          title="Create Journal Head"
-          description="Create a top-level head or place it under an existing head"
+          title="Create Group"
+          description="Create a primary group or place it under an existing primary as secondary"
           breadcrumbs={[
-            { label: "Journals", href: "/journal" },
-            { label: "Create Journal Head" },
+            { label: "Groups", href: "/journal/groups" },
+            { label: "Create Group" },
           ]}
           actions={
-            <Link href="/journal">
+            <Link href="/journal/groups">
               <Button variant="outline" className="gap-2">
                 <ArrowLeft className="h-4 w-4" />
-                Back to Journals
+                Back to Groups
               </Button>
             </Link>
           }
@@ -126,14 +124,14 @@ export default function NewJournalHeadPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                 <BookOpen className="h-4 w-4 text-indigo-600" />
-                Head Details
+                Group Details
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-5">
               <div className="space-y-2">
-                <Label htmlFor="journal-head-name">Name *</Label>
+                <Label htmlFor="group-name">Name *</Label>
                 <Input
-                  id="journal-head-name"
+                  id="group-name"
                   value={form.name}
                   onChange={(event) => setForm({ ...form, name: event.target.value })}
                   placeholder="e.g. Gold or Ornaments"
@@ -143,7 +141,7 @@ export default function NewJournalHeadPage() {
               </div>
 
               <div className="space-y-2">
-                <Label>Head Level *</Label>
+                <Label>Level *</Label>
                 <div className="grid grid-cols-2 gap-2">
                   {(["PARENT", "SUBHEAD"] as JournalHeadLevel[]).map((headType) => {
                     const active = form.headType === headType;
@@ -151,7 +149,14 @@ export default function NewJournalHeadPage() {
                       <button
                         key={headType}
                         type="button"
-                        onClick={() => setForm({ ...form, headType, parentId: headType === "PARENT" ? null : form.parentId })}
+                        onClick={() =>
+                          setForm({
+                            ...form,
+                            headType,
+                            parentId: headType === "PARENT" ? null : form.parentId,
+                            groupType: headType === "SUBHEAD" ? null : form.groupType,
+                          })
+                        }
                         className={
                           "h-10 rounded-lg border text-sm font-medium transition-colors " +
                           (active
@@ -160,48 +165,55 @@ export default function NewJournalHeadPage() {
                         }
                         disabled={loading}
                       >
-                        {headType === "PARENT" ? "Parent head" : "Subhead"}
+                        {headType === "PARENT" ? "Primary" : "Secondary"}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <Label>Type *</Label>
-                <div className="grid grid-cols-3 gap-2">
-                  {(["INWARD", "OUTWARD", "BOTH"] as JournalHeadType[]).map((type) => {
-                    const active = form.type === type;
-                    return (
-                      <button
-                        key={type}
-                        type="button"
-                        disabled={loading}
-                        onClick={() => setForm({ ...form, type })}
-                        className={
-                          "h-10 rounded-lg border text-sm font-medium transition-colors " +
-                          (active
-                            ? "border-indigo-500 bg-indigo-50 text-indigo-700"
-                            : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50")
-                        }
-                      >
-                        {type}
-                      </button>
-                    );
-                  })}
+              {form.headType === "PARENT" && (
+                <div className="space-y-2">
+                  <Label>Type</Label>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                    {GROUP_TYPES.map((groupType) => {
+                      const active = form.groupType === groupType;
+                      return (
+                        <button
+                          key={groupType}
+                          type="button"
+                          disabled={loading}
+                          onClick={() =>
+                            setForm({
+                              ...form,
+                              groupType: active ? null : groupType,
+                            })
+                          }
+                          className={
+                            "h-10 rounded-lg border text-sm font-medium transition-colors " +
+                            (active
+                              ? "border-indigo-500 bg-indigo-50 text-indigo-700"
+                              : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50")
+                          }
+                        >
+                          {groupType}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-xs text-gray-500">
+                    Optional. Shown only for primary groups.
+                  </p>
                 </div>
-                <p className="text-xs text-gray-500">
-                  BOTH heads can be used on either Inward or Outward journal vouchers.
-                </p>
-              </div>
+              )}
 
               <div className="space-y-2">
-                <Label htmlFor="journal-head-parent">Parent Head</Label>
+                <Label htmlFor="group-parent">Primary Group</Label>
                 <DataSelect
-                  id="journal-head-parent"
+                  id="group-parent"
                   value={form.parentId ?? ""}
                   onChange={(value) => setForm({ ...form, parentId: value || null })}
-                  placeholder={loadingHeads ? "Loading heads..." : "Select parent head"}
+                  placeholder={loadingHeads ? "Loading groups..." : "Select primary group"}
                   searchable
                   clearable
                   disablePortal
@@ -210,7 +222,7 @@ export default function NewJournalHeadPage() {
                   disabled={loading || loadingHeads || form.headType === "PARENT"}
                 />
                 <p className="text-xs text-gray-500">
-                  Parent heads do not need a parent. Select one when creating a subhead.
+                  Primary groups do not need a parent. Select one when creating a secondary group.
                 </p>
               </div>
             </CardContent>
@@ -218,14 +230,14 @@ export default function NewJournalHeadPage() {
 
           <Card>
             <CardContent className="flex flex-col-reverse gap-3 pt-5 sm:flex-row sm:justify-end">
-              <Link href="/journal">
+              <Link href="/journal/groups">
                 <Button type="button" variant="outline" disabled={loading}>
                   Cancel
                 </Button>
               </Link>
               <Button type="submit" className="gap-2" loading={loading}>
                 <Save className="h-4 w-4" />
-                Create Journal Head
+                Create Group
               </Button>
             </CardContent>
           </Card>

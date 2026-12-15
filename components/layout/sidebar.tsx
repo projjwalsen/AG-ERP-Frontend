@@ -10,6 +10,7 @@ import {
   ChevronDown, LogOut, User, Moon, Sun, CreditCard,
   ChevronRight, BookOpen, Wallet, BarChart3, AlertTriangle, Receipt,
   Calculator, Factory, ClipboardList, ArrowLeftRight, Scale, Upload,
+  Layers, FolderPlus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -251,6 +252,12 @@ const buildSidebarItems = (): SidebarItem[] => [
   },
   { title: "Inventory Management", href: "/inventory-management", icon: Package, module: "PRODUCT" },
   {
+    title: "Group",
+    href: "/journal/groups",
+    icon: Layers,
+    module: "JOURNAL",
+  },
+  {
     title: "Ledger",
     href: "/ledger",
     icon: BookOpen,
@@ -258,6 +265,7 @@ const buildSidebarItems = (): SidebarItem[] => [
     children: [
       { title: "Product Ledger", href: "/ledger", icon: BookOpen },
       { title: "Financial Ledger", href: "/ledger/financial", icon: Wallet },
+      { title: "Ledger Creation", href: "/ledger/creation", icon: FolderPlus },
     ],
   },
   { title: "Journal", href: "/journal", icon: FileText, module: "JOURNAL" },

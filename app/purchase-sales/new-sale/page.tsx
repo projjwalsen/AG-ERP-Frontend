@@ -16,11 +16,13 @@ import { productApi } from "@/app/services/product.service";
 import { branchApi } from "@/app/services/branch.service";
 import { bankApi, type BankAccount } from "@/app/services/bank.service";
 import { inventoryApi } from "@/app/services/inventory.service";
+import { journalCategoryApi } from "@/app/services/journal.service";
 import type { SaleTransportDetails } from "@/app/services/sales.service";
 import { Agency } from "@/app/types/agency";
 import { Product } from "@/app/types/product";
 import { Branch } from "@/app/types/branch";
 import type { AvailableBatch } from "@/app/types/inventory";
+import type { JournalCategory } from "@/app/types/journal";
 import { useRouter } from "next/navigation";
 
 /**
@@ -147,6 +149,30 @@ export default function NewSalePage() {
     referenceDate: "",
     bankAccountId: "",
   });
+  const [taxFlags, setTaxFlags] = React.useState({
+    isTdsApplicable: "" as "" | "yes" | "no",
+    tdsPercent: 0,
+    tdsCategoryId: "",
+    isTcsApplicable: "" as "" | "yes" | "no",
+    tcsPercent: 0,
+    tcsCategoryId: "",
+  });
+  const [tdsLedgers, setTdsLedgers] = React.useState<JournalCategory[]>([]);
+  const [tcsLedgers, setTcsLedgers] = React.useState<JournalCategory[]>([]);
+
+  React.useEffect(() => {
+    if (taxFlags.isTdsApplicable !== "yes") return;
+    journalCategoryApi.listTax("TDS").then((res) => {
+      if (res.success) setTdsLedgers(res.data?.categories || []);
+    }).catch(() => addToast("Failed to load TDS ledgers", "error"));
+  }, [taxFlags.isTdsApplicable, addToast]);
+
+  React.useEffect(() => {
+    if (taxFlags.isTcsApplicable !== "yes") return;
+    journalCategoryApi.listTax("TCS").then((res) => {
+      if (res.success) setTcsLedgers(res.data?.categories || []);
+    }).catch(() => addToast("Failed to load TCS ledgers", "error"));
+  }, [taxFlags.isTcsApplicable, addToast]);
 
   const [transport, setTransport] =
     React.useState<SaleTransportDetails>({ ...emptyTransport });
@@ -515,6 +541,22 @@ export default function NewSalePage() {
           referenceNo: formData.referenceNo.trim() || undefined,
           referenceDate: formData.referenceDate || undefined,
           roundOffAmount: summaryTotals.roundOff,
+          isTdsApplicable:
+            taxFlags.isTdsApplicable === "" ? null : taxFlags.isTdsApplicable === "yes",
+          tdsPercent:
+            taxFlags.isTdsApplicable === "yes" ? taxFlags.tdsPercent : null,
+          tdsAmount:
+            taxFlags.isTdsApplicable === "yes" ? summaryTotals.tdsAmount : null,
+          tdsCategoryId:
+            taxFlags.isTdsApplicable === "yes" ? taxFlags.tdsCategoryId || null : null,
+          isTcsApplicable:
+            taxFlags.isTcsApplicable === "" ? null : taxFlags.isTcsApplicable === "yes",
+          tcsPercent:
+            taxFlags.isTcsApplicable === "yes" ? taxFlags.tcsPercent : null,
+          tcsAmount:
+            taxFlags.isTcsApplicable === "yes" ? summaryTotals.tcsAmount : 0,
+          tcsCategoryId:
+            taxFlags.isTcsApplicable === "yes" ? taxFlags.tcsCategoryId || null : null,
           bankAccountId: formData.bankAccountId || undefined,
           remarks: formData.remarks.trim() || undefined,
           deliveryNote: formData.deliveryNote.trim() || undefined,
@@ -582,6 +624,14 @@ export default function NewSalePage() {
     // 1234.78 → +0.22). Surfaced read-only in the summary.
     const roundedTotal = Math.round(totalWithGST);
     const roundOff = Number((roundedTotal - totalWithGST).toFixed(2));
+    const tdsAmount =
+      taxFlags.isTdsApplicable === "yes"
+        ? Number(((totalWithGST * (taxFlags.tdsPercent || 0)) / 100).toFixed(2))
+        : 0;
+    const tcsAmount =
+      taxFlags.isTcsApplicable === "yes"
+        ? Number(((totalWithGST * (taxFlags.tcsPercent || 0)) / 100).toFixed(2))
+        : 0;
 
     return {
       totalAmount,
@@ -592,10 +642,12 @@ export default function NewSalePage() {
       totalWithGST,
       roundOff,
       roundedTotal,
+      tdsAmount,
+      tcsAmount,
     };
     // splitGst closes over isIntraState, so it is a dependency via that flag.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, isIntraState]);
+  }, [items, isIntraState, taxFlags]);
 
   return (
     <div className="p-6 min-h-screen bg-gray-50">
@@ -1032,6 +1084,150 @@ export default function NewSalePage() {
                     ₹ {summaryTotals.roundedTotal.toFixed(2)}
                   </p>
                 </div>
+              </div>
+            </div>
+
+            <div className="space-y-4 border rounded-lg p-4">
+              <h4 className="font-semibold text-gray-900">TDS / TCS</h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="sale-tds">Is TDS applicable</Label>
+                  <select
+                    id="sale-tds"
+                    value={taxFlags.isTdsApplicable}
+                    onChange={(e) =>
+                      setTaxFlags({
+                        ...taxFlags,
+                        isTdsApplicable: e.target.value as "" | "yes" | "no",
+                        tdsPercent: e.target.value === "yes" ? taxFlags.tdsPercent : 0,
+                        tdsCategoryId: e.target.value === "yes" ? taxFlags.tdsCategoryId : "",
+                      })
+                    }
+                    className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                  >
+                    <option value="">Not set</option>
+                    <option value="yes">Yes</option>
+                    <option value="no">No</option>
+                  </select>
+                </div>
+                {taxFlags.isTdsApplicable === "yes" && (
+                  <>
+                    <div className="space-y-2">
+                      <Label htmlFor="sale-tds-percent">TDS %</Label>
+                      <Input
+                        id="sale-tds-percent"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={taxFlags.tdsPercent || ""}
+                        onChange={(e) =>
+                          setTaxFlags({
+                            ...taxFlags,
+                            tdsPercent: Number(e.target.value) || 0,
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>TDS Amount</Label>
+                      <Input
+                        value={summaryTotals.tdsAmount.toFixed(2)}
+                        readOnly
+                        className="bg-gray-50"
+                      />
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label htmlFor="sale-tds-ledger">TDS Ledger *</Label>
+                      <select
+                        id="sale-tds-ledger"
+                        value={taxFlags.tdsCategoryId}
+                        onChange={(e) =>
+                          setTaxFlags({ ...taxFlags, tdsCategoryId: e.target.value })
+                        }
+                        className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                        required
+                      >
+                        <option value="">Select TDS ledger under TDS subheads</option>
+                        {tdsLedgers.map((ledger) => (
+                          <option key={ledger.id} value={ledger.id}>
+                            {ledger.name}
+                            {ledger.journalHead?.name ? ` (${ledger.journalHead.name})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="sale-tcs">Is TCS applicable</Label>
+                  <select
+                    id="sale-tcs"
+                    value={taxFlags.isTcsApplicable}
+                    onChange={(e) =>
+                      setTaxFlags({
+                        ...taxFlags,
+                        isTcsApplicable: e.target.value as "" | "yes" | "no",
+                        tcsPercent: e.target.value === "yes" ? taxFlags.tcsPercent : 0,
+                        tcsCategoryId: e.target.value === "yes" ? taxFlags.tcsCategoryId : "",
+                      })
+                    }
+                    className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                  >
+                    <option value="">Not set</option>
+                    <option value="yes">Yes</option>
+                    <option value="no">No</option>
+                  </select>
+                </div>
+                {taxFlags.isTcsApplicable === "yes" && (
+                  <>
+                    <div className="space-y-2">
+                      <Label htmlFor="sale-tcs-percent">TCS %</Label>
+                      <Input
+                        id="sale-tcs-percent"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={taxFlags.tcsPercent || ""}
+                        onChange={(e) =>
+                          setTaxFlags({
+                            ...taxFlags,
+                            tcsPercent: Number(e.target.value) || 0,
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>TCS Amount</Label>
+                      <Input
+                        value={summaryTotals.tcsAmount.toFixed(2)}
+                        readOnly
+                        className="bg-gray-50"
+                      />
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label htmlFor="sale-tcs-ledger">TCS Ledger *</Label>
+                      <select
+                        id="sale-tcs-ledger"
+                        value={taxFlags.tcsCategoryId}
+                        onChange={(e) =>
+                          setTaxFlags({ ...taxFlags, tcsCategoryId: e.target.value })
+                        }
+                        className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                        required
+                      >
+                        <option value="">Select TCS ledger under TCS subheads</option>
+                        {tcsLedgers.map((ledger) => (
+                          <option key={ledger.id} value={ledger.id}>
+                            {ledger.name}
+                            {ledger.journalHead?.name ? ` (${ledger.journalHead.name})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
