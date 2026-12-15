@@ -27,7 +27,7 @@ function formatNoteType(type: DebitCreditNoteType) {
 }
 
 function invoiceNo(note: DebitCreditNote) {
-  return note.sale?.invoiceNo || note.purchase?.invoiceNo || "-";
+  return note.sale?.invoiceNo || note.purchase?.invoiceNo || null;
 }
 
 function StatusBadge({ status }: { status: string }) {
@@ -95,12 +95,17 @@ export function DebitCreditNoteTable({
       {
         id: "invoice",
         header: "Invoice",
-        cell: ({ row }) => (
-          <div>
-            <p className="font-mono text-sm">{invoiceNo(row.original)}</p>
-            <p className="text-xs text-gray-500">{row.original.sourceType}</p>
-          </div>
-        ),
+        cell: ({ row }) => {
+          const linkedInvoice = invoiceNo(row.original);
+          return (
+            <div>
+              <p className={linkedInvoice ? "font-mono text-sm" : "text-sm text-gray-500"}>
+                {linkedInvoice || "Unlinked"}
+              </p>
+              <p className="text-xs text-gray-500">{row.original.sourceType}</p>
+            </div>
+          );
+        },
       },
       {
         accessorKey: "totalAmount",
@@ -257,7 +262,11 @@ export function DebitCreditNoteDetailsDialog({
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <InfoBlock title="Agency" value={note.agency?.name || "-"} />
               <InfoBlock title="Branch" value={note.branch?.name || "-"} hint={note.branch?.code} />
-              <InfoBlock title="Invoice" value={invoiceNo(note)} hint={note.sourceType} />
+              <InfoBlock
+                title="Invoice"
+                value={invoiceNo(note) || "Unlinked"}
+                hint={note.sourceType}
+              />
               <InfoBlock title="Note Date" value={formatDateTime(note.noteDate || note.createdAt)} />
             </div>
 

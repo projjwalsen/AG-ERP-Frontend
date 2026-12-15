@@ -52,10 +52,8 @@ export interface AuthenticationEdit {
   agencyId: string;
   thirdPartyAgencyId: string | null;
   /**
-   * Mirrors the new flow on the create form: managers reconciling a
-   * voucher can either keep it as "Invoice to Invoice" against the
-   * invoice that was settled at creation, or flip it to "Lumpsum"
-   * (which requires a counter-party).
+   * Mirrors create-form settlements: Invoice to Invoice, Direct
+   * (LUMPSUM, no third party), or Third Party (required counter-party).
    */
   settlementType: SettlementType;
   paymentThrough: PaymentThrough;
@@ -155,15 +153,10 @@ export function AuthenticationModal({
       settlementType:
         transaction.settlementType ??
         (transaction.paymentType === "THIRD_PARTY"
-          ? "LUMPSUM"
+          ? "THIRD_PARTY"
           : "INVOICE_TO_INVOICE"),
-      // For Lumpsum the form auto-fills CASH; for Invoice-to-Invoice we
-      // keep whatever the row carries (or CASH if neither set).
       paymentThrough:
-        transaction.settlementType === "LUMPSUM" ||
-        transaction.paymentType === "THIRD_PARTY"
-          ? "CASH"
-          : (transaction.paymentThrough as PaymentThrough) ?? "CASH",
+        (transaction.paymentThrough as PaymentThrough) ?? "CASH",
       paymentMode: transaction.paymentMode,
       transactionRefNo: transaction.transactionRefNo ?? "",
       referenceNo: transaction.referenceNo ?? "",
@@ -224,14 +217,12 @@ export function AuthenticationModal({
   // switcher (branch is locked at creation time).
 
   // ------- form derivation -------
-  const isLumpsum = edit.settlementType === "LUMPSUM";
-  const refField = isLumpsum
-    ? null
-    : edit.paymentThrough
+  const isThirdPartySettlement = edit.settlementType === "THIRD_PARTY";
+  const isDirectSettlement = edit.settlementType === "LUMPSUM";
+  const refField = edit.paymentThrough
     ? requiredReferenceField(edit.paymentThrough)
     : null;
-  const transactionNoRequired =
-    !isLumpsum && edit.paymentThrough !== "CASH";
+  const transactionNoRequired = edit.paymentThrough !== "CASH";
 
   // Selected agency object (for the strip + 3rd-party exclusion).
   const selectedAgency = agencies.find((a) => a.id === edit.agencyId) || null;
@@ -288,30 +279,36 @@ export function AuthenticationModal({
     if (isSuspense && !edit.agencyId) {
       e.agencyId = "Please pick an agency to reconcile this suspense entry";
     }
-    if (!isLumpsum) {
-      if (!edit.paymentThrough) {
-        e.paymentThrough = "Payment Through is required";
-      } else {
-        if (transactionNoRequired && !edit.transactionRefNo.trim()) {
-          e.transactionRefNo =
-            edit.paymentThrough === "CHEQUE" || edit.paymentThrough === "DD"
-              ? "Transaction No is required for Cheque / DD"
-              : "Transaction No is required for NEFT / RTGS / UPI";
-        }
-        if (
-          requiredReferenceField(edit.paymentThrough) === "referenceNo" &&
-          !edit.referenceNo.trim()
-        ) {
-          e.referenceNo = "Reference No is required for Cheque / DD";
-        }
+    if (!edit.paymentThrough) {
+      e.paymentThrough = "Payment Through is required";
+    } else {
+      if (transactionNoRequired && !edit.transactionRefNo.trim()) {
+        e.transactionRefNo =
+          edit.paymentThrough === "CHEQUE" || edit.paymentThrough === "DD"
+            ? "Transaction No is required for Cheque / DD"
+            : "Transaction No is required for NEFT / RTGS / UPI";
+      }
+      if (
+        requiredReferenceField(edit.paymentThrough) === "referenceNo" &&
+        !edit.referenceNo.trim()
+      ) {
+        e.referenceNo = "Reference No is required for Cheque / DD";
       }
     }
     if (!(edit.amount > 0)) {
       e.amount = "Amount must be greater than zero";
     }
-    if (isLumpsum && !edit.thirdPartyAgencyId) {
+    if (isDirectSettlement && edit.thirdPartyAgencyId) {
       e.thirdPartyAgencyId =
-        "Counter-party agency is required for Lumpsum settlement";
+        "Third party is not allowed for Direct (Lumpsum) settlement";
+    }
+    if (isThirdPartySettlement) {
+      if (!edit.thirdPartyAgencyId) {
+        e.thirdPartyAgencyId = "Third party agency is required";
+      } else if (edit.thirdPartyAgencyId === edit.agencyId) {
+        e.thirdPartyAgencyId =
+          "Primary and Third Party agencies cannot be the same";
+      }
     }
     return e;
   })();
@@ -514,15 +511,8 @@ export function AuthenticationModal({
                                   ? {
                                       ...s,
                                       settlementType: opt.value,
-                                      // Lumpsum auto-fills CASH as the
-                                      // canonical payment-through for
-                                      // counter-party transfers.
-                                      paymentThrough:
-                                        opt.value === "LUMPSUM"
-                                          ? "CASH"
-                                          : s.paymentThrough,
                                       thirdPartyAgencyId:
-                                        opt.value === "LUMPSUM"
+                                        opt.value === "THIRD_PARTY"
                                           ? s.thirdPartyAgencyId
                                           : null,
                                     }
@@ -541,7 +531,7 @@ export function AuthenticationModal({
                       })}
                     </div>
 
-                    {isLumpsum && (
+                    {isThirdPartySettlement && (
                       <div className="space-y-1.5">
                         <select
                           value={edit.thirdPartyAgencyId ?? ""}
@@ -559,7 +549,7 @@ export function AuthenticationModal({
                           className="flex h-9 w-full border border-gray-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
                           required
                         >
-                          <option value="">Select 3rd party agency…</option>
+                          <option value="">Select third party agency…</option>
                           {thirdPartyAgencies.map((a) => (
                             <option key={a.id} value={a.id}>
                               {a.name}
@@ -586,8 +576,8 @@ export function AuthenticationModal({
                   </div>
                 </div>
 
-                {/* Row 3: Payment block — hidden for 3rd party */}
-                {!isLumpsum && (
+                {/* Row 3: Payment block */}
+                {(
                   <div className="space-y-4">
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="space-y-1.5">
@@ -805,14 +795,19 @@ export function AuthenticationModal({
                     {direction}{" "}
                     <span className="text-gray-400">•</span>{" "}
                     {paymentLabel}
-                    {transaction.thirdPartyAgencyId && !isLumpsum
+                    {transaction.thirdPartyAgencyId && !isThirdPartySettlement
                       ? " (3rd party was previously set)"
                       : null}
                   </span>
-                  {isLumpsum && (
+                  {isThirdPartySettlement && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-purple-100 text-purple-700">
                       <Lock className="h-2.5 w-2.5" />
-                      3rd Party — CASH
+                      Third Party
+                    </span>
+                  )}
+                  {isDirectSettlement && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-700">
+                      Direct
                     </span>
                   )}
                 </div>

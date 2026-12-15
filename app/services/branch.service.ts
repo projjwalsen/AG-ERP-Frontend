@@ -16,12 +16,6 @@ interface RawListResponse {
   data?: Branch[];
 }
 
-interface RawActiveBranchesResponse {
-  success: boolean;
-  message: string;
-  data?: Branch[];
-}
-
 export const branchApi = {
   async getAll(params?: GetBranchesParams): Promise<{ success: boolean; message: string; data?: BranchesListResponse }> {
     const queryParams = new URLSearchParams();
@@ -42,15 +36,24 @@ export const branchApi = {
     }));
   },
 
-  // Backend returns: { success, message, data: [ ...branches array... ] }
-  // data IS the direct array, not { branches: [...] }
+  // Backend may return either:
+  //   data: Branch[]
+  //   data: { branches: Branch[] }
+  // Normalize to { branches: Branch[] } so every caller can rely on one shape.
   async getActive(): Promise<{ success: boolean; message: string; data?: { branches: Branch[] } }> {
-    const response: RawActiveBranchesResponse = await apiFetch(`/api/branches/selection`);
+    const response = await apiFetch<Branch[] | { branches?: Branch[] }>(
+      `/api/branches/selection`
+    );
+    const raw = response.data;
+    const branches = Array.isArray(raw)
+      ? raw
+      : Array.isArray(raw?.branches)
+        ? raw.branches
+        : [];
     return {
       success: response.success,
       message: response.message,
-      // Backend returns data as direct array, wrap it
-      data: response.success && response.data ? { branches: response.data } : undefined,
+      data: response.success ? { branches } : undefined,
     };
   },
 

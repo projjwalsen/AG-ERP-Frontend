@@ -22,6 +22,7 @@ export const ACCESS_LOG_MODULES = [
   "PURCHASE",
   "PURCHASE_ORDER",
   "SALE",
+  "SALES_ORDER",
   "JOURNAL",
   "MANUFACTURING",
   "AGENCY",

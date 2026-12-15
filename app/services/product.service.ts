@@ -21,17 +21,6 @@ export interface GetProductsParams {
   productType?: ProductType;
 }
 
-export interface CreateProductRecipePayload {
-  outputQuantity: number;
-  outputUnit: ProductUnit;
-  remarks?: string;
-  items: Array<{
-    productId: string;
-    quantity: number;
-    unit: ProductUnit;
-  }>;
-}
-
 export interface CreateProductPayload {
   name: string;
   sku: string;
@@ -49,9 +38,9 @@ export interface CreateProductPayload {
    * PURCHASED | MANUFACTURED | BOTH. Defaults to PURCHASED server-side
    * when omitted; we send it explicitly so manufactured products are
    * properly typed at the source.
+   * Composition/blending lives under Manufacturing — do not send a recipe.
    */
   productType?: ProductType;
-  recipe?: CreateProductRecipePayload;
 }
 
 export interface UpdateProductPayload {

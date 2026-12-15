@@ -11,6 +11,7 @@ import reportsReducer from "./reportsSlice";
 import dashboardReducer from "./dashboardSlice";
 import debitCreditNotesReducer from "./debitCreditNotesSlice";
 import purchaseOrdersReducer from "./purchaseOrdersSlice";
+import salesOrdersReducer from "./salesOrdersSlice";
 
 export const store = configureStore({
   reducer: {
@@ -26,6 +27,7 @@ export const store = configureStore({
     dashboard: dashboardReducer,
     debitCreditNotes: debitCreditNotesReducer,
     purchaseOrders: purchaseOrdersReducer,
+    salesOrders: salesOrdersReducer,
   },
   middleware: (getDefaultMiddleware) =>
     getDefaultMiddleware({

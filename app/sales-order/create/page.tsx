@@ -1,0 +1,379 @@
+"use client";
+
+import * as React from "react";
+import { ArrowLeft, Plus, Receipt, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { DataSelect, type DataSelectOption } from "@/components/ui/data-select";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { ToastContainer, useToast } from "@/components/ui/toast";
+import { useAppDispatch } from "@/app/store/hooks";
+import { createSalesOrder } from "@/app/store/salesOrdersSlice";
+import { agencyApi } from "@/app/services/agency.service";
+import { branchApi } from "@/app/services/branch.service";
+import { productApi } from "@/app/services/product.service";
+import type { Agency } from "@/app/types/agency";
+import type { Branch } from "@/app/types/branch";
+import type { Product, ProductUnit } from "@/app/types/product";
+import { formatCurrency } from "@/lib/utils";
+
+interface SalesOrderFormItem {
+  id: string;
+  productId: string;
+  quantity: number;
+  unit: ProductUnit;
+  sellingPrice: number;
+}
+
+export default function CreateSalesOrderPage() {
+  const router = useRouter();
+  const dispatch = useAppDispatch();
+  const { addToast } = useToast();
+
+  const [agencies, setAgencies] = React.useState<Agency[]>([]);
+  const [branches, setBranches] = React.useState<Branch[]>([]);
+  const [products, setProducts] = React.useState<Product[]>([]);
+  const [loading, setLoading] = React.useState(false);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [formData, setFormData] = React.useState({
+    agencyId: "",
+    branchId: "",
+    remarks: "",
+  });
+  const [items, setItems] = React.useState<SalesOrderFormItem[]>([
+    { id: "1", productId: "", quantity: 0, unit: "KG", sellingPrice: 0 },
+  ]);
+
+  React.useEffect(() => {
+    const fetchFormData = async () => {
+      setLoading(true);
+      try {
+        const [branchesRes, clientRes, bothRes, productsRes] = await Promise.all([
+          branchApi.getActive(),
+          agencyApi.getAllPages({ type: "CLIENT" }),
+          agencyApi.getAllPages({ type: "BOTH" }),
+          productApi.getActive(),
+        ]);
+
+        if (branchesRes.success && branchesRes.data) setBranches(branchesRes.data.branches || []);
+        const customerAgencies = [
+          ...(clientRes.success && clientRes.data ? clientRes.data.agencies || [] : []),
+          ...(bothRes.success && bothRes.data ? bothRes.data.agencies || [] : []),
+        ].filter(
+          (agency: Agency) => agency.type === "CLIENT" || agency.type === "BOTH"
+        );
+        setAgencies(
+          [...new Map(customerAgencies.map((agency) => [agency.id, agency])).values()].sort(
+            (a, b) => a.name.localeCompare(b.name)
+          )
+        );
+        if (productsRes.success && productsRes.data) {
+          setProducts(Array.isArray(productsRes.data.products) ? productsRes.data.products : []);
+        }
+      } catch (error: unknown) {
+        addToast(error instanceof Error ? error.message : "Failed to load form data", "error");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchFormData();
+  }, [addToast]);
+
+  const handleAddItem = () => {
+    setItems((prev) => {
+      const nextId = String(Math.max(0, ...prev.map((item) => Number(item.id) || 0)) + 1);
+      return [...prev, { id: nextId, productId: "", quantity: 0, unit: "KG", sellingPrice: 0 }];
+    });
+  };
+
+  const handleRemoveItem = (id: string) => {
+    if (items.length === 1) {
+      addToast("At least one item is required", "error");
+      return;
+    }
+    setItems((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleItemChange = <K extends keyof SalesOrderFormItem>(
+    id: string,
+    field: K,
+    value: SalesOrderFormItem[K]
+  ) => {
+    setItems((prev) => prev.map((item) => (item.id === id ? { ...item, [field]: value } : item)));
+  };
+
+  const handleProductSelect = (id: string, productId: string) => {
+    const product = products.find((entry) => entry.id === productId);
+    const defaultPrice =
+      Number(product?.sellPricePerUnit) || Number(product?.sellPriceLTR) || 0;
+    setItems((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              productId,
+              unit: product?.baseUnit || item.unit,
+              sellingPrice: defaultPrice > 0 ? defaultPrice : item.sellingPrice,
+            }
+          : item
+      )
+    );
+  };
+
+  const subtotal = React.useMemo(
+    () => items.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.sellingPrice || 0), 0),
+    [items]
+  );
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!formData.agencyId || !formData.branchId) {
+      addToast("Please select customer and branch", "error");
+      return;
+    }
+
+    const validItems = items.filter((item) => item.productId && item.quantity > 0 && item.sellingPrice >= 0);
+    if (!validItems.length) {
+      addToast("Please add at least one valid item", "error");
+      return;
+    }
+
+    const productIds = validItems.map((item) => item.productId);
+    if (new Set(productIds).size !== productIds.length) {
+      addToast("Same product cannot be added twice in one sales order", "error");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await dispatch(
+        createSalesOrder({
+          agencyId: formData.agencyId,
+          branchId: formData.branchId,
+          remarks: formData.remarks.trim() || undefined,
+          items: validItems.map((item) => ({
+            productId: item.productId,
+            quantity: Number(item.quantity),
+            unit: item.unit,
+            sellingPrice: Number(item.sellingPrice),
+          })),
+        })
+      ).unwrap();
+      addToast("Sales order created successfully", "success");
+      router.push("/sales-order");
+    } catch (error: unknown) {
+      addToast(error instanceof Error ? error.message : String(error || "Failed to create sales order"), "error");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <div className="mb-6">
+        <Button variant="ghost" className="mb-4 gap-2" onClick={() => router.push("/sales-order")}>
+          <ArrowLeft className="h-4 w-4" />
+          Back to Sales Order
+        </Button>
+        <h1 className="text-2xl font-bold text-gray-900">Create Sales Order</h1>
+        <p className="mt-1 text-gray-500">Raise a customer SO for approval before invoice entry</p>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Receipt className="h-5 w-5 text-green-600" />
+            Sales Order Details
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSubmit} className="space-y-6">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="branch">Branch *</Label>
+                <DataSelect
+                  id="branch"
+                  value={formData.branchId}
+                  onChange={(value) => setFormData({ ...formData, branchId: value })}
+                  placeholder={loading ? "Loading branches..." : "Select Branch"}
+                  required
+                  searchable
+                  clearable
+                  options={branches.map<DataSelectOption>((branch) => ({
+                    value: branch.id,
+                    label: branch.name,
+                    description: [branch.code, branch.city, branch.state].filter(Boolean).join(" - "),
+                  }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="agency">Customer *</Label>
+                <DataSelect
+                  id="agency"
+                  value={formData.agencyId}
+                  onChange={(value) => setFormData({ ...formData, agencyId: value })}
+                  placeholder={loading ? "Loading customers..." : "Select Customer"}
+                  required
+                  searchable
+                  clearable
+                  panelClassName="w-[420px]"
+                  options={agencies.map<DataSelectOption>((agency) => ({
+                    value: agency.id,
+                    label: agency.name,
+                    description: [agency.contactPerson, agency.email, agency.gstin].filter(Boolean).join(" - "),
+                    badge: agency.type,
+                  }))}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-lg font-semibold text-gray-900">Order Items</h2>
+                <Button type="button" variant="outline" size="sm" className="gap-2" onClick={handleAddItem}>
+                  <Plus className="h-4 w-4" />
+                  Add Item
+                </Button>
+              </div>
+
+              <div className="overflow-x-auto rounded-lg border border-gray-200">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-100">
+                    <tr className="border-b">
+                      <th className="min-w-[360px] px-4 py-3 text-left font-semibold">Product</th>
+                      <th className="px-4 py-3 text-right font-semibold">Qty</th>
+                      <th className="px-4 py-3 text-left font-semibold">Unit</th>
+                      <th className="px-4 py-3 text-right font-semibold">Selling Price</th>
+                      <th className="px-4 py-3 text-right font-semibold">Amount</th>
+                      <th className="px-4 py-3 text-center font-semibold">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {items.map((item) => {
+                      const amount = Number(item.quantity || 0) * Number(item.sellingPrice || 0);
+                      return (
+                        <tr key={item.id} className="hover:bg-gray-50">
+                          <td className="min-w-[360px] px-2 py-3">
+                            <DataSelect
+                              value={item.productId}
+                              onChange={(value) => handleProductSelect(item.id, value)}
+                              placeholder="Select Product"
+                              required
+                              searchable
+                              showDescriptionInTrigger={false}
+                              triggerClassName="h-10 px-2 text-base"
+                              panelClassName="w-[640px]"
+                              options={products.map<DataSelectOption>((product) => ({
+                                value: product.id,
+                                label: product.name || product.sku || product.id,
+                                description:
+                                  [
+                                    product.sku ? `SKU: ${product.sku}` : null,
+                                    product.availableStockKG != null
+                                      ? `Available Stock: ${product.availableStockKG}`
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" • ") || undefined,
+                                badge: product.baseUnit,
+                              }))}
+                            />
+                          </td>
+                          <td className="px-4 py-3">
+                            <Input
+                              type="number"
+                              min="0.001"
+                              step="0.001"
+                              value={item.quantity || ""}
+                              onChange={(event) =>
+                                handleItemChange(item.id, "quantity", Number(event.target.value) || 0)
+                              }
+                              className="text-right"
+                              required
+                            />
+                          </td>
+                          <td className="px-4 py-3">
+                            <DataSelect
+                              value={item.unit}
+                              onChange={(value) => handleItemChange(item.id, "unit", value as ProductUnit)}
+                              required
+                              triggerClassName="h-10 px-2"
+                              panelClassName="w-[140px]"
+                              options={[
+                                { value: "KG", label: "KG" },
+                                { value: "LTR", label: "LTR" },
+                                { value: "MT", label: "MT" },
+                                { value: "NOS", label: "NOS" },
+                              ]}
+                            />
+                          </td>
+                          <td className="px-4 py-3">
+                            <Input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={item.sellingPrice || ""}
+                              onChange={(event) =>
+                                handleItemChange(item.id, "sellingPrice", Number(event.target.value) || 0)
+                              }
+                              className="text-right"
+                              required
+                            />
+                          </td>
+                          <td className="px-4 py-3 text-right font-semibold text-green-700">
+                            {formatCurrency(amount)}
+                          </td>
+                          <td className="px-4 py-3 text-center">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                              onClick={() => handleRemoveItem(item.id)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
+              <p className="text-sm text-gray-600">Subtotal Amount</p>
+              <p className="text-2xl font-semibold text-green-700">{formatCurrency(subtotal)}</p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="remarks">Remarks</Label>
+              <Textarea
+                id="remarks"
+                value={formData.remarks}
+                onChange={(event) => setFormData({ ...formData, remarks: event.target.value })}
+                rows={3}
+              />
+            </div>
+
+            <div className="flex items-center gap-3 pt-2">
+              <Button type="button" variant="outline" onClick={() => router.push("/sales-order")}>
+                Cancel
+              </Button>
+              <Button type="submit" loading={submitting}>
+                Create Sales Order
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <ToastContainer />
+    </div>
+  );
+}

@@ -112,6 +112,7 @@ export interface CreateSalesItem {
 }
 
 export interface CreateSalesPayload {
+  salesOrderId?: string;
   agencyId: string;
   branchId: string;
   invoiceNo?: string;
@@ -298,6 +299,42 @@ export const salesApi = {
     return fetchPdfBlob(
       `api/sales/invoice/download/${saleId}`,
       `invoice-${saleId}.pdf`
+    );
+  },
+
+  // POST /api/sales/:saleId/attachment
+  async uploadAttachment(
+    saleId: string,
+    file: File
+  ): Promise<{
+    success: boolean;
+    message: string;
+    data?: import("./purchase.service").InvoiceAttachmentMeta;
+  }> {
+    const form = new FormData();
+    form.append("file", file);
+
+    const response = await fetch(`${API_BASE_URL}/api/sales/${saleId}/attachment`, {
+      method: "POST",
+      credentials: "include",
+      body: form,
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({
+        message: `HTTP error! status: ${response.status}`,
+      }));
+      throw new Error(errorData.message || `HTTP error! status: ${response.status}`);
+    }
+
+    return response.json();
+  },
+
+  // GET /api/sales/:saleId/attachment (inline view)
+  async viewAttachment(saleId: string): Promise<{ blob: Blob; filename: string }> {
+    return fetchPdfBlob(
+      `api/sales/${saleId}/attachment`,
+      `sale-${saleId}-attachment`
     );
   },
 };

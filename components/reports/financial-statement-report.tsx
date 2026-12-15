@@ -27,6 +27,11 @@ interface FinancialStatementReportProps {
   exportReport: (params: StatementDateParams) => Promise<{ blob: Blob; filename: string }>;
   /** Collapse main heads by default; click a head to show/hide its child rows. */
   collapsible?: boolean;
+  /**
+   * When true, the date filter accepts any month/year (no FY min/max clamp).
+   * Defaults still land on FY_START_DATE → FY_END_DATE.
+   */
+  unrestrictedDates?: boolean;
 }
 
 const text = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
@@ -46,7 +51,7 @@ function amountFor(row: unknown[], side: "left" | "right") {
   return isAmount(amount) ? value(amount) : null;
 }
 
-export function FinancialStatementReportPage({ kind, load, exportReport, collapsible = false }: FinancialStatementReportProps) {
+export function FinancialStatementReportPage({ kind, load, exportReport, collapsible = false, unrestrictedDates = false }: FinancialStatementReportProps) {
   const { addToast } = useToast();
   const { branches, selectedBranch, setSelectedBranch } = useReportBranchSelection();
   const [data, setData] = React.useState<FinancialStatementReport | null>(null);
@@ -63,10 +68,12 @@ export function FinancialStatementReportPage({ kind, load, exportReport, collaps
 
   const clampDate = React.useCallback((value: string, fallback: string) => {
     if (!value) return fallback;
+    // Unrestricted mode keeps whatever the user picked (any month/year).
+    if (unrestrictedDates) return value;
     if (value < FY_START_DATE) return FY_START_DATE;
     if (value > FY_END_DATE) return FY_END_DATE;
     return value;
-  }, []);
+  }, [unrestrictedDates]);
 
   const fetchReport = React.useCallback(async (dates: StatementDateParams) => {
     setLoading(true);
@@ -124,7 +131,14 @@ export function FinancialStatementReportPage({ kind, load, exportReport, collaps
         <div className="space-y-3">
           <StatementContext data={data} kind={kind} branches={branches} selectedBranch={selectedBranch} onBranchChange={setSelectedBranch} />
           <ReportFilters
-            config={[{ type: "dateRange", minDate: FY_START_DATE, maxDate: FY_END_DATE }]}
+            config={[{
+              type: "dateRange",
+              // Defaults stay FY; unrestrictedDates drops the min/max so any
+              // month/year (e.g. 1 Apr 26 → 31 Mar 27) can be picked.
+              ...(unrestrictedDates
+                ? { unrestricted: true }
+                : { minDate: FY_START_DATE, maxDate: FY_END_DATE }),
+            }]}
             values={filters}
             onChange={setFilters}
             onApply={applyDates}

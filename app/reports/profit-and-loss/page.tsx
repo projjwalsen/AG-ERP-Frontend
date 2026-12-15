@@ -8,6 +8,7 @@ export default function SystemProfitAndLossPage() {
     <FinancialStatementReportPage
       kind="PROFIT_AND_LOSS"
       collapsible
+      unrestrictedDates
       load={({ startDate, endDate }) =>
         reportApi.getProfitAndLossReport({
           startDate,

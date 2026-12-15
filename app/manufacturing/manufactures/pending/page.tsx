@@ -16,7 +16,6 @@ import {
   ShieldCheck,
   AlertTriangle,
   Lock,
-  Layers,
   Package,
   IndianRupee as RupeeIcon,
 } from "lucide-react";
@@ -35,7 +34,6 @@ import { useAppSelector } from "@/app/store/hooks";
 import { branchApi } from "@/app/services/branch.service";
 import { manufacturingApi } from "@/app/services/manufacturing.service";
 import {
-  ManufacturePreview,
   ProductManufacture,
   toFiniteNumber,
 } from "@/app/types/manufacturing";
@@ -99,7 +97,7 @@ function ViewModal({
           <div className="flex items-start justify-between gap-3">
             <div>
               <h3 className="text-lg font-semibold text-gray-900">
-                Manufacturing — {manufacture.outputBatchNo}
+                Blending — {manufacture.outputBatchNo || "Draft"}
               </h3>
               <p className="text-sm text-gray-500">
                 {manufacture.outputProduct?.name || "—"} · {branchName}
@@ -119,6 +117,12 @@ function ViewModal({
               </p>
             </div>
             <div>
+              <p className="text-xs text-gray-500 uppercase">Overhead</p>
+              <p className="font-medium text-gray-900">
+                {formatCurrency(Number(manufacture.overheadCost) || 0)}
+              </p>
+            </div>
+            <div>
               <p className="text-xs text-gray-500 uppercase">Total Cost</p>
               <p className="font-medium text-gray-900">
                 {formatCurrency(manufacture.totalManufacturingCost || 0)}
@@ -128,6 +132,14 @@ function ViewModal({
               <p className="text-xs text-gray-500 uppercase">Unit Cost</p>
               <p className="font-medium text-gray-900">
                 {formatCurrency(manufacture.unitManufacturingCost || 0)} / {manufacture.outputUnit}
+              </p>
+            </div>
+            <div>
+              <p className="text-xs text-gray-500 uppercase">Output density</p>
+              <p className="font-medium text-gray-900 font-mono">
+                {manufacture.outputDensity != null
+                  ? toFiniteNumber(manufacture.outputDensity).toFixed(4)
+                  : "—"}
               </p>
             </div>
             <div>
@@ -144,6 +156,61 @@ function ViewModal({
               </p>
             </div>
           )}
+
+          {(manufacture.items?.length || manufacture.consumptions?.length) ? (
+            <div>
+              <p className="text-sm font-medium text-gray-900 mb-2">Composition</p>
+              <div className="border border-gray-200 rounded-md overflow-hidden">
+                <table className="w-full text-xs">
+                  <thead className="bg-gray-50 text-gray-600">
+                    <tr>
+                      <th className="text-left px-2 py-1.5 font-medium">Product</th>
+                      <th className="text-left px-2 py-1.5 font-medium">Batch</th>
+                      <th className="text-right px-2 py-1.5 font-medium">Qty</th>
+                      <th className="text-right px-2 py-1.5 font-medium">Density</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(manufacture.items?.length
+                      ? manufacture.items
+                      : (manufacture.consumptions || []).map((c) => ({
+                          id: c.id,
+                          productId: c.productId,
+                          batchId: c.batchId,
+                          quantity: c.quantity,
+                          unit: c.unit,
+                          density: c.density,
+                          productName: c.productName || c.product?.name,
+                          batchNo: c.batchNo || c.batch?.batchNo,
+                        }))
+                    ).map((line, idx) => (
+                      <tr
+                        key={line.id || `${line.productId}-${line.batchId}-${idx}`}
+                        className="border-t border-gray-100"
+                      >
+                        <td className="px-2 py-1.5">
+                          {line.productName ||
+                            ("product" in line && line.product?.name) ||
+                            line.productId}
+                        </td>
+                        <td className="px-2 py-1.5 font-mono">
+                          {line.batchNo ||
+                            ("batch" in line && line.batch?.batchNo) ||
+                            line.batchId}
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-mono">
+                          {toFiniteNumber(line.quantity)} {line.unit}
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-mono">
+                          {line.density != null ? toFiniteNumber(line.density) : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : null}
 
           <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">
             <AlertTriangle className="h-3.5 w-3.5 inline -mt-0.5 mr-1" />
@@ -191,17 +258,16 @@ function ApproveModal({
               <ShieldCheck className="h-6 w-6 text-green-600" />
             </div>
             <h3 className="text-lg font-semibold text-gray-900">
-              Approve Manufacturing
+              Approve Blending
             </h3>
           </div>
           <p className="text-sm text-gray-600">
-            Approving this manufacturing document will:
+            Approving this blending document will:
           </p>
           <ul className="text-sm text-gray-700 list-disc pl-5 space-y-1">
-            <li>Consume raw materials using FIFO</li>
-            <li>Add finished product inventory</li>
-            <li>Create product ledger movements</li>
-            <li>Create an accounting voucher</li>
+            <li>Consume the selected composition batches</li>
+            <li>Create output batch (BLD-…) and update output density</li>
+            <li>Post inventory movements and journal voucher</li>
           </ul>
 
           <div className="bg-gray-50 rounded-lg p-3 text-sm space-y-1">
@@ -302,7 +368,7 @@ function RejectModal({
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
               rows={3}
-              placeholder="e.g., Recipe needs adjustment before production"
+              placeholder="e.g., Composition quantities need correction"
             />
           </div>
           <div className="flex justify-end gap-2">
