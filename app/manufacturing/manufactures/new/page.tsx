@@ -31,6 +31,7 @@ import { Product, ProductUnit } from "@/app/types/product";
 import { AvailableBatch } from "@/app/types/inventory";
 import {
   ManufacturePreview,
+  ProductManufacture,
   calcOutputDensity,
   calcRmCost,
   calcTotalCost,
@@ -41,6 +42,8 @@ import {
   previewUnitCost,
   quantitiesMatch,
   sumQuantities,
+  formatManufactureQty,
+  toFiniteNumber,
 } from "@/app/types/manufacturing";
 
 interface BatchAllocation {
@@ -51,12 +54,16 @@ interface BatchAllocation {
   purchasePrice: number;
   density: number | null;
   quantity: string;
+  /** Saved on the draft, but absent from the current available-batch list. */
+  unavailable?: boolean;
 }
 
 /** One product card with its available batches listed underneath (sales-style). */
 interface CompositionMaterial {
   rowId: string;
   productId: string;
+  /** Label used when the product is not in the active list yet. */
+  productName?: string;
   unit: ProductUnit;
   /** Product density shown beside the product picker. */
   density: string;
@@ -81,6 +88,74 @@ function availableForUnit(
 ): number {
   if (unit === "LTR") return Number(alloc.availableQtyLTR) || 0;
   return Number(alloc.availableQtyKG) || 0;
+}
+
+/** Keep saved quantities, and keep a saved batch visible when stock no longer lists it. */
+function mergeBatchAllocations(
+  loaded: BatchAllocation[],
+  previous: BatchAllocation[]
+): BatchAllocation[] {
+  const saved = previous.filter((p) => (Number(p.quantity) || 0) > 0);
+  const merged = loaded.map((a) => {
+    const prev = saved.find((p) => p.batchId === a.batchId);
+    if (!prev) return a;
+    return {
+      ...a,
+      quantity: prev.quantity,
+      purchasePrice: a.purchasePrice || prev.purchasePrice,
+      density: a.density ?? prev.density,
+    };
+  });
+  for (const prev of saved) {
+    if (!merged.some((a) => a.batchId === prev.batchId)) {
+      merged.push({ ...prev, unavailable: true });
+    }
+  }
+  return merged;
+}
+
+function materialFromConsumption(line: {
+  productId: string;
+  productName?: string;
+  product?: { name?: string };
+  batchId: string;
+  batchNo?: string;
+  batch?: { batchNo?: string };
+  quantity: string | number;
+  unit: ProductUnit;
+  density?: string | number | null;
+  unitCost?: number;
+  purchasePrice?: number;
+}): CompositionMaterial {
+  const qty = toFiniteNumber(line.quantity);
+  const density =
+    line.density != null && line.density !== "" ? toFiniteNumber(line.density) : null;
+  const price = toFiniteNumber(line.purchasePrice ?? line.unitCost);
+  return {
+    rowId: `row-${Math.random().toString(36).slice(2, 9)}`,
+    productId: line.productId,
+    productName: line.productName || line.product?.name || "",
+    unit: line.unit,
+    density: density != null ? String(density) : "",
+    batchesLoading: true,
+    allocations: [
+      {
+        batchId: String(line.batchId),
+        batchNo: String(line.batchNo || line.batch?.batchNo || line.batchId),
+        availableQtyKG: 0,
+        availableQtyLTR: 0,
+        purchasePrice: price,
+        density,
+        quantity: qty > 0 ? formatManufactureQty(qty) : "",
+        unavailable: true,
+      },
+    ],
+  };
+}
+
+function compositionSources(doc: ProductManufacture) {
+  if (doc.consumptions && doc.consumptions.length > 0) return doc.consumptions;
+  return doc.items || [];
 }
 
 function toAllocations(batches: AvailableBatch[]): BatchAllocation[] {
@@ -131,7 +206,8 @@ function BatchScrollRoll({
   );
 }
 
-export default function CreateBlendingPage() {
+export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
+  const isEdit = Boolean(manufactureId);
   const router = useRouter();
   const { addToast } = useToast();
   const { permissions, user } = useAppSelector((state) => state.auth);
@@ -154,6 +230,13 @@ export default function CreateBlendingPage() {
   const [previewing, setPreviewing] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [loadingMeta, setLoadingMeta] = React.useState(true);
+  const [loadingDoc, setLoadingDoc] = React.useState(isEdit);
+  const [docReady, setDocReady] = React.useState(!isEdit);
+  const [readOnly, setReadOnly] = React.useState(false);
+  const [lockMessage, setLockMessage] = React.useState<string | null>(null);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [outputProductName, setOutputProductName] = React.useState("");
+  const [branchLabel, setBranchLabel] = React.useState("");
 
   React.useEffect(() => {
     let cancelled = false;
@@ -215,7 +298,12 @@ export default function CreateBlendingPage() {
   );
 
   const loadBatchesForMaterial = React.useCallback(
-    async (rowId: string, productId: string, nextBranchId: string) => {
+    async (
+      rowId: string,
+      productId: string,
+      nextBranchId: string,
+      options?: { keepDensity?: boolean }
+    ) => {
       if (!productId || !nextBranchId) {
         setMaterials((prev) =>
           prev.map((m) =>
@@ -228,9 +316,7 @@ export default function CreateBlendingPage() {
       }
       setMaterials((prev) =>
         prev.map((m) =>
-          m.rowId === rowId
-            ? { ...m, batchesLoading: true, allocations: [] }
-            : m
+          m.rowId === rowId ? { ...m, batchesLoading: true } : m
         )
       );
       try {
@@ -247,27 +333,83 @@ export default function CreateBlendingPage() {
             const densFromBatch = allocations.find((a) => a.density != null)?.density;
             return {
               ...m,
-              allocations,
+              allocations: mergeBatchAllocations(allocations, m.allocations),
               batchesLoading: false,
               density:
-                densFromBatch != null
-                  ? String(densFromBatch)
-                  : m.density,
+                options?.keepDensity && m.density
+                  ? m.density
+                  : densFromBatch != null
+                    ? String(densFromBatch)
+                    : m.density,
             };
           })
         );
       } catch {
         setMaterials((prev) =>
           prev.map((m) =>
-            m.rowId === rowId
-              ? { ...m, allocations: [], batchesLoading: false }
-              : m
+            m.rowId === rowId ? { ...m, batchesLoading: false } : m
           )
         );
       }
     },
     []
   );
+
+  React.useEffect(() => {
+    if (!manufactureId) return;
+    let cancelled = false;
+    (async () => {
+      setLoadingDoc(true);
+      setLoadError(null);
+      try {
+        const res = await manufacturingApi.getManufacture(manufactureId);
+        if (cancelled) return;
+        const doc = res.data?.manufacture;
+        if (!res.success || !doc) {
+          setLoadError(res.message || "Failed to load blending document");
+          setDocReady(false);
+          return;
+        }
+        const locked = doc.status !== "DRAFT";
+        setReadOnly(locked);
+        setLockMessage(
+          locked ? "Only draft manufacturing documents can be edited" : null
+        );
+        setBranchId(doc.branchId);
+        setBranchLabel(doc.branch?.name || "");
+        setOutputProductId(doc.outputProductId);
+        setOutputProductName(doc.outputProduct?.name || "");
+        setOutputUnit(doc.outputUnit || "KG");
+        setOverheadCost(String(toFiniteNumber(doc.overheadCost)));
+        setRemarks(doc.remarks || "");
+        const lines = compositionSources(doc);
+        const nextMaterials =
+          lines.length > 0
+            ? lines.map((line) => materialFromConsumption(line))
+            : [makeMaterial(doc.outputUnit || "KG")];
+        setMaterials(nextMaterials);
+        setDocReady(true);
+        nextMaterials.forEach((m) => {
+          if (m.productId && doc.branchId) {
+            void loadBatchesForMaterial(m.rowId, m.productId, doc.branchId, {
+              keepDensity: true,
+            });
+          }
+        });
+      } catch (err: unknown) {
+        if (cancelled) return;
+        setDocReady(false);
+        setLoadError(
+          err instanceof Error ? err.message : "Failed to load blending document"
+        );
+      } finally {
+        if (!cancelled) setLoadingDoc(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [manufactureId, loadBatchesForMaterial]);
 
   const handleProductChange = (rowId: string, productId: string) => {
     const product = products.find((p) => p.id === productId);
@@ -348,6 +490,7 @@ export default function CreateBlendingPage() {
       purchasePrice: number;
       available: number;
       batchNo: string;
+      unavailable: boolean;
     }> = [];
     for (const m of materials) {
       if (!m.productId) continue;
@@ -364,6 +507,7 @@ export default function CreateBlendingPage() {
           purchasePrice: a.purchasePrice,
           available: availableForUnit(a, m.unit),
           batchNo: a.batchNo,
+          unavailable: a.unavailable === true,
         });
       }
     }
@@ -398,6 +542,7 @@ export default function CreateBlendingPage() {
       seen.add(key);
     }
     for (const item of parsedItems) {
+      if (item.unavailable) continue;
       if (item.quantity > item.available + 1e-9) {
         errors.push(
           `Quantity exceeds available stock on batch ${item.batchNo || item.batchId}`
@@ -432,6 +577,10 @@ export default function CreateBlendingPage() {
 
   // Debounced preview when form is complete
   React.useEffect(() => {
+    if (isEdit && !docReady) {
+      setPreview(null);
+      return;
+    }
     if (clientErrors.length > 0) {
       setPreview(null);
       return;
@@ -476,10 +625,11 @@ export default function CreateBlendingPage() {
     };
     // payloadKey captures body changes without re-firing on identity alone
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [payloadKey, clientErrors.length, addToast]);
+  }, [payloadKey, clientErrors.length, addToast, isEdit, docReady]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     if (clientErrors.length > 0) {
       addToast(clientErrors[0], "error");
       return;
@@ -491,15 +641,32 @@ export default function CreateBlendingPage() {
 
     setSubmitting(true);
     try {
-      const res = await manufacturingApi.createManufacture(payloadBody);
+      const res = isEdit
+        ? await manufacturingApi.updateManufacture(manufactureId!, payloadBody)
+        : await manufacturingApi.createManufacture(payloadBody);
       if (res.success && res.data?.manufacture) {
-        addToast("Blending draft created", "success");
+        addToast(isEdit ? "Blending draft updated" : "Blending draft created", "success");
         router.push("/manufacturing/manufactures");
       } else {
-        addToast(res.message || "Failed to create blending", "error");
+        const message = res.message || (isEdit ? "Failed to update blending" : "Failed to create blending");
+        addToast(message, "error");
+        if (isEdit && /only draft/i.test(message)) {
+          setReadOnly(true);
+          setLockMessage(message);
+        }
       }
     } catch (err: unknown) {
-      addToast(err instanceof Error ? err.message : "Failed to create blending", "error");
+      const message =
+        err instanceof Error
+          ? err.message
+          : isEdit
+            ? "Failed to update blending"
+            : "Failed to create blending";
+      addToast(message, "error");
+      if (isEdit && /only draft/i.test(message)) {
+        setReadOnly(true);
+        setLockMessage(message);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -532,10 +699,66 @@ export default function CreateBlendingPage() {
   }
 
   const shortages = previewShortages(preview);
-  const canCreate =
+  const canSave =
+    !readOnly &&
+    docReady &&
     clientErrors.length === 0 &&
     outputQty > 0 &&
     (!preview || preview.canManufacture !== false);
+
+  const branchSelectOptions: DataSelectOption[] =
+    branchId && !branchOptions.some((o) => o.value === branchId)
+      ? [{ value: branchId, label: branchLabel || branchId }, ...branchOptions]
+      : branchOptions;
+
+  const outputSelectOptions = productOptions(outputProducts);
+  const outputOptions: DataSelectOption[] =
+    outputProductId && !outputSelectOptions.some((o) => o.value === outputProductId)
+      ? [
+          { value: outputProductId, label: outputProductName || outputProductId },
+          ...outputSelectOptions,
+        ]
+      : outputSelectOptions;
+
+  if (isEdit && loadingDoc) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <Button
+          variant="ghost"
+          className="gap-2 mb-4"
+          onClick={() => router.push("/manufacturing/manufactures")}
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to Manufacturing
+        </Button>
+        <Card>
+          <CardContent className="py-12 text-center text-gray-500">
+            Loading blending document…
+          </CardContent>
+        </Card>
+        <ToastContainer />
+      </div>
+    );
+  }
+
+  if (isEdit && loadError) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <Button
+          variant="ghost"
+          className="gap-2 mb-4"
+          onClick={() => router.push("/manufacturing/manufactures")}
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to Manufacturing
+        </Button>
+        <Card>
+          <CardContent className="py-12 text-center text-gray-500">{loadError}</CardContent>
+        </Card>
+        <ToastContainer />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -549,11 +772,21 @@ export default function CreateBlendingPage() {
       </Button>
 
       <PageHeader
-        title="Create Blending"
-        description="Draft a blending document with composition materials, then approve to consume batches and produce output stock."
+        title={isEdit ? "Edit Blending" : "Create Blending"}
+        description={
+          isEdit
+            ? "Update this draft. Saving replaces the full composition."
+            : "Draft a blending document with composition materials, then approve to consume batches and produce output stock."
+        }
       />
 
       <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+        {lockMessage && (
+          <div className="bg-amber-50 border border-amber-200 rounded-md p-3 text-sm text-amber-900 flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            {lockMessage}
+          </div>
+        )}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -567,38 +800,17 @@ export default function CreateBlendingPage() {
               <DataSelect
                 value={branchId}
                 onChange={handleBranchChange}
-                options={branchOptions}
+                options={branchSelectOptions}
                 placeholder={loadingMeta ? "Loading branches…" : "Select Branch"}
                 searchable
-                clearable={!isSingleBranch}
-                disabled={isSingleBranch || loadingMeta}
+                clearable={!isSingleBranch && !readOnly}
+                disabled={readOnly || isSingleBranch || loadingMeta}
                 required
               />
             </div>
             <div className="space-y-2">
               <Label>Type</Label>
               <Input value="BLENDING" readOnly disabled className="bg-gray-50 font-mono" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="overhead">Overhead / additional cost</Label>
-              <Input
-                id="overhead"
-                type="number"
-                min="0"
-                step="0.01"
-                value={overheadCost}
-                onChange={(e) => setOverheadCost(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label htmlFor="remarks">Remarks / disclaimer</Label>
-              <Textarea
-                id="remarks"
-                value={remarks}
-                onChange={(e) => setRemarks(e.target.value)}
-                rows={2}
-                placeholder="Optional notes for this blending run"
-              />
             </div>
           </CardContent>
         </Card>
@@ -610,6 +822,7 @@ export default function CreateBlendingPage() {
               type="button"
               variant="outline"
               size="sm"
+              disabled={readOnly}
               onClick={() =>
                 setMaterials((prev) => [...prev, makeMaterial(outputUnit)])
               }
@@ -649,11 +862,26 @@ export default function CreateBlendingPage() {
                       <DataSelect
                         value={material.productId}
                         onChange={(v) => handleProductChange(material.rowId, v)}
-                        options={productOptions(inputProducts)}
+                        options={(() => {
+                          const options = productOptions(inputProducts);
+                          if (
+                            material.productId &&
+                            !options.some((o) => o.value === material.productId)
+                          ) {
+                            return [
+                              {
+                                value: material.productId,
+                                label: material.productName || material.productId,
+                              },
+                              ...options,
+                            ];
+                          }
+                          return options;
+                        })()}
                         placeholder="Select product"
                         searchable
-                        clearable
-                        disabled={!branchId}
+                        clearable={!readOnly}
+                        disabled={readOnly || !branchId}
                       />
                     </div>
                     <div className="md:col-span-2 space-y-1">
@@ -683,6 +911,7 @@ export default function CreateBlendingPage() {
                         }
                         placeholder="—"
                         className="h-10"
+                        disabled={readOnly}
                       />
                     </div>
                     <div className="md:col-span-1 space-y-1">
@@ -698,7 +927,8 @@ export default function CreateBlendingPage() {
                             )
                           )
                         }
-                        className="h-10 w-full border border-gray-200 rounded-md px-3 text-sm bg-white"
+                        className="h-10 w-full border border-gray-200 rounded-md px-3 text-sm bg-white disabled:bg-gray-50"
+                        disabled={readOnly}
                       >
                         <option value="KG">KG</option>
                         <option value="LTR">LTR</option>
@@ -707,7 +937,7 @@ export default function CreateBlendingPage() {
                     <div className="md:col-span-2 space-y-1">
                       <Label className="text-xs text-gray-500">Allocated</Label>
                       <div className="h-10 px-3 inline-flex w-full items-center rounded-md border bg-white text-sm text-gray-900 tabular-nums">
-                        {allocated > 0 ? allocated.toFixed(3) : "0"} {material.unit}
+                        {formatManufactureQty(allocated)} {material.unit}
                       </div>
                     </div>
                     <div className="md:col-span-1 flex items-end justify-end">
@@ -716,7 +946,7 @@ export default function CreateBlendingPage() {
                         variant="ghost"
                         size="sm"
                         className="text-red-600 hover:text-red-800 hover:bg-red-50"
-                        disabled={materials.length <= 1}
+                        disabled={readOnly || materials.length <= 1}
                         onClick={() =>
                           setMaterials((prev) =>
                             prev.length <= 1
@@ -788,7 +1018,9 @@ export default function CreateBlendingPage() {
                                       Batch {alloc.batchNo || alloc.batchId.slice(0, 8)}
                                     </span>
                                     <span className="shrink-0 text-[11px] text-gray-500">
-                                      Avail {cap > 0 ? `${cap} ${material.unit}` : "0"}
+                                      {alloc.unavailable
+                                        ? "Not in current stock"
+                                        : `Avail ${formatManufactureQty(cap)} ${material.unit}`}
                                     </span>
                                   </div>
                                 </div>
@@ -830,6 +1062,7 @@ export default function CreateBlendingPage() {
                                     }
                                     className="h-9 text-sm text-right px-2"
                                     placeholder="0"
+                                    disabled={readOnly}
                                   />
                                 </div>
                                 <div className="md:col-span-1">
@@ -850,6 +1083,7 @@ export default function CreateBlendingPage() {
                                     }
                                     className="text-red-600 hover:text-red-800 hover:bg-red-50"
                                     title="Exclude this batch"
+                                    disabled={readOnly}
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -866,7 +1100,7 @@ export default function CreateBlendingPage() {
                           >
                             Total allocated:{" "}
                             <strong>
-                              {allocated.toFixed(3)} {material.unit}
+                              {formatManufactureQty(allocated)} {material.unit}
                             </strong>
                           </span>
                         </div>
@@ -892,11 +1126,15 @@ export default function CreateBlendingPage() {
               <Label>Output product *</Label>
               <DataSelect
                 value={outputProductId}
-                onChange={setOutputProductId}
-                options={productOptions(outputProducts)}
+                onChange={(id) => {
+                  setOutputProductId(id);
+                  setOutputProductName(products.find((p) => p.id === id)?.name || "");
+                }}
+                options={outputOptions}
                 placeholder="Select manufactured / both product"
                 searchable
-                clearable
+                clearable={!readOnly}
+                disabled={readOnly}
               />
             </div>
             <div className="space-y-2">
@@ -904,7 +1142,8 @@ export default function CreateBlendingPage() {
               <select
                 value={outputUnit}
                 onChange={(e) => handleOutputUnitChange(e.target.value as ProductUnit)}
-                className="h-10 w-full border border-gray-200 rounded-md px-3 text-sm bg-white"
+                className="h-10 w-full border border-gray-200 rounded-md px-3 text-sm bg-white disabled:bg-gray-50"
+                disabled={readOnly}
               >
                 <option value="KG">KG</option>
                 <option value="LTR">LTR</option>
@@ -916,12 +1155,43 @@ export default function CreateBlendingPage() {
             <div className="space-y-2">
               <Label>Output quantity</Label>
               <Input
-                value={outputQty > 0 ? String(Number(outputQty.toFixed(3))) : ""}
+                value={outputQty > 0 ? formatManufactureQty(outputQty) : ""}
                 readOnly
                 disabled
                 className="bg-gray-50 font-mono"
               />
               <p className="text-[11px] text-gray-500">Auto-sum of composition quantities</p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Additional Cost</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="overhead">Overhead / additional cost</Label>
+              <Input
+                id="overhead"
+                type="number"
+                min="0"
+                step="0.01"
+                value={overheadCost}
+                onChange={(e) => setOverheadCost(e.target.value)}
+                disabled={readOnly}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="remarks">Remarks / description</Label>
+              <Textarea
+                id="remarks"
+                value={remarks}
+                onChange={(e) => setRemarks(e.target.value)}
+                rows={2}
+                placeholder="Optional notes for this blending run"
+                disabled={readOnly}
+              />
             </div>
           </CardContent>
         </Card>
@@ -939,7 +1209,7 @@ export default function CreateBlendingPage() {
                 </p>
               </div>
               <div className="rounded-md bg-gray-50 p-3">
-                <p className="text-xs text-gray-500">RM cost</p>
+                <p className="text-xs text-gray-500">Raw Material Cost</p>
                 <p className="font-mono font-semibold">
                   {formatCurrency(preview ? previewRmCost(preview) : localRm)}
                 </p>
@@ -980,8 +1250,10 @@ export default function CreateBlendingPage() {
                   {shortages.map((s, i) => (
                     <li key={i}>
                       {s.productName || s.productId}
-                      {s.batchNo ? ` (${s.batchNo})` : ""}: need {s.requiredQuantity}{" "}
-                      {s.unit}, have {s.availableQuantity}, short {s.shortage}
+                      {s.batchNo ? ` (${s.batchNo})` : ""}: need{" "}
+                      {formatManufactureQty(s.requiredQuantity)} {s.unit}, have{" "}
+                      {formatManufactureQty(s.availableQuantity)}, short{" "}
+                      {formatManufactureQty(s.shortage)}
                     </li>
                   ))}
                 </ul>
@@ -1005,9 +1277,9 @@ export default function CreateBlendingPage() {
               >
                 Cancel
               </Button>
-              <Button type="submit" loading={submitting} disabled={!canCreate || submitting}>
+              <Button type="submit" loading={submitting} disabled={!canSave || submitting}>
                 <Save className="h-4 w-4 mr-2" />
-                Create Draft
+                {isEdit ? "Save Changes" : "Create Draft"}
               </Button>
             </div>
           </CardContent>
@@ -1017,4 +1289,8 @@ export default function CreateBlendingPage() {
       <ToastContainer />
     </div>
   );
+}
+
+export default function CreateBlendingPage() {
+  return <BlendingForm />;
 }

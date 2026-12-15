@@ -8,13 +8,13 @@ import {
   Plus,
   RefreshCcw,
   Eye,
+  Pencil,
   ShieldCheck,
   CheckCircle2,
   XCircle,
   Clock,
   Search,
   AlertTriangle,
-  Layers,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -33,8 +33,10 @@ import { formatDateTime, formatCurrency } from "@/lib/utils";
 import {
   ProductManufacture,
   ProductManufactureStatus,
+  formatManufactureQty,
   toFiniteNumber,
 } from "@/app/types/manufacturing";
+import { CompositionBreakdown } from "./composition-breakdown";
 import { Branch } from "@/app/types/branch";
 
 function ManufactureStatusBadge({ status }: { status: ProductManufactureStatus | string }) {
@@ -60,27 +62,6 @@ function ManufactureStatusBadge({ status }: { status: ProductManufactureStatus |
   );
 }
 
-function compositionLines(m: ProductManufacture) {
-  if (m.items && m.items.length > 0) return m.items;
-  if (m.consumptions && m.consumptions.length > 0) {
-    return m.consumptions.map((c) => ({
-      id: c.id,
-      productId: c.productId,
-      batchId: c.batchId,
-      quantity: c.quantity,
-      unit: c.unit,
-      density: c.density,
-      unitCost: c.unitCost,
-      totalCost: c.totalCost,
-      productName: c.productName || c.product?.name,
-      batchNo: c.batchNo || c.batch?.batchNo,
-      product: c.product,
-      batch: c.batch,
-    }));
-  }
-  return [];
-}
-
 function ManufactureDetailModal({
   open,
   manufacture,
@@ -93,7 +74,6 @@ function ManufactureDetailModal({
   onClose: () => void;
 }) {
   if (!open || !manufacture) return null;
-  const lines = compositionLines(manufacture);
   const overhead = Number(manufacture.overheadCost) || 0;
   const rm =
     Number(manufacture.rmCost ?? manufacture.rawMaterialCost) ||
@@ -122,8 +102,8 @@ function ManufactureDetailModal({
             </div>
             <div>
               <p className="text-xs text-gray-500 uppercase">Output Qty</p>
-              <p className="font-medium text-gray-900">
-                {toFiniteNumber(manufacture.outputQuantity)} {manufacture.outputUnit}
+              <p className="font-medium text-gray-900 font-mono">
+                {formatManufactureQty(manufacture.outputQuantity)} {manufacture.outputUnit}
               </p>
             </div>
             <div>
@@ -139,12 +119,8 @@ function ManufactureDetailModal({
               <p className="text-gray-900">{formatDateTime(manufacture.createdAt)}</p>
             </div>
             <div>
-              <p className="text-xs text-gray-500 uppercase">RM cost</p>
+              <p className="text-xs text-gray-500 uppercase">Raw Material Cost</p>
               <p className="font-medium text-gray-900">{formatCurrency(rm)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500 uppercase">Overhead</p>
-              <p className="font-medium text-gray-900">{formatCurrency(overhead)}</p>
             </div>
             <div>
               <p className="text-xs text-gray-500 uppercase">Total cost</p>
@@ -152,64 +128,30 @@ function ManufactureDetailModal({
                 {formatCurrency(manufacture.totalManufacturingCost || 0)}
               </p>
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
             <div>
-              <p className="text-xs text-gray-500 uppercase">Unit cost</p>
-              <p className="font-medium text-gray-900">
-                {formatCurrency(manufacture.unitManufacturingCost || 0)} /{" "}
-                {manufacture.outputUnit}
+              <p className="text-xs text-gray-500 uppercase">Overhead</p>
+              <p className="font-medium text-gray-900">{formatCurrency(overhead)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-gray-500 uppercase">Remarks</p>
+              <p className="text-sm text-gray-900 whitespace-pre-line">
+                {manufacture.remarks || "—"}
               </p>
             </div>
           </div>
 
-          {manufacture.remarks && (
-            <div>
-              <p className="text-xs text-gray-500 uppercase">Remarks</p>
-              <p className="text-sm text-gray-900 whitespace-pre-line">{manufacture.remarks}</p>
-            </div>
-          )}
+          <div className="rounded-md bg-gray-50 p-3 text-sm max-w-xs">
+            <p className="text-xs text-gray-500 uppercase">Unit cost</p>
+            <p className="font-medium text-gray-900">
+              {formatCurrency(manufacture.unitManufacturingCost || 0)} /{" "}
+              {manufacture.outputUnit}
+            </p>
+          </div>
 
-          {lines.length > 0 && (
-            <div>
-              <p className="text-sm font-medium text-gray-900 mb-2 flex items-center gap-2">
-                <Layers className="h-4 w-4 text-blue-500" />
-                Composition
-              </p>
-              <div className="border border-gray-200 rounded-md overflow-hidden">
-                <table className="w-full text-xs">
-                  <thead className="bg-gray-50 text-gray-600">
-                    <tr>
-                      <th className="text-left px-2 py-1.5 font-medium">Product</th>
-                      <th className="text-left px-2 py-1.5 font-medium">Batch</th>
-                      <th className="text-right px-2 py-1.5 font-medium">Qty</th>
-                      <th className="text-right px-2 py-1.5 font-medium">Density</th>
-                      <th className="text-right px-2 py-1.5 font-medium">Unit cost</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lines.map((line, idx) => (
-                      <tr key={line.id || `${line.productId}-${line.batchId}-${idx}`} className="border-t border-gray-100">
-                        <td className="px-2 py-1.5 text-gray-900">
-                          {line.productName || line.product?.name || line.productId}
-                        </td>
-                        <td className="px-2 py-1.5 font-mono text-gray-600">
-                          {line.batchNo || line.batch?.batchNo || line.batchId}
-                        </td>
-                        <td className="px-2 py-1.5 text-right font-mono">
-                          {toFiniteNumber(line.quantity)} {line.unit}
-                        </td>
-                        <td className="px-2 py-1.5 text-right font-mono">
-                          {line.density != null ? toFiniteNumber(line.density) : "—"}
-                        </td>
-                        <td className="px-2 py-1.5 text-right font-mono">
-                          {line.unitCost != null ? formatCurrency(line.unitCost) : "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+          <CompositionBreakdown manufacture={manufacture} />
 
           {manufacture.status === "APPROVED" && manufacture.voucher && (
             <div className="bg-green-50 border border-green-200 rounded-md p-3 text-sm space-y-1">
@@ -276,7 +218,7 @@ function ApproveModal({
             <p>
               <span className="text-gray-500">Output: </span>
               <span className="font-medium">
-                {toFiniteNumber(manufacture.outputQuantity)} {manufacture.outputUnit} of{" "}
+                {formatManufactureQty(manufacture.outputQuantity)} {manufacture.outputUnit} of{" "}
                 {manufacture.outputProduct?.name || "—"}
               </span>
             </p>
@@ -597,7 +539,7 @@ export default function ManufacturesPage() {
                       </td>
                       <td className="px-3 py-2 text-gray-700">{branchName(m.branchId, m)}</td>
                       <td className="px-3 py-2 text-right font-mono text-gray-700">
-                        {toFiniteNumber(m.outputQuantity)} {m.outputUnit}
+                        {formatManufactureQty(m.outputQuantity)} {m.outputUnit}
                       </td>
                       <td className="px-3 py-2 text-right font-mono text-gray-700">
                         {formatCurrency(Number(m.overheadCost) || 0)}
@@ -623,6 +565,16 @@ export default function ManufacturesPage() {
                           </Button>
                           {canWrite && m.status === "DRAFT" && (
                             <>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() =>
+                                  router.push(`/manufacturing/manufactures/${m.id}/edit`)
+                                }
+                                title="Edit draft"
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </Button>
                               <Button
                                 variant="ghost"
                                 size="sm"

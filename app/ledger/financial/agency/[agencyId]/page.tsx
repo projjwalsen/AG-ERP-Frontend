@@ -191,7 +191,7 @@ function AgencyLedgerDetailContent() {
             <h1 className="text-2xl font-bold text-gray-900">
               {agency?.name || entityName}
             </h1>
-            <p className="text-gray-500 mt-1 flex items-center gap-2 flex-wrap">
+            <div className="text-gray-500 mt-1 flex items-center gap-2 flex-wrap">
               <span>Agency-wise Ledgers</span>
               <Badge variant="outline">{category}</Badge>
               {agency?.type && <Badge variant="secondary">{agency.type}</Badge>}
@@ -203,7 +203,7 @@ function AgencyLedgerDetailContent() {
                   {agency.isActive ? "Active" : "Inactive"}
                 </Badge>
               )}
-            </p>
+            </div>
           </div>
         </div>
         <div className="flex items-center gap-2">
