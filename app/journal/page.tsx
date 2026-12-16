@@ -621,15 +621,6 @@ function JournalFormModal({
       addToast("Journal Head is required", "error");
       return;
     }
-    // INWARD/OUTWARD direction must match the head (BOTH is always allowed).
-    const linkedHead = journalHeads.find((h) => h.id === form.journalHeadId);
-    if (
-      !linkedHead?.type ||
-      (linkedHead.type !== "BOTH" && linkedHead.type !== form.type)
-    ) {
-      addToast(`Selected head must be ${form.type} or BOTH`, "error");
-      return;
-    }
     if (!form.amount || form.amount <= 0) {
       addToast("Amount must be greater than 0", "error");
       return;
@@ -721,10 +712,7 @@ function JournalFormModal({
                   <button
                     key={t}
                     type="button"
-                    onClick={() =>
-                      // Resetting the head keeps type + head consistent.
-                      setForm({ ...form, type: t, journalHeadId: "" })
-                    }
+                    onClick={() => setForm({ ...form, type: t })}
                     className={
                       "h-10 rounded-lg border text-sm font-medium transition-colors " +
                       (active
@@ -748,29 +736,20 @@ function JournalFormModal({
               value={form.journalHeadId}
               onChange={(v) => setForm({ ...form, journalHeadId: v })}
               placeholder={
-                form.type ? `Select ${form.type} Journal Head` : "Select type first"
+                form.type ? "Select journal head" : "Select type first"
               }
               required
               searchable
               clearable
               disablePortal
               panelClassName="w-full"
-              // INWARD → INWARD + BOTH; OUTWARD → OUTWARD + BOTH.
-              // BOTH heads sorted first so they are easy to find.
               options={form.type
                 ? [...journalHeads]
-                    .filter((h) => {
-                      const headType = String(h.type || "").toUpperCase().trim();
-                      return headType === "BOTH" || headType === form.type;
-                    })
-                    .sort((a, b) => {
-                      const aBoth = String(a.type || "").toUpperCase() === "BOTH" ? 0 : 1;
-                      const bBoth = String(b.type || "").toUpperCase() === "BOTH" ? 0 : 1;
-                      if (aBoth !== bBoth) return aBoth - bBoth;
-                      return getJournalHeadPath(a, journalHeads).localeCompare(
+                    .sort((a, b) =>
+                      getJournalHeadPath(a, journalHeads).localeCompare(
                         getJournalHeadPath(b, journalHeads)
-                      );
-                    })
+                      )
+                    )
                     .map<DataSelectOption>((h) => {
                       const headType = String(h.type || "").toUpperCase().trim();
                       const path = getJournalHeadPath(h, journalHeads);
@@ -788,7 +767,7 @@ function JournalFormModal({
             />
             {form.type && (
               <p className="text-xs text-gray-500">
-                Lists {form.type} and BOTH heads (BOTH first).
+                Showing all {journalHeads.length} heads for {form.type}.
               </p>
             )}
           </div>

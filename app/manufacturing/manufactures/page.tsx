@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   Factory,
@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/layout";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { useAppSelector } from "@/app/store/hooks";
 import { hasModulePermission, usePermissions } from "@/lib/usePermissions";
@@ -37,6 +38,7 @@ import {
   toFiniteNumber,
 } from "@/app/types/manufacturing";
 import { CompositionBreakdown } from "./composition-breakdown";
+import { DistillationPanel } from "../distillations/DistillationPanel";
 import { Branch } from "@/app/types/branch";
 
 function ManufactureStatusBadge({ status }: { status: ProductManufactureStatus | string }) {
@@ -304,10 +306,22 @@ function RejectModal({
 }
 
 export default function ManufacturesPage() {
+  return (
+    <React.Suspense fallback={<div className="min-h-screen bg-gray-50" />}>
+      <ManufacturesPageContent />
+    </React.Suspense>
+  );
+}
+
+function ManufacturesPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { addToast } = useToast();
   const { permissions } = useAppSelector((state) => state.auth);
   const { canView, canWrite } = usePermissions("PRODUCT");
+  const initialTab =
+    searchParams.get("tab") === "distillation" ? "distillation" : "blending";
+  const [activeTab, setActiveTab] = React.useState(initialTab);
 
   const [manufactures, setManufactures] = React.useState<ProductManufacture[]>([]);
   const [branches, setBranches] = React.useState<Branch[]>([]);
@@ -434,9 +448,28 @@ export default function ManufacturesPage() {
 
       <PageHeader
         title="Manufacturing"
-        description="Blending drafts — create, approve, or reject composition runs"
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
+        description="Blending and distillation process management"
+      />
+
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => {
+          setActiveTab(v);
+          router.replace(
+            v === "distillation"
+              ? "/manufacturing/manufactures?tab=distillation"
+              : "/manufacturing/manufactures"
+          );
+        }}
+        className="mt-4"
+      >
+        <TabsList className="mb-4">
+          <TabsTrigger value="blending">Blending</TabsTrigger>
+          <TabsTrigger value="distillation">Distillation</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="blending" className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2 justify-end">
             <Button variant="outline" onClick={loadAll} disabled={loading}>
               <RefreshCcw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} />
               Refresh
@@ -458,153 +491,157 @@ export default function ManufacturesPage() {
               </>
             )}
           </div>
-        }
-      />
 
-      <Card className="mt-4">
-        <CardContent className="pt-6 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="md:col-span-2 relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by batch, product, SKU, or remarks"
-                className="pl-9"
-              />
-            </div>
-            <select
-              value={statusFilter}
-              onChange={(e) =>
-                setStatusFilter((e.target.value || "") as ProductManufactureStatus | "")
-              }
-              className="h-10 border border-gray-200 rounded-md px-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
-            >
-              <option value="">All statuses</option>
-              <option value="DRAFT">Draft</option>
-              <option value="APPROVED">Approved</option>
-              <option value="REJECTED">Rejected</option>
-            </select>
-          </div>
-
-          {loading ? (
-            <div className="space-y-2">
-              {[...Array(4)].map((_, i) => (
-                <Skeleton key={i} className="h-12 w-full" />
-              ))}
-            </div>
-          ) : filtered.length === 0 ? (
-            <div className="py-12 text-center text-gray-500">
-              <Factory className="h-10 w-10 mx-auto text-gray-300 mb-3" />
-              <p className="text-sm">No blending documents found</p>
-              {canWrite && (
-                <Button
-                  className="mt-4"
-                  onClick={() => router.push("/manufacturing/manufactures/new")}
+          <Card>
+            <CardContent className="pt-6 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="md:col-span-2 relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                  <Input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search by batch, product, SKU, or remarks"
+                    className="pl-9"
+                  />
+                </div>
+                <select
+                  value={statusFilter}
+                  onChange={(e) =>
+                    setStatusFilter((e.target.value || "") as ProductManufactureStatus | "")
+                  }
+                  className="h-10 border border-gray-200 rounded-md px-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
                 >
-                  <Plus className="h-4 w-4 mr-2" />
-                  Create Blending
-                </Button>
-              )}
-            </div>
-          ) : (
-            <div className="border border-gray-200 rounded-lg overflow-hidden">
-              <table className="w-full text-sm">
-                <thead className="bg-gray-50 text-gray-600">
-                  <tr>
-                    <th className="text-left px-3 py-2 font-medium">Batch</th>
-                    <th className="text-left px-3 py-2 font-medium">Output</th>
-                    <th className="text-left px-3 py-2 font-medium">Branch</th>
-                    <th className="text-right px-3 py-2 font-medium">Qty</th>
-                    <th className="text-right px-3 py-2 font-medium">Overhead</th>
-                    <th className="text-right px-3 py-2 font-medium">Unit cost</th>
-                    <th className="text-left px-3 py-2 font-medium">Status</th>
-                    <th className="text-left px-3 py-2 font-medium">Created</th>
-                    <th className="text-right px-3 py-2 font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((m) => (
-                    <tr key={m.id} className="border-t border-gray-100 hover:bg-gray-50">
-                      <td className="px-3 py-2 font-mono text-gray-900">
-                        {m.outputBatchNo || "—"}
-                      </td>
-                      <td className="px-3 py-2">
-                        <p className="font-medium text-gray-900">
-                          {m.outputProduct?.name || "—"}
-                        </p>
-                        <p className="text-xs text-gray-500 font-mono">
-                          {m.outputProduct?.sku || "—"}
-                        </p>
-                      </td>
-                      <td className="px-3 py-2 text-gray-700">{branchName(m.branchId, m)}</td>
-                      <td className="px-3 py-2 text-right font-mono text-gray-700">
-                        {formatManufactureQty(m.outputQuantity)} {m.outputUnit}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-gray-700">
-                        {formatCurrency(Number(m.overheadCost) || 0)}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-gray-700">
-                        {formatCurrency(m.unitManufacturingCost || 0)}
-                      </td>
-                      <td className="px-3 py-2">
-                        <ManufactureStatusBadge status={m.status} />
-                      </td>
-                      <td className="px-3 py-2 text-gray-600 text-xs">
-                        {formatDateTime(m.createdAt)}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setViewing(m)}
-                            title="View details"
-                          >
-                            <Eye className="h-4 w-4" />
-                          </Button>
-                          {canWrite && m.status === "DRAFT" && (
-                            <>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() =>
-                                  router.push(`/manufacturing/manufactures/${m.id}/edit`)
-                                }
-                                title="Edit draft"
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="text-green-700"
-                                onClick={() => setApproving(m)}
-                                title="Approve"
-                              >
-                                <CheckCircle2 className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="text-red-600"
-                                onClick={() => setRejecting(m)}
-                                title="Reject"
-                              >
-                                <XCircle className="h-4 w-4" />
-                              </Button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
+                  <option value="">All statuses</option>
+                  <option value="DRAFT">Draft</option>
+                  <option value="APPROVED">Approved</option>
+                  <option value="REJECTED">Rejected</option>
+                </select>
+              </div>
+
+              {loading ? (
+                <div className="space-y-2">
+                  {[...Array(4)].map((_, i) => (
+                    <Skeleton key={i} className="h-12 w-full" />
                   ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                </div>
+              ) : filtered.length === 0 ? (
+                <div className="py-12 text-center text-gray-500">
+                  <Factory className="h-10 w-10 mx-auto text-gray-300 mb-3" />
+                  <p className="text-sm">No blending documents found</p>
+                  {canWrite && (
+                    <Button
+                      className="mt-4"
+                      onClick={() => router.push("/manufacturing/manufactures/new")}
+                    >
+                      <Plus className="h-4 w-4 mr-2" />
+                      Create Blending
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <div className="border border-gray-200 rounded-lg overflow-hidden">
+                  <table className="w-full text-sm">
+                    <thead className="bg-gray-50 text-gray-600">
+                      <tr>
+                        <th className="text-left px-3 py-2 font-medium">Batch</th>
+                        <th className="text-left px-3 py-2 font-medium">Output</th>
+                        <th className="text-left px-3 py-2 font-medium">Branch</th>
+                        <th className="text-right px-3 py-2 font-medium">Qty</th>
+                        <th className="text-right px-3 py-2 font-medium">Overhead</th>
+                        <th className="text-right px-3 py-2 font-medium">Unit cost</th>
+                        <th className="text-left px-3 py-2 font-medium">Status</th>
+                        <th className="text-left px-3 py-2 font-medium">Created</th>
+                        <th className="text-right px-3 py-2 font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filtered.map((m) => (
+                        <tr key={m.id} className="border-t border-gray-100 hover:bg-gray-50">
+                          <td className="px-3 py-2 font-mono text-gray-900">
+                            {m.outputBatchNo || "—"}
+                          </td>
+                          <td className="px-3 py-2">
+                            <p className="font-medium text-gray-900">
+                              {m.outputProduct?.name || "—"}
+                            </p>
+                            <p className="text-xs text-gray-500 font-mono">
+                              {m.outputProduct?.sku || "—"}
+                            </p>
+                          </td>
+                          <td className="px-3 py-2 text-gray-700">{branchName(m.branchId, m)}</td>
+                          <td className="px-3 py-2 text-right font-mono text-gray-700">
+                            {formatManufactureQty(m.outputQuantity)} {m.outputUnit}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono text-gray-700">
+                            {formatCurrency(Number(m.overheadCost) || 0)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono text-gray-700">
+                            {formatCurrency(m.unitManufacturingCost || 0)}
+                          </td>
+                          <td className="px-3 py-2">
+                            <ManufactureStatusBadge status={m.status} />
+                          </td>
+                          <td className="px-3 py-2 text-gray-600 text-xs">
+                            {formatDateTime(m.createdAt)}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setViewing(m)}
+                                title="View details"
+                              >
+                                <Eye className="h-4 w-4" />
+                              </Button>
+                              {canWrite && m.status === "DRAFT" && (
+                                <>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() =>
+                                      router.push(`/manufacturing/manufactures/${m.id}/edit`)
+                                    }
+                                    title="Edit draft"
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="text-green-700"
+                                    onClick={() => setApproving(m)}
+                                    title="Approve"
+                                  >
+                                    <CheckCircle2 className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="text-red-600"
+                                    onClick={() => setRejecting(m)}
+                                    title="Reject"
+                                  >
+                                    <XCircle className="h-4 w-4" />
+                                  </Button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="distillation">
+          <DistillationPanel canWrite={!!canWrite} onToast={addToast} />
+        </TabsContent>
+      </Tabs>
 
       <ManufactureDetailModal
         open={!!viewing}

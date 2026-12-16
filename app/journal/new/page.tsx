@@ -174,18 +174,6 @@ export default function NewJournalPage() {
       return;
     }
 
-    const linkedHead = journalHeads.find((h) => h.id === form.journalHeadId);
-    if (
-      !linkedHead?.type ||
-      (linkedHead.type !== "BOTH" && linkedHead.type !== form.type)
-    ) {
-      addToast(
-        `Selected head must be ${form.type} or BOTH`,
-        "error"
-      );
-      return;
-    }
-
     if (!form.amount || form.amount <= 0) {
       addToast("Amount must be greater than 0", "error");
       return;
@@ -253,36 +241,27 @@ export default function NewJournalPage() {
 
   const resetForm = () => setForm(initialForm);
 
-  // INWARD → INWARD + BOTH; OUTWARD → OUTWARD + BOTH.
-  // BOTH heads are sorted to the top so they are not buried under a long
-  // same-direction list.
+  // Direction (inward/outward) does not filter heads — every head is available.
   const headOptions: DataSelectOption[] = React.useMemo(() => {
     if (!form.type) return [];
-    const direction = form.type;
-    const matches = journalHeads.filter((h) => {
-      const headType = String(h.type || "").toUpperCase().trim();
-      return headType === "BOTH" || headType === direction;
-    });
-    matches.sort((a, b) => {
-      const aBoth = String(a.type || "").toUpperCase() === "BOTH" ? 0 : 1;
-      const bBoth = String(b.type || "").toUpperCase() === "BOTH" ? 0 : 1;
-      if (aBoth !== bBoth) return aBoth - bBoth;
-      return getJournalHeadPath(a, journalHeads).localeCompare(
-        getJournalHeadPath(b, journalHeads)
-      );
-    });
-    return matches.map((h) => {
-      const headType = String(h.type || "").toUpperCase().trim();
-      const path = getJournalHeadPath(h, journalHeads);
-      return {
-        value: h.id,
-        label: headType ? `${path} (${headType})` : path,
-        description: h.ledger
-          ? `${h.ledger.code ?? ""}${h.ledger.name ? " • " + h.ledger.name : ""}`
-          : undefined,
-        badge: headType || undefined,
-      };
-    });
+    return [...journalHeads]
+      .sort((a, b) =>
+        getJournalHeadPath(a, journalHeads).localeCompare(
+          getJournalHeadPath(b, journalHeads)
+        )
+      )
+      .map((h) => {
+        const headType = String(h.type || "").toUpperCase().trim();
+        const path = getJournalHeadPath(h, journalHeads);
+        return {
+          value: h.id,
+          label: headType ? `${path} (${headType})` : path,
+          description: h.ledger
+            ? `${h.ledger.code ?? ""}${h.ledger.name ? " • " + h.ledger.name : ""}`
+            : undefined,
+          badge: headType || undefined,
+        };
+      });
   }, [form.type, journalHeads]);
 
   // Only categories linked to the selected journal head.
@@ -354,8 +333,6 @@ export default function NewJournalPage() {
                   />
                 </div>
 
-                {/* Type gates which heads appear in the next picker. Picking
-                    a type resets the head so type and head side always match. */}
                 <div className="space-y-2">
                   <Label>Type *</Label>
                   <div className="grid grid-cols-2 gap-2">
@@ -369,8 +346,6 @@ export default function NewJournalPage() {
                             setForm({
                               ...form,
                               type: t,
-                              journalHeadId: "",
-                              categoryId: "",
                             })
                           }
                           className={
@@ -405,7 +380,7 @@ export default function NewJournalPage() {
                       ? "Select type first"
                       : loadingHeads
                       ? "Loading heads..."
-                      : `Select ${form.type} or BOTH head`
+                      : "Select journal head"
                   }
                   required
                   searchable
@@ -417,8 +392,7 @@ export default function NewJournalPage() {
                 />
                 {form.type && !loadingHeads && (
                   <p className="text-xs text-gray-500">
-                    Showing {headOptions.length} heads ({form.type} + BOTH). BOTH
-                    heads are listed first.
+                    Showing all {headOptions.length} heads for {form.type}.
                   </p>
                 )}
               </div>
