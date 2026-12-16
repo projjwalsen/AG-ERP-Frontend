@@ -21,7 +21,6 @@ import { useToast, ToastContainer } from "@/components/ui/toast";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
 import {
   fetchAllFinancialLedgers,
-  fetchLedgerByBranchId,
   fetchLedgerByAgencyId,
   fetchLedgerBySuspenseId,
   fetchCompanyLedger,
@@ -53,7 +52,7 @@ function resolveDefaultBranchId(branches: Branch[]): string {
   return maharashtra?.id || branches[0]?.id || "";
 }
 
-type BranchCategory = "ACCOUNTING_LEDGER" | "CASH" | "GST" | "DEBTORS" | "CREDITORS";
+type BranchCategory = "ACCOUNTING_LEDGER" | "CASH" | "BANK" | "GST" | "DEBTORS" | "CREDITORS";
 // Agency ledger categories — Sundry Debtors/Creditors are intentionally
 // excluded from the picker since agency-level receivables/payables are
 // already exposed as `Total Receivable` / `Total Payable` columns on
@@ -63,7 +62,8 @@ type SuspenseCategory = "ACCOUNTING_LEDGER" | "CASH";
 
 const BRANCH_CATEGORIES: { value: BranchCategory; label: string }[] = [
   { value: "ACCOUNTING_LEDGER", label: "Accounting Ledgers" },
-  { value: "CASH", label: "Cash & Bank" },
+  { value: "CASH", label: "Cash Book" },
+  { value: "BANK", label: "Bank Book" },
   { value: "GST", label: "GST" },
   { value: "DEBTORS", label: "Sundry Debtors" },
   { value: "CREDITORS", label: "Sundry Creditors" },
@@ -397,19 +397,13 @@ function FinancialLedgerContent() {
       return;
     }
 
-    // Branch-wise → getLedgerByBranchId
+    // Branch-wise → open the book immediately. Cash and bank are large
+    // voucher lists, so the detail screen loads them instead of blocking
+    // here until the full response arrives.
     if (view === "BRANCH") {
-      try {
-        await dispatch(
-          fetchLedgerByBranchId({
-            branchId: id,
-            category: category as BranchCategory,
-          })
-        ).unwrap();
-        router.push(`/ledger/financial/branch/${id}?category=${category}&name=${encodeURIComponent(name)}`);
-      } catch (err: any) {
-        addToast(err || "Failed to fetch branch ledgers", "error");
-      }
+      router.push(
+        `/ledger/financial/branch/${id}?category=${category}&name=${encodeURIComponent(name)}`
+      );
       return;
     }
 
