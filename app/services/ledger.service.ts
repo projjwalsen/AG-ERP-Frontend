@@ -12,6 +12,7 @@ import {
   LedgerGroupMaster,
   LedgerView,
   LedgerViewRow,
+  BranchLedgerCategory,
   BranchLedgerDetailResponse,
   AgencyLedgerDetailResponse,
   SuspenseLedgerDetailResponse,
@@ -199,7 +200,7 @@ export const ledgerApi = {
   // filter the underlying transactions by `createdAt` server-side.
   async getLedgerByBranchId(
     branchId: string,
-    category?: "ACCOUNTING_LEDGER" | "CASH" | "GST" | "DEBTORS" | "CREDITORS",
+    category?: BranchLedgerCategory,
     filters?: { startDate?: string; endDate?: string }
   ): Promise<{ success: boolean; message: string; data?: BranchLedgerDetailResponse }> {
     const params = new URLSearchParams();

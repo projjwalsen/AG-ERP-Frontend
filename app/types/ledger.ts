@@ -510,6 +510,38 @@ export interface BranchLedgerEntry {
   balance: number;
 }
 
+export type BranchLedgerCategory =
+  | "ACCOUNTING_LEDGER"
+  | "CASH"
+  | "BANK"
+  | "GST"
+  | "DEBTORS"
+  | "CREDITORS";
+
+/**
+ * Cash Book (category=CASH) and Bank Book (category=BANK) rows from
+ * GET /api/ledgers/branch/:branchId. income/debit are money in,
+ * expense/credit are money out. serialNo 0 with voucherNo "OB" is the
+ * opening row, not a voucher.
+ */
+export interface BranchBookEntry {
+  serialNo: number;
+  date?: string | null;
+  transactionDate?: string | null;
+  voucherNo?: string | null;
+  voucherType?: string | null;
+  description?: string | null;
+  narration?: string | null;
+  paymentMode?: string | null;
+  paymentThrough?: string | null;
+  income?: number | null;
+  expense?: number | null;
+  debit?: number | null;
+  credit?: number | null;
+  balance?: number | null;
+  balanceType?: "Dr" | "Cr" | string | null;
+}
+
 // Cash ledger entries — voucher-style shape.
 // { date, voucherNo, particular, debit, credit, balance }
 export interface AgencyCashVoucherEntry {

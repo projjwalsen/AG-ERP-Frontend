@@ -15,6 +15,7 @@ import {
   LedgerViewRow,
   FinancialLedgerDetail,
   FinancialLedgerStatementResponse,
+  BranchLedgerCategory,
   BranchLedgerDetailResponse,
   AgencyLedgerDetailResponse,
   SuspenseLedgerDetailResponse,
@@ -275,7 +276,7 @@ export const fetchLedgerByBranchId = createAsyncThunk<
   BranchLedgerDetailResponse,
   {
     branchId: string;
-    category?: "ACCOUNTING_LEDGER" | "CASH" | "GST" | "DEBTORS" | "CREDITORS";
+    category?: BranchLedgerCategory;
     startDate?: string;
     endDate?: string;
   },
