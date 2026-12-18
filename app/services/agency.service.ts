@@ -25,6 +25,8 @@ export interface CreateAgencyPayload {
   stateCode?: string;
   pinCode?: string;
   panNo?: string;
+  isTdsApplicable?: boolean | null;
+  isTcsApplicable?: boolean | null;
   creditPeriodEnabled?: boolean;
   creditPeriodDays?: number | null;
   creditLimitEnabled?: boolean;
@@ -46,6 +48,8 @@ export interface UpdateAgencyPayload {
   stateCode?: string;
   pinCode?: string;
   panNo?: string;
+  isTdsApplicable?: boolean | null;
+  isTcsApplicable?: boolean | null;
   creditPeriodEnabled?: boolean;
   creditPeriodDays?: number | null;
   creditLimitEnabled?: boolean;

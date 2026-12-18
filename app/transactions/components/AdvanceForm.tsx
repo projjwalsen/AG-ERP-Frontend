@@ -28,6 +28,7 @@ import {
   PaymentMode,
   PaymentThrough,
   requiredReferenceField,
+  requiresBankAccount,
   Transaction,
   TransactionDirection,
 } from "@/app/types/transaction";
@@ -312,6 +313,10 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
     if (refField === "referenceNo" && !referenceNo.trim()) {
       next.referenceNo = "Cheque / DD number is required";
     }
+    if (requiresBankAccount(paymentThrough) && !bankAccountId) {
+      next.bankAccountId =
+        "Select the bank account this payment was made through";
+    }
     return next;
   };
 
@@ -590,8 +595,10 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
                 <select
                   value={paymentThrough}
                   onChange={(e) => {
-                    setPaymentThrough(e.target.value as PaymentThrough | "");
-                    setErrors((p) => ({ ...p, paymentThrough: "" }));
+                    const next = e.target.value as PaymentThrough | "";
+                    setPaymentThrough(next);
+                    if (!requiresBankAccount(next)) setBankAccountId("");
+                    setErrors((p) => ({ ...p, paymentThrough: "", bankAccountId: "" }));
                   }}
                   className="flex h-10 w-full rounded-md border border-gray-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
                   required
@@ -602,7 +609,6 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
                       {opt.label}
                     </option>
                   ))}
-                  <option value="CASH">Cash</option>
                 </select>
                 {errors.paymentThrough && (
                   <p className="text-xs text-red-500">{errors.paymentThrough}</p>
@@ -621,19 +627,22 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
                   <option value="OFFLINE">Offline</option>
                 </select>
               </div>
+              {requiresBankAccount(paymentThrough) && (
               <div className="space-y-1.5">
                 <Label className="flex items-center gap-1.5">
                   <Landmark className="h-3.5 w-3.5" />
-                  Bank Account
+                  Bank Account *
                 </Label>
                 <DataSelect
                   value={bankAccountId}
-                  onChange={setBankAccountId}
+                  onChange={(value) => {
+                    setBankAccountId(value);
+                    setErrors((p) => ({ ...p, bankAccountId: "" }));
+                  }}
                   placeholder={
                     branchId ? "Select bank account" : "Select a branch first"
                   }
                   searchable
-                  clearable
                   disabled={!branchId}
                   options={bankAccounts.map<DataSelectOption>((a) => ({
                     value: a.id,
@@ -643,7 +652,11 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
                       .join(" • "),
                   }))}
                 />
+                {errors.bankAccountId && (
+                  <p className="text-xs text-red-500">{errors.bankAccountId}</p>
+                )}
               </div>
+              )}
               {(refField === "transactionRefNo" ||
                 paymentThrough === "NEFT" ||
                 paymentThrough === "RTGS" ||

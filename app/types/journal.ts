@@ -86,9 +86,13 @@ export interface Journal {
   isTdsApplicable?: boolean | null;
   tdsPercent?: number | null;
   tdsAmount?: number | null;
+  tdsCategoryId?: string | null;
+  tdsCategory?: Pick<JournalCategory, "id" | "name"> | null;
   isTcsApplicable?: boolean | null;
   tcsPercent?: number | null;
   tcsAmount?: number | null;
+  tcsCategoryId?: string | null;
+  tcsCategory?: Pick<JournalCategory, "id" | "name"> | null;
   paymentMode: PaymentMode;
   paymentThrough?: PaymentType;
   remarks?: string | null;

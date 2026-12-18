@@ -4,6 +4,7 @@ import { fetchBlob } from "@/lib/download";
 import {
   Product,
   ProductType,
+  ProductUsage,
   ProductsListResponse,
   ProductResponse,
   PaginationMeta,
@@ -40,6 +41,7 @@ export interface CreateProductPayload {
    * Composition/blending lives under Manufacturing — do not send a recipe.
    */
   productType?: ProductType;
+  usageType?: ProductUsage;
 }
 
 export interface UpdateProductPayload {

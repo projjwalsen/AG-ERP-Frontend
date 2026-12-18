@@ -85,6 +85,7 @@ export interface ProductManufactureItem {
   product?: {
     id: string;
     name: string;
+    sku?: string;
     density?: number;
   };
   batch?: {
@@ -109,7 +110,7 @@ export interface ProductManufactureConsumption {
   createdAt?: string;
   productName?: string;
   batchNo?: string;
-  product?: { id: string; name: string };
+  product?: { id: string; name: string; sku?: string };
   batch?: { id: string; batchNo: string };
 }
 
@@ -139,6 +140,7 @@ export interface ProductManufacture {
   outputProduct?: {
     id: string;
     name: string;
+    sku?: string;
     productType?: ProductType;
     density?: number;
   };

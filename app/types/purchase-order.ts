@@ -23,6 +23,7 @@ export interface PurchaseOrderItem {
   quantity: string | number;
   unit: ProductUnit;
   purchasePrice: string | number;
+  gstPercent?: string | number;
   totalAmount?: string | number;
   createdAt?: string;
   updatedAt?: string;
@@ -45,6 +46,10 @@ export interface PurchaseOrder {
   branchId: string;
   branch?: PurchaseBranch;
   subtotalAmount?: string | number;
+  cgstAmount?: string | number;
+  sgstAmount?: string | number;
+  igstAmount?: string | number;
+  grandTotal?: string | number;
   remarks?: string | null;
   status: PurchaseOrderStatus;
   createdById?: string;

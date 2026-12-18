@@ -17,7 +17,7 @@ export interface DistillationInputLine {
   totalCost: number;
   productName?: string | null;
   batchNo?: string | null;
-  product?: { id: string; name: string };
+  product?: { id: string; name: string; sku?: string };
   batch?: { id: string; batchNo: string; purchasePrice?: number };
 }
 
@@ -27,6 +27,7 @@ export interface DistillationWastageLine {
   batchId?: string | null;
   isNewProduct?: boolean;
   newProductName?: string | null;
+  newProductSku?: string | null;
   quantity: number;
   unit: ProductUnit;
   productName?: string | null;
@@ -37,6 +38,8 @@ export interface DistillationOverheadLine {
   id?: string;
   description: string;
   cost: number;
+  categoryId?: string | null;
+  journalId?: string | null;
 }
 
 export interface Distillation {
@@ -61,7 +64,14 @@ export interface Distillation {
   createdAt: string;
   updatedAt: string;
   branch?: { id: string; name: string; code?: string };
-  outputProduct?: { id: string; name: string; density?: number } | null;
+  outputProduct?: {
+    id: string;
+    name: string;
+    sku?: string;
+    density?: number;
+    sellPricePerUnit?: number;
+    baseUnit?: ProductUnit;
+  } | null;
   inputs?: DistillationInputLine[];
   wastages?: DistillationWastageLine[];
   overheads?: DistillationOverheadLine[];
@@ -69,7 +79,8 @@ export interface Distillation {
 
 export interface CreateDistillationPayload {
   branchId: string;
-  outputProductName: string;
+  outputProductName?: string;
+  outputProductId?: string;
   processingMinutes: number;
   outputUnit?: ProductUnit;
   remarks?: string;
@@ -85,6 +96,7 @@ export interface WastagePayloadLine {
   productId?: string;
   isNewProduct?: boolean;
   newProductName?: string;
+  newProductSku?: string;
   quantity: number;
   unit?: ProductUnit;
 }
@@ -95,9 +107,10 @@ export interface ApproveDistillationPayload {
   outputDensity?: number;
   basePrice: number;
   outputUnit?: ProductUnit;
+  sku?: string;
   category?: string;
   wastages: WastagePayloadLine[];
-  overheads?: Array<{ description: string; cost: number }>;
+  overheads?: Array<{ description?: string; categoryId?: string; cost: number }>;
   remarks?: string;
 }
 

@@ -34,6 +34,7 @@ import {
   PaymentThrough,
   PAYMENT_THROUGH_OPTIONS,
   requiredReferenceField,
+  requiresBankAccount,
   SETTLEMENT_TYPE_OPTIONS,
   SettlementType,
   OutstandingInvoice,
@@ -575,6 +576,10 @@ export function TransactionForm({
         if (required === "referenceNo" && !referenceNo.trim()) {
           next.referenceNo = "Reference No is required for Cheque / DD";
         }
+        if (requiresBankAccount(paymentThrough) && !bankAccountId) {
+          next.bankAccountId =
+            "Select the bank account this payment was made through";
+        }
       }
 
       if (amount <= 0) {
@@ -918,10 +923,14 @@ export function TransactionForm({
                     id="paymentThrough"
                     value={paymentThrough}
                     onChange={(e) => {
-                      setPaymentThrough(
-                        e.target.value as PaymentThrough | ""
-                      );
-                      setErrors((prev) => ({ ...prev, paymentThrough: "" }));
+                      const next = e.target.value as PaymentThrough | "";
+                      setPaymentThrough(next);
+                      if (!requiresBankAccount(next)) setBankAccountId("");
+                      setErrors((prev) => ({
+                        ...prev,
+                        paymentThrough: "",
+                        bankAccountId: "",
+                      }));
                     }}
                     className="flex h-9 w-full border border-gray-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-green-500"
                     required
@@ -1019,26 +1028,23 @@ export function TransactionForm({
                 </div>
               </div>
 
-              {/* Bank account — shown once a branch is picked and the
-                  user has selected a non-cash Payment Through. Helps the
-                  user attach the transaction to the bank account it
-                  came from / went to. Driven by `bankAccounts`
-                  populated from /api/bank/branch/:branchId. */}
-              {branchId && paymentThrough && paymentThrough !== "CASH" && (
+              {branchId && requiresBankAccount(paymentThrough) && (
                 <div className="space-y-1.5">
                   <Label htmlFor="bankAccount" className="flex items-center gap-1.5">
                     <Landmark className="h-3.5 w-3.5 text-blue-600" />
                     Bank Account
-                    <span className="text-gray-500 font-normal">
-                      (optional)
-                    </span>
+                    <span className="text-red-500 ml-0.5">*</span>
                   </Label>
                   <select
                     id="bankAccount"
                     value={bankAccountId}
-                    onChange={(e) => setBankAccountId(e.target.value)}
+                    onChange={(e) => {
+                      setBankAccountId(e.target.value);
+                      setErrors((prev) => ({ ...prev, bankAccountId: "" }));
+                    }}
                     className="flex h-9 w-full border border-gray-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-green-500"
                     disabled={bankAccountsLoading}
+                    required
                   >
                     <option value="">
                       {bankAccountsLoading
@@ -1050,13 +1056,16 @@ export function TransactionForm({
                     {bankAccounts.map((acc) => (
                       <option key={acc.id} value={acc.id}>
                         {acc.bankName} — {acc.accountNumber}
+                        {acc.ifscCode ? ` (${acc.ifscCode})` : ""}
                       </option>
                     ))}
                   </select>
+                  {errors.bankAccountId && (
+                    <p className="text-xs text-red-500">{errors.bankAccountId}</p>
+                  )}
                   <p className="text-[11px] text-gray-500">
-                    Add a bank account for this branch from the{" "}
-                    <span className="font-mono">Branches → Bank Accounts</span>{" "}
-                    tab if the list is empty.
+                    The amount is added to this bank account in the trial balance
+                    when the transaction is approved.
                   </p>
                 </div>
               )}

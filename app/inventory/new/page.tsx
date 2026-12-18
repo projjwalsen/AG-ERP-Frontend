@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { productApi, CreateProductPayload } from "@/app/services/product.service";
-import { ProductType } from "@/app/types/product";
+import { ProductType, ProductUsage } from "@/app/types/product";
 import { DataSelect, DataSelectOption } from "@/components/ui/data-select";
 import { useRouter } from "next/navigation";
 
@@ -29,6 +29,11 @@ const PRODUCT_TYPE_OPTIONS: { value: ProductType; label: string }[] = [
   { value: "PURCHASED", label: "Purchased" },
   { value: "MANUFACTURED", label: "Manufactured" },
   // { value: "BOTH", label: "Both" },
+];
+
+const USAGE_TYPE_OPTIONS: { value: ProductUsage; label: string }[] = [
+  { value: "NORMAL", label: "Normal" },
+  { value: "WASTAGE", label: "Wastage" },
 ];
 
 export default function NewProductPage() {
@@ -51,6 +56,7 @@ export default function NewProductPage() {
     minimumStockKG: undefined,
     sellPricePerUnit: 0,
     productType: DEFAULT_PRODUCT_TYPE,
+    usageType: "NORMAL",
   });
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -182,6 +188,27 @@ export default function NewProductPage() {
                 <span className="font-medium">Manufactured</span> products are blended under
                 Manufacturing. <span className="font-medium">Purchased</span> products are
                 bought from vendors only.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="usageType">Usage *</Label>
+              <DataSelect
+                id="usageType"
+                value={form.usageType || "NORMAL"}
+                onChange={(value) =>
+                  setForm({ ...form, usageType: value as ProductUsage })
+                }
+                options={USAGE_TYPE_OPTIONS.map((opt) => ({
+                  value: opt.value,
+                  label: opt.label,
+                }))}
+                placeholder="Select usage"
+                required
+                disablePortal
+              />
+              <p className="text-xs text-gray-500">
+                Wastage products appear in the distillation wastage list.
               </p>
             </div>
 

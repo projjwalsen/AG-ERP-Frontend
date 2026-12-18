@@ -37,7 +37,7 @@ import {
   formatManufactureQty,
   toFiniteNumber,
 } from "@/app/types/manufacturing";
-import { CompositionBreakdown } from "./composition-breakdown";
+import { CompositionBreakdown, OutputProductTable } from "./composition-breakdown";
 import { DistillationPanel } from "../distillations/DistillationPanel";
 import { Branch } from "@/app/types/branch";
 
@@ -154,6 +154,8 @@ function ManufactureDetailModal({
           </div>
 
           <CompositionBreakdown manufacture={manufacture} />
+
+          <OutputProductTable manufacture={manufacture} />
 
           {manufacture.status === "APPROVED" && manufacture.voucher && (
             <div className="bg-green-50 border border-green-200 rounded-md p-3 text-sm space-y-1">

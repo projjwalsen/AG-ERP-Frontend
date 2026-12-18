@@ -157,6 +157,9 @@ export const journalCategoryApi = {
   async listTax(kind: "TDS" | "TCS") {
     return apiFetch<{ categories: JournalCategory[] }>(`/api/journal/tax-categories?kind=${kind}`);
   },
+  async listExpense() {
+    return apiFetch<{ categories: JournalCategory[] }>("/api/journal/expense-categories");
+  },
   async create(payload: JournalCategoryPayload) {
     return apiFetch<{ category: JournalCategory }>("/api/journal/category/create", { method: "POST", body: payload });
   },

@@ -98,26 +98,40 @@ export type PaymentMode = "ONLINE" | "OFFLINE";
  *   - CASH                     → neither is required
  *   - 3rd Party agency         → no paymentThrough at all (treated as CASH)
  *
- * Note: this list mirrors the OpenAPI scalar (`CASH / CHEQUE / DD / NEFT /
- * RTGS / UPI`). The backend's Prisma enum also includes `BANK_DEPOSIT`,
- * which the documented `/create` schema accepts but the form dropdown
- * doesn't surface — extend `PAYMENT_THROUGH_OPTIONS` when you need it.
+ * Bank methods (everything except Cash) require a bank account. The
+ * amount is posted to that account in the trial balance.
  */
-export type PaymentThrough = "CASH" | "CHEQUE" | "DD" | "NEFT" | "RTGS" | "UPI";
+export type PaymentThrough =
+  | "CASH"
+  | "CHEQUE"
+  | "DD"
+  | "NEFT"
+  | "RTGS"
+  | "UPI"
+  | "BANK_DEPOSIT";
 
 export const PAYMENT_THROUGH_OPTIONS: { value: PaymentThrough; label: string }[] = [
+  { value: "CASH", label: "Cash" },
   { value: "CHEQUE", label: "Cheque" },
   { value: "DD", label: "DD (Demand Draft)" },
   { value: "NEFT", label: "NEFT" },
   { value: "RTGS", label: "RTGS" },
   { value: "UPI", label: "UPI" },
+  { value: "BANK_DEPOSIT", label: "Bank Deposit" },
 ];
+
+/** Online, RTGS, cheque, and every other non-cash instrument. */
+export function requiresBankAccount(pt?: string | null): boolean {
+  return Boolean(pt && pt !== "CASH");
+}
 
 /** Which reference field is required for a given payment-through value. */
 export function requiredReferenceField(
   pt: PaymentThrough
 ): "transactionRefNo" | "referenceNo" | null {
-  if (pt === "NEFT" || pt === "RTGS" || pt === "UPI") return "transactionRefNo";
+  if (pt === "NEFT" || pt === "RTGS" || pt === "UPI" || pt === "BANK_DEPOSIT") {
+    return "transactionRefNo";
+  }
   if (pt === "CHEQUE" || pt === "DD") return "referenceNo";
   return null; // CASH — neither
 }
@@ -189,11 +203,18 @@ export interface Transaction {
   paymentMode: PaymentMode;
   /**
    * New field — instrument-level payment (CASH / CHEQUE / DD / NEFT /
-   * RTGS / UPI). May be absent on rows that predate the migration;
-   * consumers should fall back to `paymentMode` (ONLINE / OFFLINE) for
-   * display.
+   * RTGS / UPI / BANK_DEPOSIT). May be absent on rows that predate the
+   * migration; consumers should fall back to `paymentMode` (ONLINE /
+   * OFFLINE) for display.
    */
   paymentThrough?: PaymentThrough | null;
+  bankAccountId?: string | null;
+  bankAccount?: {
+    id: string;
+    bankName: string;
+    accountNumber: string;
+    ifscCode?: string;
+  } | null;
   /**
    * Bank UTR/IMPS for NEFT / RTGS / UPI. Populated by the create form
    * only when `paymentThrough` is in that set.
@@ -336,10 +357,8 @@ export interface CreateTransactionPayload {
    */
   referenceNo?: string;
   /**
-   * Bank account the transaction posts against. Populated when the
-   * user picks a non-cash Payment Through and an account under the
-   * selected branch. Optional — backend accepts transactions
-   * without it.
+   * Bank account the receipt or payment posts against. Required when
+   * Payment Through is online, RTGS, cheque, or any other bank method.
    */
   bankAccountId?: string;
   remarks?: string;
@@ -358,6 +377,7 @@ export interface UpdateTransactionPayload {
   amount?: number;
   paymentThrough?: PaymentThrough;
   paymentMode?: PaymentMode;
+  bankAccountId?: string | null;
   transactionRefNo?: string;
   referenceNo?: string;
   remarks?: string;
