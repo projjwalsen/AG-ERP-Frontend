@@ -48,7 +48,7 @@ export function SavedAssetLines({
               <tr key={item.id}>
                 <td className="px-4 py-3 font-medium">{item.assetName || "-"}</td>
                 <td className="px-4 py-3 text-right">{quantity.toLocaleString("en-IN")}</td>
-                <td className="px-4 py-3">NOS</td>
+                <td className="px-4 py-3">{item.unit || "NOS"}</td>
                 <td className="px-4 py-3 text-right">{formatCurrency(price)}</td>
                 <td className="px-4 py-3 text-right">{gstPercent.toFixed(2)}</td>
                 <td className="px-4 py-3 text-right">{formatCurrency(amounts.gst)}</td>

@@ -163,7 +163,10 @@ export default function CreatePurchaseOrderPage() {
           ? {
               ...item,
               productId,
-              unit: product?.baseUnit || item.unit,
+              unit:
+                product?.baseUnit === "KG" || product?.baseUnit === "LTR" || product?.baseUnit === "NOS"
+                  ? product.baseUnit
+                  : item.unit,
               gstPercent: Number(product?.applicableGST || 0),
             }
           : item
@@ -264,6 +267,7 @@ export default function CreatePurchaseOrderPage() {
             items: prepared.map((line) => ({
               assetName: line.assetName.trim(),
               quantity: Number(line.quantity),
+              unit: line.unit || "NOS",
               purchasePrice: Number(line.price),
               ...(parseGstPercent(line.gstPercent) > 0
                 ? { gstPercent: parseGstPercent(line.gstPercent) }
@@ -475,7 +479,6 @@ export default function CreatePurchaseOrderPage() {
                               options={[
                                 { value: "KG", label: "KG" },
                                 { value: "LTR", label: "LTR" },
-                                { value: "MT", label: "MT" },
                                 { value: "NOS", label: "NOS" },
                               ]}
                             />

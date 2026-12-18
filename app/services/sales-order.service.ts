@@ -28,6 +28,7 @@ export interface CreateSalesOrderInventoryItem {
 
 export interface CreateSalesOrderAssetItem {
   assetName: string;
+  unit?: "KG" | "LTR" | "NOS";
   quantity: number;
   sellingPrice: number;
   gstPercent?: number;

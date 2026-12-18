@@ -7,10 +7,19 @@ export interface SubGroupOption {
   label: string;
 }
 
+export type OrderUnit = "KG" | "LTR" | "NOS";
+
+export const ORDER_UNITS: { value: OrderUnit; label: OrderUnit }[] = [
+  { value: "KG", label: "KG" },
+  { value: "LTR", label: "LTR" },
+  { value: "NOS", label: "NOS" },
+];
+
 export interface AssetOrderLine {
   id: string;
   assetName: string;
   quantity: number;
+  unit: OrderUnit;
   price: number;
   gstPercent: string;
   subGroupId: string;
@@ -21,6 +30,7 @@ export function emptyAssetLine(id: string): AssetOrderLine {
     id,
     assetName: "",
     quantity: 0,
+    unit: "NOS",
     price: 0,
     gstPercent: "",
     subGroupId: "",

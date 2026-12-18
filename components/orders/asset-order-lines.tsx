@@ -9,6 +9,7 @@ import {
   type AssetOrderLine,
   type SubGroupOption,
   lineGstAmount,
+  ORDER_UNITS,
   parseGstPercent,
 } from "@/lib/asset-order";
 import { formatCurrency } from "@/lib/utils";
@@ -40,6 +41,7 @@ export function AssetOrderLines({
         id: nextId,
         assetName: "",
         quantity: 0,
+        unit: "NOS",
         price: 0,
         gstPercent: "",
         subGroupId: "",
@@ -105,8 +107,15 @@ export function AssetOrderLines({
                 />
               </div>
               <div className="space-y-2">
-                <Label>Unit</Label>
-                <Input value="NOS" readOnly />
+                <Label>Unit *</Label>
+                <DataSelect
+                  value={line.unit || "NOS"}
+                  onChange={(unit) =>
+                    update(line.id, { unit: unit === "KG" || unit === "LTR" ? unit : "NOS" })
+                  }
+                  required
+                  options={ORDER_UNITS}
+                />
               </div>
               <div className="space-y-2">
                 <Label>{priceLabel} *</Label>

@@ -29,6 +29,7 @@ export interface CreatePurchaseOrderInventoryItem {
 export interface CreatePurchaseOrderAssetItem {
   assetName: string;
   quantity: number;
+  unit?: "KG" | "LTR" | "NOS";
   purchasePrice: number;
   gstPercent?: number;
   subGroupId: string;
