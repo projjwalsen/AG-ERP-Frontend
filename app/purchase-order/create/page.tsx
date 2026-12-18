@@ -26,6 +26,13 @@ interface PurchaseOrderFormItem {
   quantity: number;
   unit: ProductUnit;
   purchasePrice: number;
+  gstPercent: number;
+}
+
+function branchStateCode(branch?: { gstin?: string | null; stateCode?: string | null } | null) {
+  const fromGstin = branch?.gstin?.trim().slice(0, 2);
+  if (fromGstin && /^\d{2}$/.test(fromGstin)) return fromGstin;
+  return branch?.stateCode?.trim() || "";
 }
 
 export default function CreatePurchaseOrderPage() {
@@ -44,7 +51,7 @@ export default function CreatePurchaseOrderPage() {
     remarks: "",
   });
   const [items, setItems] = React.useState<PurchaseOrderFormItem[]>([
-    { id: "1", productId: "", quantity: 0, unit: "KG", purchasePrice: 0 },
+    { id: "1", productId: "", quantity: 0, unit: "KG", purchasePrice: 0, gstPercent: 0 },
   ]);
 
   React.useEffect(() => {
@@ -90,7 +97,7 @@ export default function CreatePurchaseOrderPage() {
   const handleAddItem = () => {
     setItems((prev) => {
       const nextId = String(Math.max(0, ...prev.map((item) => Number(item.id) || 0)) + 1);
-      return [...prev, { id: nextId, productId: "", quantity: 0, unit: "KG", purchasePrice: 0 }];
+      return [...prev, { id: nextId, productId: "", quantity: 0, unit: "KG", purchasePrice: 0, gstPercent: 0 }];
     });
   };
 
@@ -119,6 +126,7 @@ export default function CreatePurchaseOrderPage() {
               ...item,
               productId,
               unit: product?.baseUnit || item.unit,
+              gstPercent: Number(product?.applicableGST || 0),
             }
           : item
       )
@@ -145,10 +153,31 @@ export default function CreatePurchaseOrderPage() {
     return [showSku ? `SKU: ${sku}` : "", productStock(product)].filter(Boolean).join(" · ") || undefined;
   };
 
-  const subtotal = React.useMemo(
-    () => items.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.purchasePrice || 0), 0),
-    [items]
+  const selectedAgency = agencies.find((agency) => agency.id === formData.agencyId);
+  const selectedBranch = branches.find((branch) => branch.id === formData.branchId);
+  const sameState = Boolean(
+    branchStateCode(selectedBranch) &&
+      selectedAgency?.stateCode?.trim() &&
+      branchStateCode(selectedBranch) === selectedAgency.stateCode.trim()
   );
+  const gstSummary = React.useMemo(() => {
+    let taxable = 0;
+    let cgst = 0;
+    let sgst = 0;
+    let igst = 0;
+    for (const item of items) {
+      const amount = Number(item.quantity || 0) * Number(item.purchasePrice || 0);
+      const gst = (amount * Number(item.gstPercent || 0)) / 100;
+      taxable += amount;
+      if (sameState) {
+        cgst += gst / 2;
+        sgst += gst / 2;
+      } else {
+        igst += gst;
+      }
+    }
+    return { taxable, cgst, sgst, igst, grand: taxable + cgst + sgst + igst };
+  }, [items, sameState]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -181,6 +210,7 @@ export default function CreatePurchaseOrderPage() {
             quantity: Number(item.quantity),
             unit: item.unit,
             purchasePrice: Number(item.purchasePrice),
+            gstPercent: Number(item.gstPercent || 0),
           })),
         })
       ).unwrap();
@@ -269,6 +299,7 @@ export default function CreatePurchaseOrderPage() {
                       <th className="px-4 py-3 text-right font-semibold">Qty</th>
                       <th className="px-4 py-3 text-left font-semibold">Unit</th>
                       <th className="px-4 py-3 text-right font-semibold">Price</th>
+                      <th className="px-4 py-3 text-right font-semibold">GST %</th>
                       <th className="px-4 py-3 text-right font-semibold">Amount</th>
                       <th className="px-4 py-3 text-center font-semibold">Action</th>
                     </tr>
@@ -345,6 +376,18 @@ export default function CreatePurchaseOrderPage() {
                               required
                             />
                           </td>
+                          <td className="px-4 py-3">
+                            <Input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={item.gstPercent || ""}
+                              onChange={(event) =>
+                                handleItemChange(item.id, "gstPercent", Number(event.target.value) || 0)
+                              }
+                              className="text-right"
+                            />
+                          </td>
                           <td className="px-4 py-3 text-right font-semibold text-green-700">
                             {formatCurrency(amount)}
                           </td>
@@ -367,9 +410,32 @@ export default function CreatePurchaseOrderPage() {
               </div>
             </div>
 
-            <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
-              <p className="text-sm text-gray-600">Subtotal Amount</p>
-              <p className="text-2xl font-semibold text-green-700">{formatCurrency(subtotal)}</p>
+            <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
+              <div>
+                <p className="text-gray-600">Taxable amount</p>
+                <p className="text-lg font-semibold">{formatCurrency(gstSummary.taxable)}</p>
+              </div>
+              {sameState ? (
+                <>
+                  <div>
+                    <p className="text-gray-600">CGST</p>
+                    <p className="text-lg font-semibold">{formatCurrency(gstSummary.cgst)}</p>
+                  </div>
+                  <div>
+                    <p className="text-gray-600">SGST</p>
+                    <p className="text-lg font-semibold">{formatCurrency(gstSummary.sgst)}</p>
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <p className="text-gray-600">IGST</p>
+                  <p className="text-lg font-semibold">{formatCurrency(gstSummary.igst)}</p>
+                </div>
+              )}
+              <div>
+                <p className="text-gray-600">Grand total</p>
+                <p className="text-2xl font-semibold text-green-700">{formatCurrency(gstSummary.grand)}</p>
+              </div>
             </div>
 
             <div className="space-y-2">

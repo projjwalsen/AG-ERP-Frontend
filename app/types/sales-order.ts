@@ -24,6 +24,7 @@ export interface SalesOrderItem {
   quantity: string | number;
   unit: ProductUnit;
   sellingPrice: string | number;
+  gstPercent?: string | number;
   totalAmount?: string | number;
   createdAt?: string;
   updatedAt?: string;
@@ -46,6 +47,10 @@ export interface SalesOrder {
   branchId: string;
   branch?: PurchaseBranch;
   subtotalAmount?: string | number;
+  cgstAmount?: string | number;
+  sgstAmount?: string | number;
+  igstAmount?: string | number;
+  grandTotal?: string | number;
   remarks?: string | null;
   status: SalesOrderStatus;
   createdById?: string;

@@ -14,7 +14,7 @@ export interface Agency {
   id: string;
   name: string;
   type: "VENDOR" | "CLIENT" | "BOTH";
-  gstin?: string;
+  gstin?: string | null;
   contactPerson?: string;
   mobileNumber?: string;
   email?: string;
@@ -27,10 +27,26 @@ export interface Agency {
   panNo?: string;
   isTdsApplicable?: boolean | null;
   isTcsApplicable?: boolean | null;
+  creditPeriodEnabled?: boolean;
+  creditPeriodDays?: number | null;
+  creditLimitEnabled?: boolean;
+  /** Decimal amount. The API may send this as a numeric string. */
+  creditLimit?: number | string | null;
   isActive: boolean;
   branches?: AgencyBranch[];
   createdAt?: string;
   updatedAt?: string;
+  // Read-only. Returned after save. Do not send on create or update.
+  gstLegalName?: string | null;
+  gstTradeName?: string | null;
+  gstStatus?: string | null;
+  gstTaxpayerType?: string | null;
+  gstRegistrationDate?: string | null;
+  gstBlockStatus?: string | null;
+  gstAddress?: string | null;
+  gstStateCode?: string | null;
+  gstPinCode?: string | null;
+  gstVerifiedAt?: string | null;
 }
 
 export interface PaginationMeta {

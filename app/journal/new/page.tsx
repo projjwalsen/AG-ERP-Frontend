@@ -562,14 +562,6 @@ export default function NewJournalPage() {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label>TDS Amount</Label>
-                      <Input
-                        value={(((Number(form.amount) || 0) * (form.tdsPercent || 0)) / 100).toFixed(2)}
-                        readOnly
-                        className="bg-gray-50"
-                      />
-                    </div>
-                    <div className="space-y-2 md:col-span-2">
                       <Label htmlFor="journal-tds-ledger">TDS Ledger *</Label>
                       <select
                         id="journal-tds-ledger"
@@ -587,6 +579,14 @@ export default function NewJournalPage() {
                           </option>
                         ))}
                       </select>
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label>TDS Amount</Label>
+                      <Input
+                        value={(((Number(form.amount) || 0) * (form.tdsPercent || 0)) / 100).toFixed(2)}
+                        readOnly
+                        className="bg-gray-50"
+                      />
                     </div>
                   </>
                 )}
@@ -631,14 +631,6 @@ export default function NewJournalPage() {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label>TCS Amount</Label>
-                      <Input
-                        value={(((Number(form.amount) || 0) * (form.tcsPercent || 0)) / 100).toFixed(2)}
-                        readOnly
-                        className="bg-gray-50"
-                      />
-                    </div>
-                    <div className="space-y-2 md:col-span-2">
                       <Label htmlFor="journal-tcs-ledger">TCS Ledger *</Label>
                       <select
                         id="journal-tcs-ledger"
@@ -656,6 +648,14 @@ export default function NewJournalPage() {
                           </option>
                         ))}
                       </select>
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label>TCS Amount</Label>
+                      <Input
+                        value={(((Number(form.amount) || 0) * (form.tcsPercent || 0)) / 100).toFixed(2)}
+                        readOnly
+                        className="bg-gray-50"
+                      />
                     </div>
                   </>
                 )}

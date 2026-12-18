@@ -38,6 +38,8 @@ export interface DistillationOverheadLine {
   id?: string;
   description: string;
   cost: number;
+  categoryId?: string | null;
+  journalId?: string | null;
 }
 
 export interface Distillation {
@@ -62,7 +64,14 @@ export interface Distillation {
   createdAt: string;
   updatedAt: string;
   branch?: { id: string; name: string; code?: string };
-  outputProduct?: { id: string; name: string; sku?: string; density?: number } | null;
+  outputProduct?: {
+    id: string;
+    name: string;
+    sku?: string;
+    density?: number;
+    sellPricePerUnit?: number;
+    baseUnit?: ProductUnit;
+  } | null;
   inputs?: DistillationInputLine[];
   wastages?: DistillationWastageLine[];
   overheads?: DistillationOverheadLine[];
@@ -70,7 +79,8 @@ export interface Distillation {
 
 export interface CreateDistillationPayload {
   branchId: string;
-  outputProductName: string;
+  outputProductName?: string;
+  outputProductId?: string;
   processingMinutes: number;
   outputUnit?: ProductUnit;
   remarks?: string;
@@ -100,7 +110,7 @@ export interface ApproveDistillationPayload {
   sku?: string;
   category?: string;
   wastages: WastagePayloadLine[];
-  overheads?: Array<{ description: string; cost: number }>;
+  overheads?: Array<{ description?: string; categoryId?: string; cost: number }>;
   remarks?: string;
 }
 

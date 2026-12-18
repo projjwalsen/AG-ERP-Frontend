@@ -7,8 +7,26 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast, ToastContainer } from "@/components/ui/toast";
+import { CreditTermsFields } from "@/app/agencies/CreditTermsFields";
 import { agencyApi, CreateAgencyPayload } from "@/app/services/agency.service";
 import { metaApi } from "@/app/services/meta.service";
+import {
+  CreditTermsErrors,
+  CreditTermsFormState,
+  creditFieldErrorFromMessage,
+  creditTermsErrorFieldId,
+  creditTermsPayload,
+  emptyCreditTerms,
+  firstCreditTermsError,
+  validateCreditTerms,
+} from "@/lib/agency-credit";
+import {
+  agencySaveErrorMessage,
+  applyGstinForSave,
+  hasGstinInput,
+  sanitizeGstinInput,
+  validateGstin,
+} from "@/lib/gstin";
 import { useRouter } from "next/navigation";
 
 // Indian mobile: 10 digits starting 6-9, optionally prefixed with
@@ -32,6 +50,7 @@ function validatePanNumber(value?: string): string {
 }
 
 interface AgencyFieldErrors {
+  gstin?: string;
   mobileNumber?: string;
   panNo?: string;
 }
@@ -44,6 +63,8 @@ export default function NewAgencyPage() {
   const [loading, setLoading] = React.useState(false);
   const [showConfirm, setShowConfirm] = React.useState(false);
   const [states, setStates] = React.useState<{ name: string; isoCode: string; stateCode: string }[]>([]);
+  const [credit, setCredit] = React.useState<CreditTermsFormState>(emptyCreditTerms);
+  const [creditErrors, setCreditErrors] = React.useState<CreditTermsErrors>({});
 
   const [form, setForm] = React.useState<CreateAgencyPayload>({
     name: "",
@@ -88,11 +109,30 @@ export default function NewAgencyPage() {
 
   const validateFields = (values: CreateAgencyPayload): AgencyFieldErrors => {
     const next: AgencyFieldErrors = {};
+    const gstinError = validateGstin(values.gstin);
+    if (gstinError) next.gstin = gstinError;
     const mobileError = validateMobileNumber(values.mobileNumber);
     if (mobileError) next.mobileNumber = mobileError;
     const panError = validatePanNumber(values.panNo);
     if (panError) next.panNo = panError;
     return next;
+  };
+
+  const rejectCreditTerms = (nextCreditErrors: CreditTermsErrors) => {
+    const creditMessage = firstCreditTermsError(nextCreditErrors);
+    if (!creditMessage) return false;
+    addToast(creditMessage, "error");
+    const fieldId = creditTermsErrorFieldId("credit", nextCreditErrors);
+    if (fieldId) document.getElementById(fieldId)?.focus();
+    return true;
+  };
+
+  const showCreditApiError = (message: string) => {
+    const fieldErrors = creditFieldErrorFromMessage(message);
+    if (!fieldErrors.creditPeriodDays && !fieldErrors.creditLimit) return;
+    setCreditErrors((prev) => ({ ...prev, ...fieldErrors }));
+    const fieldId = creditTermsErrorFieldId("credit", fieldErrors);
+    if (fieldId) document.getElementById(fieldId)?.focus();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -102,35 +142,66 @@ export default function NewAgencyPage() {
       return;
     }
     const fieldErrors = validateFields(form);
+    const nextCreditErrors = validateCreditTerms(credit);
     setErrors(fieldErrors);
-    if (fieldErrors.mobileNumber || fieldErrors.panNo) {
-      addToast(fieldErrors.mobileNumber || fieldErrors.panNo || "Fix the highlighted fields", "error");
+    setCreditErrors(nextCreditErrors);
+    if (fieldErrors.gstin || fieldErrors.mobileNumber || fieldErrors.panNo) {
+      addToast(
+        fieldErrors.gstin || fieldErrors.mobileNumber || fieldErrors.panNo || "Fix the highlighted fields",
+        "error"
+      );
       document
-        .getElementById(fieldErrors.mobileNumber ? "mobileNumber" : "panNo")
+        .getElementById(fieldErrors.gstin ? "gstin" : fieldErrors.mobileNumber ? "mobileNumber" : "panNo")
         ?.focus();
       return;
     }
+    if (rejectCreditTerms(nextCreditErrors)) return;
     setShowConfirm(true);
   };
 
   const handleConfirmCreate = async () => {
-    setShowConfirm(false);
+    if (loading) return;
+    const gstinError = validateGstin(form.gstin);
+    if (gstinError) {
+      setErrors((prev) => ({ ...prev, gstin: gstinError }));
+      setShowConfirm(false);
+      addToast(gstinError, "error");
+      return;
+    }
+    const nextCreditErrors = validateCreditTerms(credit);
+    setCreditErrors(nextCreditErrors);
+    if (rejectCreditTerms(nextCreditErrors)) {
+      setShowConfirm(false);
+      return;
+    }
+    const gstinSubmitted = hasGstinInput(form.gstin);
+    if (!gstinSubmitted) setShowConfirm(false);
     setLoading(true);
     try {
-      const response = await agencyApi.create(form);
+      const response = await agencyApi.create({
+        ...applyGstinForSave(form, form.gstin),
+        ...creditTermsPayload(credit),
+      });
       if (response && response.success) {
         addToast("Agency created successfully", "success");
         router.push("/agencies");
       } else {
-        addToast(response?.message || "Failed to create agency", "error");
+        const message = agencySaveErrorMessage(response, gstinSubmitted, "Failed to create agency");
+        addToast(message, "error");
+        showCreditApiError(message);
+        setShowConfirm(false);
         setLoading(false);
       }
-    } catch (err: any) {
-      const errorMsg = err?.response?.data?.message || err?.message || "Failed to create agency";
-      addToast(errorMsg, "error");
+    } catch (err: unknown) {
+      const message = agencySaveErrorMessage(err, gstinSubmitted, "Failed to create agency");
+      addToast(message, "error");
+      showCreditApiError(message);
+      setShowConfirm(false);
       setLoading(false);
     }
   };
+
+  const verifying = loading && hasGstinInput(form.gstin);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -220,9 +291,26 @@ export default function NewAgencyPage() {
                 <Input
                   id="gstin"
                   value={form.gstin || ""}
-                  onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
+                  onChange={(e) => {
+                    const gstin = sanitizeGstinInput(e.target.value);
+                    setForm((prev) => ({ ...prev, gstin }));
+                    setErrors((prev) => {
+                      if (!prev.gstin && gstin.length < 15) return prev;
+                      return { ...prev, gstin: validateGstin(gstin) || undefined };
+                    });
+                  }}
+                  onBlur={(e) => {
+                    const gstin = sanitizeGstinInput(e.target.value);
+                    setForm((prev) => ({ ...prev, gstin }));
+                    setErrors((prev) => ({
+                      ...prev,
+                      gstin: validateGstin(gstin) || undefined,
+                    }));
+                  }}
+                  error={errors.gstin}
+                  aria-invalid={Boolean(errors.gstin)}
                   className="font-mono uppercase"
-                  placeholder="27AABCU9603R1ZM"
+                  placeholder="27AAPFU0939F1ZV"
                 />
               </div>
               <div className="space-y-2">
@@ -378,12 +466,20 @@ export default function NewAgencyPage() {
               </div>
             </div>
 
+            <CreditTermsFields
+              idPrefix="credit"
+              value={credit}
+              onChange={setCredit}
+              errors={creditErrors}
+              onErrorsChange={setCreditErrors}
+            />
+
             <div className="flex items-center gap-3 pt-4">
-              <Button type="button" variant="outline" onClick={() => router.push("/agencies")}>
+              <Button type="button" variant="outline" onClick={() => router.push("/agencies")} disabled={loading}>
                 Cancel
               </Button>
-              <Button type="submit" loading={loading}>
-                Create Agency
+              <Button type="submit" loading={loading} disabled={loading}>
+                {verifying ? "Verifying GSTIN…" : "Create Agency"}
               </Button>
             </div>
           </form>
@@ -407,9 +503,11 @@ export default function NewAgencyPage() {
                 Are you sure you want to create agency <span className="font-semibold text-gray-900">{form.name}</span>?
               </p>
               <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setShowConfirm(false)}>Cancel</Button>
-                <Button onClick={handleConfirmCreate} loading={loading}>
-                  Yes, Create
+                <Button type="button" variant="outline" onClick={() => setShowConfirm(false)} disabled={loading}>
+                  Cancel
+                </Button>
+                <Button type="button" onClick={handleConfirmCreate} loading={loading} disabled={loading}>
+                  {verifying ? "Verifying GSTIN…" : "Yes, Create"}
                 </Button>
               </div>
             </CardContent>

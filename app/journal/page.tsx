@@ -949,6 +949,44 @@ function ViewJournalModal({
             </div>
           </div>
 
+          {journal.status === "APPROVED" && (journal.isTdsApplicable || journal.isTcsApplicable) && (
+            <div className="border rounded-lg p-4 space-y-3">
+              <p className="text-xs text-gray-500 uppercase">TDS / TCS</p>
+              {journal.isTdsApplicable && (
+                <div className="grid grid-cols-3 gap-3 text-sm">
+                  <div>
+                    <p className="text-xs text-gray-500">TDS %</p>
+                    <p className="font-medium">{Number(journal.tdsPercent || 0).toFixed(2)}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-500">TDS Amount</p>
+                    <p className="font-medium">{formatCurrency(Number(journal.tdsAmount || 0))}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-500">TDS Ledger</p>
+                    <p className="font-medium">{journal.tdsCategory?.name || "-"}</p>
+                  </div>
+                </div>
+              )}
+              {journal.isTcsApplicable && (
+                <div className="grid grid-cols-3 gap-3 text-sm">
+                  <div>
+                    <p className="text-xs text-gray-500">TCS %</p>
+                    <p className="font-medium">{Number(journal.tcsPercent || 0).toFixed(2)}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-500">TCS Amount</p>
+                    <p className="font-medium">{formatCurrency(Number(journal.tcsAmount || 0))}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-500">TCS Ledger</p>
+                    <p className="font-medium">{journal.tcsCategory?.name || "-"}</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {journal.remarks && (
             <div className="border rounded-lg p-4">
               <p className="text-xs text-gray-500 uppercase mb-1">Remarks</p>

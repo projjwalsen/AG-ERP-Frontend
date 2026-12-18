@@ -27,6 +27,7 @@ export interface CreateSalesOrderPayload {
     quantity: number;
     unit: ProductUnit;
     sellingPrice: number;
+    gstPercent?: number;
   }[];
 }
 

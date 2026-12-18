@@ -27,6 +27,7 @@ export interface CreatePurchaseOrderPayload {
     quantity: number;
     unit: ProductUnit;
     purchasePrice: number;
+    gstPercent?: number;
   }[];
 }
 

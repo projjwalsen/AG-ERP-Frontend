@@ -23,10 +23,10 @@ import { AvailableBatch } from "@/app/types/inventory";
 type MaterialRow = {
   id: string;
   productId: string;
-  batchId: string;
-  quantity: string;
   unit: ProductUnit;
+  targetQty: string;
   batches: AvailableBatch[];
+  qtyByBatch: Record<string, string>;
   batchesLoading: boolean;
 };
 
@@ -34,12 +34,35 @@ function emptyRow(): MaterialRow {
   return {
     id: `m-${Math.random().toString(36).slice(2, 8)}`,
     productId: "",
-    batchId: "",
-    quantity: "",
     unit: "KG",
+    targetQty: "",
     batches: [],
+    qtyByBatch: {},
     batchesLoading: false,
   };
+}
+
+function availableFor(batch: AvailableBatch, unit: ProductUnit) {
+  if (unit === "LTR") return Number(batch.availableQtyLTR) || 0;
+  if (unit === "MT") return (Number(batch.availableQtyKG) || 0) / 1000;
+  return Number(batch.availableQtyKG) || 0;
+}
+
+function fifoQuantities(batches: AvailableBatch[], unit: ProductUnit, target: number) {
+  const sorted = [...batches].sort(
+    (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+  );
+  const qtyByBatch: Record<string, string> = {};
+  let remaining = target;
+  for (const batch of sorted) {
+    if (remaining <= 1e-9) break;
+    const take = Math.min(availableFor(batch, unit), remaining);
+    if (take > 0) {
+      qtyByBatch[batch.id] = take.toFixed(3);
+      remaining -= take;
+    }
+  }
+  return qtyByBatch;
 }
 
 export default function NewDistillationPage() {
@@ -50,6 +73,8 @@ export default function NewDistillationPage() {
   const [branches, setBranches] = React.useState<Branch[]>([]);
   const [products, setProducts] = React.useState<Product[]>([]);
   const [branchId, setBranchId] = React.useState("");
+  const [outputMode, setOutputMode] = React.useState<"existing" | "new">("new");
+  const [outputProductId, setOutputProductId] = React.useState("");
   const [outputProductName, setOutputProductName] = React.useState("");
   const [processingMinutes, setProcessingMinutes] = React.useState("5");
   const [remarks, setRemarks] = React.useState("");
@@ -79,13 +104,17 @@ export default function NewDistillationPage() {
     if (!productId || !nextBranchId) {
       setMaterials((rows) =>
         rows.map((r) =>
-          r.id === rowId ? { ...r, batches: [], batchId: "", batchesLoading: false } : r
+          r.id === rowId
+            ? { ...r, batches: [], qtyByBatch: {}, batchesLoading: false }
+            : r
         )
       );
       return;
     }
     setMaterials((rows) =>
-      rows.map((r) => (r.id === rowId ? { ...r, batchesLoading: true, batchId: "" } : r))
+      rows.map((r) =>
+        r.id === rowId ? { ...r, batchesLoading: true, qtyByBatch: {} } : r
+      )
     );
     try {
       const res = await inventoryApi.getAvailableBatches({
@@ -103,7 +132,9 @@ export default function NewDistillationPage() {
       );
     } catch {
       setMaterials((rows) =>
-        rows.map((r) => (r.id === rowId ? { ...r, batches: [], batchesLoading: false } : r))
+        rows.map((r) =>
+          r.id === rowId ? { ...r, batches: [], batchesLoading: false } : r
+        )
       );
       addToast("Failed to load batches", "error");
     }
@@ -115,7 +146,12 @@ export default function NewDistillationPage() {
       addToast("Select a branch", "error");
       return;
     }
-    if (!outputProductName.trim()) {
+    const selectedOutput = products.find((p) => p.id === outputProductId);
+    if (outputMode === "existing" && !selectedOutput) {
+      addToast("Select an existing output product", "error");
+      return;
+    }
+    if (outputMode === "new" && !outputProductName.trim()) {
       addToast("Enter output product name", "error");
       return;
     }
@@ -124,16 +160,18 @@ export default function NewDistillationPage() {
       addToast("Processing time must be greater than 0 minutes", "error");
       return;
     }
-    const items = materials
-      .filter((m) => m.productId && m.batchId && Number(m.quantity) > 0)
-      .map((m) => ({
-        productId: m.productId,
-        batchId: m.batchId,
-        quantity: Number(m.quantity),
-        unit: m.unit,
-      }));
+    const items = materials.flatMap((m) =>
+      Object.entries(m.qtyByBatch)
+        .filter(([, qty]) => Number(qty) > 0)
+        .map(([batchId, qty]) => ({
+          productId: m.productId,
+          batchId,
+          quantity: Number(qty),
+          unit: m.unit,
+        }))
+    );
     if (items.length === 0) {
-      addToast("Add at least one material with product, batch and quantity", "error");
+      addToast("Enter a quantity on at least one batch", "error");
       return;
     }
 
@@ -141,7 +179,9 @@ export default function NewDistillationPage() {
     try {
       const res = await distillationApi.create({
         branchId,
-        outputProductName: outputProductName.trim(),
+        outputProductName:
+          outputMode === "existing" ? selectedOutput?.name : outputProductName.trim(),
+        outputProductId: outputMode === "existing" ? outputProductId : undefined,
         processingMinutes: minutes,
         remarks: remarks.trim() || undefined,
         items,
@@ -194,10 +234,10 @@ export default function NewDistillationPage() {
 
       <PageHeader
         title="Create Distillation"
-        description="Add materials, set output name and processing time. Stock is deducted on submit."
+        description="Add materials from one or more batches, then set the output product and processing time."
       />
 
-      <Card className="mt-4 max-w-4xl">
+      <Card className="mt-4 max-w-5xl">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
             <FlaskConical className="h-5 w-5" />
@@ -214,7 +254,7 @@ export default function NewDistillationPage() {
                   onChange={(v) => {
                     setBranchId(v);
                     setMaterials((rows) =>
-                      rows.map((r) => ({ ...r, batchId: "", batches: [] }))
+                      rows.map((r) => ({ ...r, batches: [], qtyByBatch: {} }))
                     );
                   }}
                   options={branchOptions}
@@ -233,14 +273,34 @@ export default function NewDistillationPage() {
                   required
                 />
               </div>
-              <div className="space-y-2 md:col-span-2">
+              <div className="space-y-2">
+                <Label>Output product</Label>
+                <select
+                  value={outputMode}
+                  onChange={(e) => setOutputMode(e.target.value as "existing" | "new")}
+                  className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                >
+                  <option value="existing">Existing product</option>
+                  <option value="new">Create new product</option>
+                </select>
+              </div>
+              <div className="space-y-2">
                 <Label>Output product name *</Label>
-                <Input
-                  value={outputProductName}
-                  onChange={(e) => setOutputProductName(e.target.value)}
-                  placeholder="Name for the distilled product (created on approve)"
-                  required
-                />
+                {outputMode === "existing" ? (
+                  <DataSelect
+                    value={outputProductId}
+                    onChange={setOutputProductId}
+                    options={productOptions}
+                    placeholder="Select product"
+                  />
+                ) : (
+                  <Input
+                    value={outputProductName}
+                    onChange={(e) => setOutputProductName(e.target.value)}
+                    placeholder="Name for the new distilled product"
+                    required
+                  />
+                )}
               </div>
             </div>
 
@@ -258,108 +318,169 @@ export default function NewDistillationPage() {
                 </Button>
               </div>
 
-              {materials.map((row, idx) => {
-                const batchOptions = row.batches.map<DataSelectOption>((b) => ({
-                  value: b.id,
-                  label: `${b.batchNo} · KG ${Number(b.availableQtyKG).toFixed(3)} / LTR ${Number(b.availableQtyLTR).toFixed(3)}`,
-                }));
-                return (
-                  <div key={row.id} className="border rounded-lg p-4 space-y-3 bg-white">
-                    <div className="flex items-center justify-between">
-                      <p className="text-sm font-medium text-gray-700">Material {idx + 1}</p>
-                      {materials.length > 1 && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="text-red-600"
-                          onClick={() =>
-                            setMaterials((rows) => rows.filter((r) => r.id !== row.id))
-                          }
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      )}
+              {materials.map((row, idx) => (
+                <div key={row.id} className="border rounded-lg p-4 space-y-3 bg-white">
+                  <div className="flex items-center justify-between">
+                    <p className="text-sm font-medium text-gray-700">Material {idx + 1}</p>
+                    {materials.length > 1 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="text-red-600"
+                        onClick={() =>
+                          setMaterials((rows) => rows.filter((r) => r.id !== row.id))
+                        }
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                    <div className="space-y-2 md:col-span-2">
+                      <Label>Product *</Label>
+                      <DataSelect
+                        value={row.productId}
+                        onChange={(v) => {
+                          setMaterials((rows) =>
+                            rows.map((r) =>
+                              r.id === row.id ? { ...r, productId: v, qtyByBatch: {} } : r
+                            )
+                          );
+                          loadBatches(row.id, v);
+                        }}
+                        options={productOptions}
+                        placeholder="Select product"
+                      />
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div className="space-y-2 md:col-span-2">
-                        <Label>Product *</Label>
-                        <DataSelect
-                          value={row.productId}
-                          onChange={(v) => {
+                    <div className="space-y-2">
+                      <Label>Unit</Label>
+                      <select
+                        value={row.unit}
+                        onChange={(e) =>
+                          setMaterials((rows) =>
+                            rows.map((r) =>
+                              r.id === row.id
+                                ? { ...r, unit: e.target.value as ProductUnit, qtyByBatch: {} }
+                                : r
+                            )
+                          )
+                        }
+                        className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                      >
+                        <option value="KG">KG</option>
+                        <option value="LTR">LTR</option>
+                        <option value="MT">MT</option>
+                      </select>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>FIFO quantity</Label>
+                      <div className="flex gap-2">
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.001"
+                          value={row.targetQty}
+                          onChange={(e) =>
                             setMaterials((rows) =>
                               rows.map((r) =>
-                                r.id === row.id ? { ...r, productId: v, batchId: "" } : r
+                                r.id === row.id ? { ...r, targetQty: e.target.value } : r
                               )
-                            );
-                            loadBatches(row.id, v);
-                          }}
-                          options={productOptions}
-                          placeholder="Select product"
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <Label>Batch *</Label>
-                        <DataSelect
-                          value={row.batchId}
-                          onChange={(v) =>
-                            setMaterials((rows) =>
-                              rows.map((r) => (r.id === row.id ? { ...r, batchId: v } : r))
                             )
                           }
-                          options={batchOptions}
-                          placeholder={
-                            row.batchesLoading
-                              ? "Loading batches…"
-                              : row.productId
-                                ? "Select batch"
-                                : "Select product first"
-                          }
-                          disabled={!row.productId || row.batchesLoading || !branchId}
+                          placeholder="Qty"
                         />
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="space-y-2">
-                          <Label>Quantity *</Label>
-                          <Input
-                            type="number"
-                            min="0"
-                            step="0.001"
-                            value={row.quantity}
-                            onChange={(e) =>
-                              setMaterials((rows) =>
-                                rows.map((r) =>
-                                  r.id === row.id ? { ...r, quantity: e.target.value } : r
-                                )
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={!row.batches.length || !(Number(row.targetQty) > 0)}
+                          onClick={() =>
+                            setMaterials((rows) =>
+                              rows.map((r) =>
+                                r.id === row.id
+                                  ? {
+                                      ...r,
+                                      qtyByBatch: fifoQuantities(
+                                        r.batches,
+                                        r.unit,
+                                        Number(r.targetQty) || 0
+                                      ),
+                                    }
+                                  : r
                               )
-                            }
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <Label>Unit</Label>
-                          <select
-                            value={row.unit}
-                            onChange={(e) =>
-                              setMaterials((rows) =>
-                                rows.map((r) =>
-                                  r.id === row.id
-                                    ? { ...r, unit: e.target.value as ProductUnit }
-                                    : r
-                                )
-                              )
-                            }
-                            className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
-                          >
-                            <option value="KG">KG</option>
-                            <option value="LTR">LTR</option>
-                            <option value="MT">MT</option>
-                          </select>
-                        </div>
+                            )
+                          }
+                        >
+                          FIFO
+                        </Button>
                       </div>
                     </div>
                   </div>
-                );
-              })}
+
+                  {row.batchesLoading && (
+                    <p className="text-sm text-gray-500">Loading batches…</p>
+                  )}
+                  {!row.batchesLoading && row.productId && row.batches.length === 0 && (
+                    <p className="text-sm text-gray-500">No stock batches for this product.</p>
+                  )}
+                  {row.batches.length > 0 && (
+                    <div className="overflow-x-auto border rounded-md">
+                      <table className="w-full text-sm">
+                        <thead className="bg-gray-50 text-gray-600">
+                          <tr>
+                            <th className="text-left px-3 py-2 font-medium">Batch</th>
+                            <th className="text-right px-3 py-2 font-medium">Purchase price</th>
+                            <th className="text-right px-3 py-2 font-medium">Available</th>
+                            <th className="text-right px-3 py-2 font-medium">Use qty</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {[...row.batches]
+                            .sort(
+                              (a, b) =>
+                                new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+                            )
+                            .map((batch) => (
+                              <tr key={batch.id} className="border-t">
+                                <td className="px-3 py-2 font-mono">{batch.batchNo}</td>
+                                <td className="px-3 py-2 text-right">
+                                  {Number(batch.purchasePrice || 0).toFixed(2)}
+                                </td>
+                                <td className="px-3 py-2 text-right">
+                                  {availableFor(batch, row.unit).toFixed(3)} {row.unit}
+                                </td>
+                                <td className="px-3 py-2 text-right">
+                                  <Input
+                                    type="number"
+                                    min="0"
+                                    step="0.001"
+                                    className="ml-auto w-28 text-right"
+                                    value={row.qtyByBatch[batch.id] || ""}
+                                    onChange={(e) =>
+                                      setMaterials((rows) =>
+                                        rows.map((r) =>
+                                          r.id === row.id
+                                            ? {
+                                                ...r,
+                                                qtyByBatch: {
+                                                  ...r.qtyByBatch,
+                                                  [batch.id]: e.target.value,
+                                                },
+                                              }
+                                            : r
+                                        )
+                                      )
+                                    }
+                                  />
+                                </td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
 
             <div className="space-y-2">

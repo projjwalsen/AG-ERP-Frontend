@@ -409,7 +409,14 @@ function SalesOrderDetails({ order }: { order: SalesOrder }) {
         <Info label="SO No" value={order.soNo} mono />
         <Info label="Status" value={order.status} />
         <Info label="SO Date" value={formatDateTime(order.soDate)} />
-        <Info label="Order Value" value={formatCurrency(Number(order.subtotalAmount || 0))} />
+        <Info label="Taxable" value={formatCurrency(Number(order.subtotalAmount || 0))} />
+        <Info label="CGST" value={formatCurrency(Number(order.cgstAmount || 0))} />
+        <Info label="SGST" value={formatCurrency(Number(order.sgstAmount || 0))} />
+        <Info label="IGST" value={formatCurrency(Number(order.igstAmount || 0))} />
+        <Info
+          label="Grand Total"
+          value={formatCurrency(Number(order.grandTotal || order.subtotalAmount || 0))}
+        />
         <Info label="Customer" value={order.agency?.name || "-"} />
         <Info label="Branch" value={order.branch?.name || "-"} />
         <Info label="Created By" value={order.createdBy?.name || "-"} />
@@ -427,6 +434,7 @@ function SalesOrderDetails({ order }: { order: SalesOrder }) {
               <th className="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">Qty</th>
               <th className="px-4 py-3 text-left text-xs font-semibold uppercase text-gray-500">Unit</th>
               <th className="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">Selling Price</th>
+              <th className="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">GST %</th>
               <th className="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">Amount</th>
             </tr>
           </thead>
@@ -438,6 +446,7 @@ function SalesOrderDetails({ order }: { order: SalesOrder }) {
                 <td className="px-4 py-3 text-right">{Number(item.quantity || 0).toLocaleString("en-IN")}</td>
                 <td className="px-4 py-3">{item.unit}</td>
                 <td className="px-4 py-3 text-right">{formatCurrency(Number(item.sellingPrice || 0))}</td>
+                <td className="px-4 py-3 text-right">{Number(item.gstPercent || 0).toFixed(2)}</td>
                 <td className="px-4 py-3 text-right font-semibold text-green-700">
                   {formatCurrency(Number(item.totalAmount || Number(item.quantity || 0) * Number(item.sellingPrice || 0)))}
                 </td>

@@ -14,7 +14,7 @@ export interface GetAgenciesParams {
 export interface CreateAgencyPayload {
   name: string;
   type: "VENDOR" | "CLIENT" | "BOTH";
-  gstin?: string;
+  gstin?: string | null;
   contactPerson?: string;
   mobileNumber?: string;
   email?: string;
@@ -27,13 +27,17 @@ export interface CreateAgencyPayload {
   panNo?: string;
   isTdsApplicable?: boolean | null;
   isTcsApplicable?: boolean | null;
+  creditPeriodEnabled?: boolean;
+  creditPeriodDays?: number | null;
+  creditLimitEnabled?: boolean;
+  creditLimit?: number | null;
   branches?: { branchId: string; openingBalance?: number }[];
 }
 
 export interface UpdateAgencyPayload {
   name?: string;
   type?: "VENDOR" | "CLIENT" | "BOTH";
-  gstin?: string;
+  gstin?: string | null;
   contactPerson?: string;
   mobileNumber?: string;
   email?: string;
@@ -46,6 +50,10 @@ export interface UpdateAgencyPayload {
   panNo?: string;
   isTdsApplicable?: boolean | null;
   isTcsApplicable?: boolean | null;
+  creditPeriodEnabled?: boolean;
+  creditPeriodDays?: number | null;
+  creditLimitEnabled?: boolean;
+  creditLimit?: number | null;
   branches?: { branchId: string; openingBalance?: number }[];
 }
 

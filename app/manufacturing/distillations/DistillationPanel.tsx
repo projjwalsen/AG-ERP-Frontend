@@ -7,7 +7,6 @@ import {
   RefreshCcw,
   Clock,
   CheckCircle2,
-  XCircle,
   Ban,
   Factory,
   AlertTriangle,
@@ -22,6 +21,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { DataSelect, type DataSelectOption } from "@/components/ui/data-select";
 import { distillationApi } from "@/app/services/distillation.service";
 import { productApi } from "@/app/services/product.service";
+import { journalCategoryApi } from "@/app/services/journal.service";
+import { JournalCategory } from "@/app/types/journal";
 import { formatDateTime } from "@/lib/utils";
 import {
   Distillation,
@@ -110,10 +111,12 @@ function WastageEditor({
   setRows: React.Dispatch<React.SetStateAction<WastageDraft[]>>;
   products: Product[];
 }) {
-  const productOptions = products.map<DataSelectOption>((p) => ({
-    value: p.id,
-    label: `${p.name}${p.sku ? ` (${p.sku})` : ""}`,
-  }));
+  const productOptions = products
+    .filter((p) => p.usageType === "WASTAGE")
+    .map<DataSelectOption>((p) => ({
+      value: p.id,
+      label: `${p.name}${p.sku ? ` (${p.sku})` : ""}`,
+    }));
 
   return (
     <div className="space-y-3">
@@ -237,21 +240,24 @@ export function DistillationPanel({
   const [wastages, setWastages] = React.useState<WastageDraft[]>([emptyWastage()]);
   const [remarks, setRemarks] = React.useState("");
 
+  const [expenseLedgers, setExpenseLedgers] = React.useState<JournalCategory[]>([]);
   const [approveForm, setApproveForm] = React.useState({
     outputProductName: "",
     outputQuantity: "",
+    outputUnit: "KG" as ProductUnit,
     outputDensity: "",
     basePrice: "",
     sku: "",
-    overheads: [{ id: "oh-1", description: "", cost: "" }],
+    overheads: [{ id: "oh-1", categoryId: "", cost: "" }],
   });
 
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [dRes, pRes] = await Promise.all([
+      const [dRes, pRes, expenseRes] = await Promise.all([
         distillationApi.list(),
         productApi.getActive().catch(() => ({ success: false, data: undefined })),
+        journalCategoryApi.listExpense().catch(() => ({ success: false, data: undefined })),
       ]);
       if (dRes.success && dRes.data?.distillations) {
         setRows(dRes.data.distillations);
@@ -261,6 +267,9 @@ export function DistillationPanel({
       }
       if (pRes.success && pRes.data?.products) {
         setProducts(pRes.data.products);
+      }
+      if (expenseRes.success && expenseRes.data?.categories) {
+        setExpenseLedgers(expenseRes.data.categories);
       }
     } catch (err: unknown) {
       onToast(err instanceof Error ? err.message : "Failed to load distillations", "error");
@@ -287,11 +296,6 @@ export function DistillationPanel({
     setWastages([emptyWastage()]);
     setRemarks("");
   };
-  const openReject = (d: Distillation) => {
-    setRejecting(d);
-    setWastages([emptyWastage()]);
-    setRemarks("");
-  };
   const openApprove = (d: Distillation) => {
     setApproving(d);
     setWastages([emptyWastage()]);
@@ -299,10 +303,13 @@ export function DistillationPanel({
     setApproveForm({
       outputProductName: d.outputProductName,
       outputQuantity: "",
-      outputDensity: "",
-      basePrice: "",
+      outputUnit: d.outputUnit || "KG",
+      outputDensity: d.outputDensity ? String(d.outputDensity) : "",
+      basePrice: d.outputProduct?.sellPricePerUnit
+        ? String(d.outputProduct.sellPricePerUnit)
+        : "",
       sku: "",
-      overheads: [{ id: "oh-1", description: "", cost: "" }],
+      overheads: [{ id: "oh-1", categoryId: "", cost: "" }],
     });
   };
 
@@ -355,17 +362,22 @@ export function DistillationPanel({
     setSubmitting(true);
     try {
       const res = await distillationApi.approve(approving.id, {
-        outputProductName: approveForm.outputProductName,
+        outputProductName: approving.outputProductName,
         outputQuantity: Number(approveForm.outputQuantity) || 0,
+        outputUnit: approveForm.outputUnit,
         outputDensity: approveForm.outputDensity
           ? Number(approveForm.outputDensity)
           : undefined,
         basePrice: Number(approveForm.basePrice) || 0,
-        sku: approveForm.sku || undefined,
+        sku: approving.outputProductId ? undefined : approveForm.sku || undefined,
         wastages: toWastagePayload(wastages),
         overheads: approveForm.overheads
-          .filter((o) => o.description.trim())
-          .map((o) => ({ description: o.description, cost: Number(o.cost) || 0 })),
+          .filter((o) => o.categoryId && Number(o.cost) > 0)
+          .map((o) => ({
+            categoryId: o.categoryId,
+            description: expenseLedgers.find((ledger) => ledger.id === o.categoryId)?.name,
+            cost: Number(o.cost) || 0,
+          })),
         remarks: remarks || undefined,
       });
       if (res.success) {
@@ -481,11 +493,11 @@ export function DistillationPanel({
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                className="text-red-600"
-                                onClick={() => openReject(d)}
-                                title="Reject"
+                                className="text-amber-700"
+                                onClick={() => openTerminate(d)}
+                                title="Terminate"
                               >
-                                <XCircle className="h-4 w-4" />
+                                <Ban className="h-4 w-4" />
                               </Button>
                             </>
                           )}
@@ -552,20 +564,17 @@ export function DistillationPanel({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="space-y-2 md:col-span-2">
                   <Label>Output product name</Label>
-                  <Input
-                    value={approveForm.outputProductName}
-                    onChange={(e) =>
-                      setApproveForm((f) => ({ ...f, outputProductName: e.target.value }))
-                    }
-                  />
+                  <Input value={approving.outputProductName} readOnly className="bg-gray-50" />
                 </div>
-                <div className="space-y-2">
-                  <Label>SKU (optional)</Label>
-                  <Input
-                    value={approveForm.sku}
-                    onChange={(e) => setApproveForm((f) => ({ ...f, sku: e.target.value }))}
-                  />
-                </div>
+                {!approving.outputProductId && (
+                  <div className="space-y-2">
+                    <Label>SKU (optional)</Label>
+                    <Input
+                      value={approveForm.sku}
+                      onChange={(e) => setApproveForm((f) => ({ ...f, sku: e.target.value }))}
+                    />
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label>Output quantity</Label>
                   <Input
@@ -577,6 +586,20 @@ export function DistillationPanel({
                       setApproveForm((f) => ({ ...f, outputQuantity: e.target.value }))
                     }
                   />
+                </div>
+                <div className="space-y-2">
+                  <Label>Output unit *</Label>
+                  <select
+                    value={approveForm.outputUnit}
+                    onChange={(e) =>
+                      setApproveForm((f) => ({ ...f, outputUnit: e.target.value as ProductUnit }))
+                    }
+                    className="w-full h-10 border rounded-md px-2 text-sm bg-white"
+                  >
+                    <option value="KG">KG</option>
+                    <option value="LTR">LTR</option>
+                    <option value="MT">MT</option>
+                  </select>
                 </div>
                 <div className="space-y-2">
                   <Label>Density</Label>
@@ -618,7 +641,7 @@ export function DistillationPanel({
                         ...f,
                         overheads: [
                           ...f.overheads,
-                          { id: `oh-${Date.now()}`, description: "", cost: "" },
+                          { id: `oh-${Date.now()}`, categoryId: "", cost: "" },
                         ],
                       }))
                     }
@@ -629,19 +652,26 @@ export function DistillationPanel({
                 </div>
                 {approveForm.overheads.map((oh, idx) => (
                   <div key={oh.id} className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                    <Input
-                      className="md:col-span-2"
-                      placeholder="Description"
-                      value={oh.description}
+                    <select
+                      className="md:col-span-2 h-10 border rounded-md px-2 text-sm bg-white"
+                      value={oh.categoryId}
                       onChange={(e) =>
                         setApproveForm((f) => ({
                           ...f,
                           overheads: f.overheads.map((x, i) =>
-                            i === idx ? { ...x, description: e.target.value } : x
+                            i === idx ? { ...x, categoryId: e.target.value } : x
                           ),
                         }))
                       }
-                    />
+                    >
+                      <option value="">Select direct expense ledger</option>
+                      {expenseLedgers.map((ledger) => (
+                        <option key={ledger.id} value={ledger.id}>
+                          {ledger.name}
+                          {ledger.journalHead?.name ? ` (${ledger.journalHead.name})` : ""}
+                        </option>
+                      ))}
+                    </select>
                     <Input
                       type="number"
                       min="0"
@@ -660,6 +690,53 @@ export function DistillationPanel({
                   </div>
                 ))}
               </div>
+
+              {(() => {
+                const materialCost = (approving.inputs || []).reduce(
+                  (sum, line) => sum + Number(line.totalCost || 0),
+                  0
+                );
+                const overheadCost = approveForm.overheads.reduce(
+                  (sum, line) => sum + (Number(line.cost) || 0),
+                  0
+                );
+                const totalCost = materialCost + overheadCost;
+                const qty = Number(approveForm.outputQuantity) || 0;
+                const unitCost = qty > 0 ? totalCost / qty : 0;
+                const basePrice = Number(approveForm.basePrice) || 0;
+                const profitPerUnit = basePrice - unitCost;
+                const profitAmount = profitPerUnit * qty;
+                const money = (value: number) =>
+                  value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                return (
+                  <div className="border rounded-lg p-3 bg-gray-50 grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
+                    <div>
+                      <p className="text-xs text-gray-500">Material cost</p>
+                      <p className="font-medium">{money(materialCost)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-500">Overhead</p>
+                      <p className="font-medium">{money(overheadCost)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-500">Total cost</p>
+                      <p className="font-medium">{money(totalCost)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-500">Unit cost</p>
+                      <p className="font-medium">{money(unitCost)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-500">Profit / unit</p>
+                      <p className="font-medium">{money(profitPerUnit)}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs text-gray-500">Profit amount</p>
+                      <p className="font-medium">{money(profitAmount)}</p>
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="space-y-2">
                 <Label>Remarks</Label>

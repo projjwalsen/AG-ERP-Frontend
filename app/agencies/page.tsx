@@ -34,6 +34,29 @@ import { metaApi } from "@/app/services/meta.service";
 import { hasModulePermission } from "@/lib/usePermissions";
 import { downloadFile } from "@/lib/download";
 import { Agency } from "@/app/types/agency";
+import { AgencyCreditListCell, CreditTermsFields } from "@/app/agencies/CreditTermsFields";
+import { GstRegistrationDetails, UnverifiedGstinNote } from "@/app/agencies/GstRegistration";
+import {
+  CreditTermsErrors,
+  CreditTermsFormState,
+  creditFieldErrorFromMessage,
+  creditLimitDetailText,
+  creditPeriodDetailText,
+  creditTermsErrorFieldId,
+  creditTermsFromAgency,
+  creditTermsPayload,
+  firstCreditTermsError,
+  validateCreditTerms,
+} from "@/lib/agency-credit";
+import {
+  agencySaveErrorMessage,
+  applyGstinForSave,
+  gstListStatus,
+  hasGstinInput,
+  sameGstin,
+  sanitizeGstinInput,
+  validateGstin,
+} from "@/lib/gstin";
 import { useRouter } from "next/navigation";
 
 const agencyTypeLabels: Record<string, string> = {
@@ -132,8 +155,22 @@ function AgenciesTab() {
     router.push("/agencies/new");
   };
 
-  const handleEditSuccess = () => {
-    window.location.reload();
+  const handleEditSuccess = (updated?: Agency) => {
+    if (updated) {
+      setAgencies((current) =>
+        current.map((agency) =>
+          agency.id === updated.id
+            ? { ...agency, ...updated, branches: updated.branches ?? agency.branches }
+            : agency
+        )
+      );
+      setSelectedAgency((current) =>
+        current && current.id === updated.id
+          ? { ...current, ...updated, branches: updated.branches ?? current.branches }
+          : current
+      );
+    }
+    fetchAgencies(currentPage, searchTerm, selectedType);
   };
 
   const handleEdit = (agency: Agency) => {
@@ -327,6 +364,7 @@ function AgenciesTab() {
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Type</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Contact</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Location</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Credit terms</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Status</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Actions</th>
                   </tr>
@@ -342,7 +380,19 @@ function AgenciesTab() {
                           <div>
                             <p className="font-medium text-gray-900">{agency.name}</p>
                             {agency.gstin && (
-                              <p className="text-xs text-gray-500 font-mono">{agency.gstin}</p>
+                              <div className="mt-0.5 flex items-center gap-1.5">
+                                <p className="text-xs text-gray-500 font-mono">{agency.gstin}</p>
+                                {gstListStatus(agency) === "Active" && (
+                                  <Badge variant="success" className="px-1.5 py-0 text-[10px] leading-4">
+                                    Active
+                                  </Badge>
+                                )}
+                                {gstListStatus(agency) === "Not verified" && (
+                                  <Badge variant="warning" className="px-1.5 py-0 text-[10px] leading-4">
+                                    Not verified
+                                  </Badge>
+                                )}
+                              </div>
                             )}
                           </div>
                         </div>
@@ -376,6 +426,9 @@ function AgenciesTab() {
                             {agency.city}, {agency.state}
                           </div>
                         )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <AgencyCreditListCell agency={agency} />
                       </td>
                       <td className="px-4 py-3">
                         <Badge variant={agency.isActive ? "success" : "error"} className={agency.isActive ? "bg-green-100 text-green-700" : "bg-red-100 text-red-700"}>
@@ -748,39 +801,48 @@ function EditAgencyModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (updated?: Agency) => void;
   agency: Agency;
 }) {
   const { addToast } = useToast();
   const [loading, setLoading] = React.useState(false);
   const [showConfirm, setShowConfirm] = React.useState(false);
+  const [gstinError, setGstinError] = React.useState("");
   const [states, setStates] = React.useState<{ name: string; isoCode: string; stateCode: string }[]>([]);
   const [form, setForm] = React.useState<UpdateAgencyPayload>({});
+  const [credit, setCredit] = React.useState<CreditTermsFormState>(() =>
+    creditTermsFromAgency(agency)
+  );
+  const [creditErrors, setCreditErrors] = React.useState<CreditTermsErrors>({});
 
   React.useEffect(() => {
     fetchStates();
   }, []);
 
   React.useEffect(() => {
-    if (agency) {
-      setForm({
-        name: agency.name,
-        type: agency.type,
-        gstin: agency.gstin || "",
-        contactPerson: agency.contactPerson || "",
-        mobileNumber: agency.mobileNumber || "",
-        email: agency.email || "",
-        addressLine1: agency.addressLine1 || "",
-        addressLine2: agency.addressLine2 || "",
-        city: agency.city || "",
-        state: agency.state || "",
-        stateCode: agency.stateCode || "",
-        pinCode: agency.pinCode || "",
-        panNo: agency.panNo || "",
-        isTdsApplicable: agency.isTdsApplicable === true,
-        isTcsApplicable: agency.isTcsApplicable === true,
-      });
-    }
+    if (!agency) return;
+    setForm({
+      name: agency.name,
+      type: agency.type,
+      gstin: agency.gstin || "",
+      contactPerson: agency.contactPerson || "",
+      mobileNumber: agency.mobileNumber || "",
+      email: agency.email || "",
+      addressLine1: agency.addressLine1 || "",
+      addressLine2: agency.addressLine2 || "",
+      city: agency.city || "",
+      state: agency.state || "",
+      stateCode: agency.stateCode || "",
+      pinCode: agency.pinCode || "",
+      panNo: agency.panNo || "",
+      isTdsApplicable: agency.isTdsApplicable === true,
+      isTcsApplicable: agency.isTcsApplicable === true,
+    });
+    setCredit(creditTermsFromAgency(agency));
+    setCreditErrors({});
+    setGstinError("");
+    setShowConfirm(false);
+    setLoading(false);
   }, [agency, open]);
 
   const fetchStates = async () => {
@@ -803,33 +865,91 @@ function EditAgencyModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     if (!form.name || !form.type) {
       addToast("Name and type are required", "error");
       return;
     }
+    const nextGstinError = validateGstin(form.gstin);
+    if (nextGstinError) {
+      setGstinError(nextGstinError);
+      addToast(nextGstinError, "error");
+      document.getElementById("edit-gstin")?.focus();
+      return;
+    }
+    setGstinError("");
+    const nextCreditErrors = validateCreditTerms(credit);
+    setCreditErrors(nextCreditErrors);
+    if (rejectCreditTerms(nextCreditErrors)) return;
     setShowConfirm(true);
   };
 
+  const rejectCreditTerms = (nextCreditErrors: CreditTermsErrors) => {
+    const creditMessage = firstCreditTermsError(nextCreditErrors);
+    if (!creditMessage) return false;
+    addToast(creditMessage, "error");
+    const fieldId = creditTermsErrorFieldId("edit-credit", nextCreditErrors);
+    if (fieldId) document.getElementById(fieldId)?.focus();
+    return true;
+  };
+
+  const showCreditApiError = (message: string) => {
+    const fieldErrors = creditFieldErrorFromMessage(message);
+    if (!fieldErrors.creditPeriodDays && !fieldErrors.creditLimit) return;
+    setCreditErrors((prev) => ({ ...prev, ...fieldErrors }));
+    const fieldId = creditTermsErrorFieldId("edit-credit", fieldErrors);
+    if (fieldId) document.getElementById(fieldId)?.focus();
+  };
+
   const handleConfirmUpdate = async () => {
-    setShowConfirm(false);
+    if (loading) return;
+    const nextGstinError = validateGstin(form.gstin);
+    if (nextGstinError) {
+      setGstinError(nextGstinError);
+      setShowConfirm(false);
+      addToast(nextGstinError, "error");
+      return;
+    }
+    const nextCreditErrors = validateCreditTerms(credit);
+    setCreditErrors(nextCreditErrors);
+    if (rejectCreditTerms(nextCreditErrors)) {
+      setShowConfirm(false);
+      return;
+    }
+    const gstinSubmitted = hasGstinInput(form.gstin);
+    if (!gstinSubmitted) setShowConfirm(false);
     setLoading(true);
     try {
-      const response = await agencyApi.update(agency.id, form);
+      const response = await agencyApi.update(agency.id, {
+        ...applyGstinForSave(form, form.gstin, agency.gstin),
+        ...creditTermsPayload(credit),
+      });
       if (response.success) {
         addToast("Agency updated successfully", "success");
-        onSuccess();
+        onSuccess(response.data?.agency);
+        onClose();
       } else {
-        addToast(response.message || "Failed to update agency", "error");
+        const message = agencySaveErrorMessage(response, gstinSubmitted, "Failed to update agency");
+        addToast(message, "error");
+        showCreditApiError(message);
+        setShowConfirm(false);
         setLoading(false);
       }
-    } catch (err: any) {
-      addToast(err?.message || "Failed to update agency", "error");
+    } catch (err: unknown) {
+      const message = agencySaveErrorMessage(err, gstinSubmitted, "Failed to update agency");
+      addToast(message, "error");
+      showCreditApiError(message);
+      setShowConfirm(false);
       setLoading(false);
     }
   };
 
+  const verifying = loading && hasGstinInput(form.gstin);
+  const enteredGstin = form.gstin === undefined ? agency.gstin : form.gstin;
+  const gstinUnchanged = sameGstin(enteredGstin, agency.gstin);
+
   return (
-    <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
+    <Dialog open={open} onOpenChange={(isOpen) => !isOpen && !loading && onClose()}>
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -902,9 +1022,17 @@ function EditAgencyModal({
               <Input
                 id="edit-gstin"
                 value={form.gstin || ""}
-                onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
+                onChange={(e) => {
+                  const gstin = sanitizeGstinInput(e.target.value);
+                  setForm((prev) => ({ ...prev, gstin }));
+                  if (gstinError || gstin.length === 15) setGstinError(validateGstin(gstin));
+                }}
+                onBlur={(e) => setGstinError(validateGstin(sanitizeGstinInput(e.target.value)))}
+                error={gstinError || undefined}
+                aria-invalid={Boolean(gstinError)}
                 className="font-mono uppercase"
               />
+              {gstinUnchanged && !agency.gstVerifiedAt && <UnverifiedGstinNote />}
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-panNo">PAN Number</Label>
@@ -927,6 +1055,8 @@ function EditAgencyModal({
               />
             </div>
           </div>
+
+          {gstinUnchanged && <GstRegistrationDetails agency={agency} />}
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
@@ -1008,6 +1138,14 @@ function EditAgencyModal({
             </div>
           </div>
 
+          <CreditTermsFields
+            idPrefix="edit-credit"
+            value={credit}
+            onChange={setCredit}
+            errors={creditErrors}
+            onErrorsChange={setCreditErrors}
+          />
+
           {showConfirm && (
             <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
               <Card className="max-w-sm w-full mx-4">
@@ -1024,8 +1162,12 @@ function EditAgencyModal({
                     Are you sure you want to update agency <span className="font-semibold text-gray-900">{form.name}</span>?
                   </p>
                   <div className="flex justify-end gap-2">
-                    <Button variant="outline" onClick={() => setShowConfirm(false)}>Cancel</Button>
-                    <Button onClick={handleConfirmUpdate} loading={loading}>Yes, Update</Button>
+                    <Button type="button" variant="outline" onClick={() => setShowConfirm(false)} disabled={loading}>
+                      Cancel
+                    </Button>
+                    <Button type="button" onClick={handleConfirmUpdate} loading={loading} disabled={loading}>
+                      {verifying ? "Verifying GSTIN…" : "Yes, Update"}
+                    </Button>
                   </div>
                 </CardContent>
               </Card>
@@ -1033,8 +1175,10 @@ function EditAgencyModal({
           )}
 
           <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit">Update Agency</Button>
+            <Button type="button" variant="outline" onClick={onClose} disabled={loading}>Cancel</Button>
+            <Button type="submit" loading={verifying} disabled={loading}>
+              {verifying ? "Verifying GSTIN…" : "Update Agency"}
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>
@@ -1053,7 +1197,7 @@ function ViewAgencyModal({
 }) {
   return (
     <Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Briefcase className="h-5 w-5 text-blue-600" />
@@ -1086,11 +1230,14 @@ function ViewAgencyModal({
           </div>
 
           {agency.gstin && (
-            <div>
+            <div className="space-y-1">
               <p className="text-xs text-gray-500 uppercase">GSTIN</p>
               <p className="font-mono text-sm text-gray-700">{agency.gstin}</p>
+              {!agency.gstVerifiedAt && <UnverifiedGstinNote />}
             </div>
           )}
+
+          <GstRegistrationDetails agency={agency} />
 
           {agency.panNo && (
             <div>
@@ -1107,6 +1254,20 @@ function ViewAgencyModal({
             <div>
               <p className="text-xs text-gray-500 uppercase">TCS available</p>
               <p className="text-sm text-gray-700">{agency.isTcsApplicable ? "Yes" : "No"}</p>
+            </div>
+          </div>
+
+          <div>
+            <p className="text-xs text-gray-500 uppercase mb-2">Credit terms</p>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <p className="text-xs text-gray-500">Credit period</p>
+                <p className="text-sm text-gray-700">{creditPeriodDetailText(agency)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500">Credit limit</p>
+                <p className="text-sm text-gray-700">{creditLimitDetailText(agency)}</p>
+              </div>
             </div>
           </div>
 

@@ -655,7 +655,12 @@ function MovementTableRow({ movement }: { movement: ProductLedgerEntry }) {
         {debitQty}
       </td>
       <td className="px-4 py-3 text-right text-sm font-semibold text-gray-900 whitespace-nowrap">
-        {formatQty(movement.runningStockKG)}
+        {movement.runningStockKG === null || movement.runningStockKG === undefined
+          ? "—"
+          : Number(movement.runningStockKG).toLocaleString(undefined, {
+              minimumFractionDigits: 3,
+              maximumFractionDigits: 3,
+            })}
         <span className="ml-1 text-[10px] text-gray-400 font-normal">{movement.unit || "KG"}</span>
       </td>
     </tr>

@@ -148,7 +148,7 @@ export interface Agency {
   id: string;
   name: string;
   type: "CLIENT" | "VENDOR" | "BOTH";
-  gstin?: string;
+  gstin?: string | null;
   contactPerson?: string;
   mobileNumber?: string;
   email?: string;
