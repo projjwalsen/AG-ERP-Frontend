@@ -25,6 +25,8 @@ export interface CreateAgencyPayload {
   stateCode?: string;
   pinCode?: string;
   panNo?: string;
+  isTdsApplicable?: boolean | null;
+  isTcsApplicable?: boolean | null;
   branches?: { branchId: string; openingBalance?: number }[];
 }
 
@@ -42,6 +44,8 @@ export interface UpdateAgencyPayload {
   stateCode?: string;
   pinCode?: string;
   panNo?: string;
+  isTdsApplicable?: boolean | null;
+  isTcsApplicable?: boolean | null;
   branches?: { branchId: string; openingBalance?: number }[];
 }
 

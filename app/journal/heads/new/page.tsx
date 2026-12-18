@@ -174,57 +174,49 @@ export default function NewJournalHeadPage() {
 
               {form.headType === "PARENT" && (
                 <div className="space-y-2">
-                  <Label>Type</Label>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                    {GROUP_TYPES.map((groupType) => {
-                      const active = form.groupType === groupType;
-                      return (
-                        <button
-                          key={groupType}
-                          type="button"
-                          disabled={loading}
-                          onClick={() =>
-                            setForm({
-                              ...form,
-                              groupType: active ? null : groupType,
-                            })
-                          }
-                          className={
-                            "h-10 rounded-lg border text-sm font-medium transition-colors " +
-                            (active
-                              ? "border-indigo-500 bg-indigo-50 text-indigo-700"
-                              : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50")
-                          }
-                        >
-                          {groupType}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <Label htmlFor="group-type">Type</Label>
+                  <select
+                    id="group-type"
+                    value={form.groupType ?? ""}
+                    onChange={(event) =>
+                      setForm({
+                        ...form,
+                        groupType: (event.target.value || null) as JournalGroupType | null,
+                      })
+                    }
+                    className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
+                    disabled={loading}
+                  >
+                    <option value="">Select type</option>
+                    {GROUP_TYPES.map((groupType) => (
+                      <option key={groupType} value={groupType}>
+                        {groupType}
+                      </option>
+                    ))}
+                  </select>
                   <p className="text-xs text-gray-500">
-                    Optional. Shown only for primary groups.
+                    Optional. Applies to primary groups only.
                   </p>
                 </div>
               )}
 
-              <div className="space-y-2">
-                <Label htmlFor="group-parent">Primary Group</Label>
-                <DataSelect
-                  id="group-parent"
-                  value={form.parentId ?? ""}
-                  onChange={(value) => setForm({ ...form, parentId: value || null })}
-                  placeholder={loadingHeads ? "Loading groups..." : "Select primary group"}
-                  searchable
-                  clearable
-                  disablePortal
-                  panelClassName="w-full"
-                  options={parentOptions}
-                  disabled={loading || loadingHeads || form.headType === "PARENT"}
-                />
-                <p className="text-xs text-gray-500">
-                  Primary groups do not need a parent. Select one when creating a secondary group.
-                </p>
-              </div>
+              {form.headType === "SUBHEAD" && (
+                <div className="space-y-2">
+                  <Label htmlFor="group-parent">Primary Group *</Label>
+                  <DataSelect
+                    id="group-parent"
+                    value={form.parentId ?? ""}
+                    onChange={(value) => setForm({ ...form, parentId: value || null })}
+                    placeholder={loadingHeads ? "Loading groups..." : "Select primary group"}
+                    searchable
+                    clearable
+                    disablePortal
+                    panelClassName="w-full"
+                    options={parentOptions}
+                    disabled={loading || loadingHeads}
+                  />
+                </div>
+              )}
             </CardContent>
           </Card>
 

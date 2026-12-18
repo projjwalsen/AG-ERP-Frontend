@@ -22,6 +22,7 @@ import {
   AlertCircle,
   Info,
   Lock,
+  Landmark,
 } from "lucide-react";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import {
@@ -36,7 +37,9 @@ import {
   Transaction,
   TransactionDirection,
   requiredReferenceField,
+  requiresBankAccount,
 } from "@/app/types/transaction";
+import { bankApi, type BankAccount } from "@/app/services/bank.service";
 import { StatusBadge } from "./StatusBadge";
 import { AgencyBalanceStrip, BalanceMetric } from "./AgencyBalanceStrip";
 
@@ -58,6 +61,7 @@ export interface AuthenticationEdit {
   settlementType: SettlementType;
   paymentThrough: PaymentThrough;
   paymentMode: PaymentMode;
+  bankAccountId: string;
   transactionRefNo: string;
   referenceNo: string;
   amount: number;
@@ -133,6 +137,8 @@ export function AuthenticationModal({
   loading,
 }: AuthenticationModalProps) {
   const [confirmOpen, setConfirmOpen] = React.useState<boolean>(false);
+  const [bankAccounts, setBankAccounts] = React.useState<BankAccount[]>([]);
+  const [bankAccountsLoading, setBankAccountsLoading] = React.useState(false);
   // Editable reconciliation state. Initialised from the transaction row
   // every time the modal opens, so reopening a different transaction
   // resets the form.
@@ -158,12 +164,38 @@ export function AuthenticationModal({
       paymentThrough:
         (transaction.paymentThrough as PaymentThrough) ?? "CASH",
       paymentMode: transaction.paymentMode,
+      bankAccountId: transaction.bankAccountId ?? "",
       transactionRefNo: transaction.transactionRefNo ?? "",
       referenceNo: transaction.referenceNo ?? "",
       amount: transaction.amount,
       remarks: transaction.remarks ?? "",
     });
   }, [open, transaction]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const branchId = transaction?.branchId;
+    if (!open || !branchId) {
+      setBankAccounts([]);
+      return;
+    }
+    setBankAccountsLoading(true);
+    bankApi
+      .getByBranch(branchId)
+      .then((res) => {
+        if (cancelled) return;
+        setBankAccounts(res.success && res.data ? res.data : []);
+      })
+      .catch(() => {
+        if (!cancelled) setBankAccounts([]);
+      })
+      .finally(() => {
+        if (!cancelled) setBankAccountsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, transaction?.branchId]);
 
   // Tell the parent to (re)fetch outstanding whenever the agency in scope
   // changes — either because the manager picked a new one for a SUSPENSE
@@ -293,6 +325,10 @@ export function AuthenticationModal({
         !edit.referenceNo.trim()
       ) {
         e.referenceNo = "Reference No is required for Cheque / DD";
+      }
+      if (requiresBankAccount(edit.paymentThrough) && !edit.bankAccountId) {
+        e.bankAccountId =
+          "Select the bank account this payment was made through";
       }
     }
     if (!(edit.amount > 0)) {
@@ -589,15 +625,18 @@ export function AuthenticationModal({
                           id="auth-paymentThrough"
                           value={edit.paymentThrough}
                           onChange={(e) =>
-                            setEdit((s) =>
-                              s
-                                ? {
-                                    ...s,
-                                    paymentThrough: e.target
-                                      .value as PaymentThrough,
-                                  }
-                                : s
-                            )
+                            setEdit((s) => {
+                              if (!s) return s;
+                              const paymentThrough = e.target
+                                .value as PaymentThrough;
+                              return {
+                                ...s,
+                                paymentThrough,
+                                bankAccountId: requiresBankAccount(paymentThrough)
+                                  ? s.bankAccountId
+                                  : "",
+                              };
+                            })
                           }
                           className="flex h-9 w-full border border-gray-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-green-500"
                           required
@@ -642,6 +681,46 @@ export function AuthenticationModal({
                         </select>
                       </div>
                     </div>
+
+                    {requiresBankAccount(edit.paymentThrough) && (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="auth-bankAccount" className="flex items-center gap-1.5">
+                          <Landmark className="h-3.5 w-3.5 text-blue-600" />
+                          Bank Account
+                          <span className="text-red-500 ml-0.5">*</span>
+                        </Label>
+                        <select
+                          id="auth-bankAccount"
+                          value={edit.bankAccountId}
+                          onChange={(e) =>
+                            setEdit((s) =>
+                              s ? { ...s, bankAccountId: e.target.value } : s
+                            )
+                          }
+                          className="flex h-9 w-full border border-gray-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                          disabled={bankAccountsLoading}
+                          required
+                        >
+                          <option value="">
+                            {bankAccountsLoading
+                              ? "Loading bank accounts…"
+                              : bankAccounts.length === 0
+                              ? "No bank accounts for this branch"
+                              : "Select bank account"}
+                          </option>
+                          {bankAccounts.map((acc) => (
+                            <option key={acc.id} value={acc.id}>
+                              {acc.bankName} — {acc.accountNumber}
+                            </option>
+                          ))}
+                        </select>
+                        {errors.bankAccountId && (
+                          <p className="text-xs text-red-500">
+                            {errors.bankAccountId}
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="space-y-1.5">

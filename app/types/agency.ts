@@ -25,6 +25,8 @@ export interface Agency {
   stateCode?: string;
   pinCode?: string;
   panNo?: string;
+  isTdsApplicable?: boolean | null;
+  isTcsApplicable?: boolean | null;
   isActive: boolean;
   branches?: AgencyBranch[];
   createdAt?: string;

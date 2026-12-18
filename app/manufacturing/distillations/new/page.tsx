@@ -211,7 +211,7 @@ export default function NewDistillationPage() {
                 <Label>Branch *</Label>
                 <DataSelect
                   value={branchId}
-                  onValueChange={(v) => {
+                  onChange={(v) => {
                     setBranchId(v);
                     setMaterials((rows) =>
                       rows.map((r) => ({ ...r, batchId: "", batches: [] }))
@@ -286,7 +286,7 @@ export default function NewDistillationPage() {
                         <Label>Product *</Label>
                         <DataSelect
                           value={row.productId}
-                          onValueChange={(v) => {
+                          onChange={(v) => {
                             setMaterials((rows) =>
                               rows.map((r) =>
                                 r.id === row.id ? { ...r, productId: v, batchId: "" } : r
@@ -302,7 +302,7 @@ export default function NewDistillationPage() {
                         <Label>Batch *</Label>
                         <DataSelect
                           value={row.batchId}
-                          onValueChange={(v) =>
+                          onChange={(v) =>
                             setMaterials((rows) =>
                               rows.map((r) => (r.id === row.id ? { ...r, batchId: v } : r))
                             )

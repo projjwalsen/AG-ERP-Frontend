@@ -59,6 +59,8 @@ export default function NewAgencyPage() {
     stateCode: "",
     pinCode: "",
     panNo: "",
+    isTdsApplicable: false,
+    isTcsApplicable: false,
     branches: [],
   });
 
@@ -177,6 +179,37 @@ export default function NewAgencyPage() {
                   <option value="VENDOR">Vendor</option>
                   <option value="CLIENT">Client</option>
                   <option value="BOTH">Both</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="isTdsApplicable">Is TDS available</Label>
+                <select
+                  id="isTdsApplicable"
+                  value={form.isTdsApplicable ? "yes" : "no"}
+                  onChange={(e) =>
+                    setForm({ ...form, isTdsApplicable: e.target.value === "yes" })
+                  }
+                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
+                >
+                  <option value="yes">Yes</option>
+                  <option value="no">No</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="isTcsApplicable">Is TCS available</Label>
+                <select
+                  id="isTcsApplicable"
+                  value={form.isTcsApplicable ? "yes" : "no"}
+                  onChange={(e) =>
+                    setForm({ ...form, isTcsApplicable: e.target.value === "yes" })
+                  }
+                  className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
+                >
+                  <option value="yes">Yes</option>
+                  <option value="no">No</option>
                 </select>
               </div>
             </div>

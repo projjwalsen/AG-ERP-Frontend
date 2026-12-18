@@ -658,6 +658,13 @@ export default function TransactionDetailsPage() {
                 mono
               />
             )}
+            {txn.bankAccount && (
+              <InfoRow
+                label="Bank Account"
+                value={`${txn.bankAccount.bankName} — ${txn.bankAccount.accountNumber}`}
+                icon={Banknote}
+              />
+            )}
           </div>
         </SectionCard>
 

@@ -156,7 +156,7 @@ function WastageEditor({
           {row.mode === "existing" ? (
             <DataSelect
               value={row.productId}
-              onValueChange={(v) =>
+              onChange={(v) =>
                 setRows((all) => all.map((x, i) => (i === idx ? { ...x, productId: v } : x)))
               }
               options={productOptions}
