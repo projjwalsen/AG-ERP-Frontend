@@ -120,6 +120,18 @@ export const PAYMENT_THROUGH_OPTIONS: { value: PaymentThrough; label: string }[]
   { value: "BANK_DEPOSIT", label: "Bank Deposit" },
 ];
 
+/** Cash and bank deposit are collected in person, so the mode is offline. */
+export function forcesOfflinePaymentMode(paymentThrough?: string | null) {
+  return paymentThrough === "CASH" || paymentThrough === "BANK_DEPOSIT";
+}
+
+export function paymentModeForThrough(
+  paymentThrough: string | null | undefined,
+  paymentMode: PaymentMode
+): PaymentMode {
+  return forcesOfflinePaymentMode(paymentThrough) ? "OFFLINE" : paymentMode;
+}
+
 /** Online, RTGS, cheque, and every other non-cash instrument. */
 export function requiresBankAccount(pt?: string | null): boolean {
   return Boolean(pt && pt !== "CASH");
@@ -447,6 +459,27 @@ export interface OrderAdvanceSummary {
   unappliedAdvances: number;
   remainingAfterAdvance: number;
   advances: OrderAdvanceSummaryItem[];
+}
+
+export interface ApplicableAdvanceLine {
+  id: string;
+  transactionNo: string;
+  advanceRefNo?: string | null;
+  amount: number;
+  unappliedAmount: number;
+  applyAmount: number;
+  purchaseOrderId?: string | null;
+  salesOrderId?: string | null;
+  transactionDate?: string | null;
+}
+
+export interface ApplicableAdvancePreview {
+  applyAdvance: boolean;
+  invoiceTotal: number;
+  availableAmount: number;
+  adjustedAmount: number;
+  payableByOtherMode: number;
+  advances: ApplicableAdvanceLine[];
 }
 
 /**

@@ -1,5 +1,7 @@
 // Sales Types - matches backend API contract
 
+import type { ApplicableAdvancePreview } from "./transaction";
+
 export type SalesStatus = "PENDING" | "APPROVED" | "REJECTED";
 export type ProductUnit = "KG" | "LTR" | "MT";
 
@@ -32,13 +34,19 @@ export interface SalesItemBatch {
 export interface SalesItem {
   id: string;
   saleId: string;
-  productId: string;
-  product?: SalesItemProduct;
-  batchId: string;
-  batch?: SalesItemBatch;
+  productId?: string | null;
+  product?: SalesItemProduct | null;
+  assetName?: string | null;
+  ledgerId?: string | null;
+  ledger?: { id: string; name: string } | null;
+  batchId?: string | null;
+  batch?: SalesItemBatch | null;
   quantity: string;
-  unit: ProductUnit;
+  unit: ProductUnit | "NOS";
   sellingPrice?: string;
+  gstPercent?: string | number;
+  gstAmount?: string | number;
+  taxableAmount?: string | number;
   createdAt: string;
   totalAmount: number;
 }
@@ -92,6 +100,11 @@ export interface Sales {
   branch?: SalesBranch;
   items: SalesItem[];
   status: SalesStatus;
+  advanceAdjustment?: ApplicableAdvancePreview | null;
+  isTdsApplicable?: boolean | null;
+  tdsAmount?: string | number | null;
+  isTcsApplicable?: boolean | null;
+  tcsAmount?: string | number | null;
   remarks?: string;
   approvedById?: string;
   approvedBy?: SalesUser;

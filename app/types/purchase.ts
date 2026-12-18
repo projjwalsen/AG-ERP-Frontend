@@ -1,7 +1,9 @@
 // Purchase Types - matches backend API contract
 
+import type { ApplicableAdvancePreview } from "./transaction";
+
 export type PurchaseStatus = "PENDING" | "APPROVED" | "REJECTED";
-export type ProductUnit = "KG" | "LTR" | "MT";
+export type ProductUnit = "KG" | "LTR" | "MT" | "NOS";
 
 export interface PurchaseItemProduct {
   id: string;
@@ -21,8 +23,11 @@ export interface PurchaseItemProduct {
 export interface PurchaseItem {
   id: string;
   purchaseId: string;
-  productId: string;
-  product?: PurchaseItemProduct;
+  productId?: string | null;
+  product?: PurchaseItemProduct | null;
+  assetName?: string | null;
+  ledgerId?: string | null;
+  ledger?: { id: string; name: string } | null;
   batchId: string | null;
   batchNo: string;
   quantity: string | number;
@@ -87,6 +92,11 @@ export interface Purchase {
   subtotalAmount?: string | number;
   totalGSTAmount?: string | number;
   grandTotal?: string | number;
+  advanceAdjustment?: ApplicableAdvancePreview | null;
+  isTdsApplicable?: boolean | null;
+  tdsAmount?: string | number | null;
+  isTcsApplicable?: boolean | null;
+  tcsAmount?: string | number | null;
   status: PurchaseStatus;
   remarks?: string;
   approvedById?: string;

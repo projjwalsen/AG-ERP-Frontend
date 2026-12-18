@@ -32,6 +32,8 @@ import {
   PaymentMode,
   PaymentThrough,
   PAYMENT_THROUGH_OPTIONS,
+  forcesOfflinePaymentMode,
+  paymentModeForThrough,
   SETTLEMENT_TYPE_OPTIONS,
   SettlementType,
   Transaction,
@@ -163,7 +165,10 @@ export function AuthenticationModal({
           : "INVOICE_TO_INVOICE"),
       paymentThrough:
         (transaction.paymentThrough as PaymentThrough) ?? "CASH",
-      paymentMode: transaction.paymentMode,
+      paymentMode: paymentModeForThrough(
+        transaction.paymentThrough,
+        transaction.paymentMode
+      ),
       bankAccountId: transaction.bankAccountId ?? "",
       transactionRefNo: transaction.transactionRefNo ?? "",
       referenceNo: transaction.referenceNo ?? "",
@@ -632,6 +637,10 @@ export function AuthenticationModal({
                               return {
                                 ...s,
                                 paymentThrough,
+                                paymentMode: paymentModeForThrough(
+                                  paymentThrough,
+                                  s.paymentMode
+                                ),
                                 bankAccountId: requiresBankAccount(paymentThrough)
                                   ? s.bankAccountId
                                   : "",
@@ -661,7 +670,11 @@ export function AuthenticationModal({
                         </Label>
                         <select
                           id="auth-paymentMode"
-                          value={edit.paymentMode}
+                          value={
+                            forcesOfflinePaymentMode(edit.paymentThrough)
+                              ? "OFFLINE"
+                              : edit.paymentMode
+                          }
                           onChange={(e) =>
                             setEdit((s) =>
                               s
@@ -673,7 +686,8 @@ export function AuthenticationModal({
                                 : s
                             )
                           }
-                          className="flex h-9 w-full border border-gray-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                          disabled={forcesOfflinePaymentMode(edit.paymentThrough)}
+                          className="flex h-9 w-full border border-gray-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-green-500 disabled:bg-gray-50 disabled:text-gray-600"
                           required
                         >
                           <option value="ONLINE">Online</option>

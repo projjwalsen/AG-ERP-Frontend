@@ -1,7 +1,9 @@
 import type { ProductUnit } from "./product";
+import type { OrderAdvanceSummary } from "./transaction";
 import type { PurchaseAgency, PurchaseBranch, PurchaseUser } from "./purchase";
 
 export type PurchaseOrderStatus = "PENDING" | "APPROVED" | "REJECTED";
+export type OrderLineType = "INVENTORY" | "ASSET";
 
 export interface PurchaseOrderItemProduct {
   id: string;
@@ -15,11 +17,28 @@ export interface PurchaseOrderItemProduct {
   isActive?: boolean;
 }
 
+export interface PurchaseOrderLedgerRef {
+  id: string;
+  name: string;
+  category?: string;
+}
+
+export interface PurchaseOrderGroupRef {
+  id: string;
+  name: string;
+}
+
 export interface PurchaseOrderItem {
   id: string;
   purchaseOrderId: string;
-  productId: string;
-  product?: PurchaseOrderItemProduct;
+  productId?: string | null;
+  product?: PurchaseOrderItemProduct | null;
+  assetName?: string | null;
+  ledgerId?: string | null;
+  ledger?: PurchaseOrderLedgerRef | null;
+  ledgerGroup?: PurchaseOrderGroupRef | null;
+  ledgerSubGroup?: PurchaseOrderGroupRef | null;
+  ledgerCategory?: string | null;
   quantity: string | number;
   unit: ProductUnit;
   purchasePrice: string | number;
@@ -51,6 +70,7 @@ export interface PurchaseOrder {
   igstAmount?: string | number;
   grandTotal?: string | number;
   remarks?: string | null;
+  orderType?: OrderLineType | null;
   status: PurchaseOrderStatus;
   createdById?: string;
   createdBy?: PurchaseUser;
@@ -60,6 +80,7 @@ export interface PurchaseOrder {
   rejectedAt?: string | null;
   rejectionRemarks?: string | null;
   items: PurchaseOrderItem[];
+  advanceSummary?: OrderAdvanceSummary;
   purchases?: PurchaseOrderLinkedPurchase[];
   createdAt: string;
   updatedAt?: string;

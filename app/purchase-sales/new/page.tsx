@@ -27,7 +27,10 @@ import { Agency } from "@/app/types/agency";
 import { Product } from "@/app/types/product";
 import { Branch } from "@/app/types/branch";
 import { useRouter } from "next/navigation";
-import { AdvanceSummaryCard } from "@/app/transactions/components/AdvanceSummaryCard";
+import { ApplyAdvanceChoice } from "@/app/transactions/components/ApplyAdvanceChoice";
+import { InvoiceAdvanceNote } from "@/app/transactions/components/InvoiceAdvanceNote";
+import { transactionApi } from "@/app/services/transaction.service";
+import type { ApplicableAdvancePreview } from "@/app/types/transaction";
 import { FileDropzone } from "@/components/ui/file-dropzone";
 
 interface PurchaseItem {
@@ -37,9 +40,10 @@ interface PurchaseItem {
   hsnNo?: string | null;
   batchNo: string;
   quantity: number;
-  unit: "KG" | "LTR" | "MT";
+  unit: "KG" | "LTR" | "MT" | "NOS";
   purchasePrice: number;
   gst: number | null;
+  assetName?: string;
 }
 
 const emptyTransport: PurchaseTransportDetails = {
@@ -119,10 +123,13 @@ export default function NewPurchasePage() {
   const [agencies, setAgencies] = React.useState<Agency[]>([]);
   const [products, setProducts] = React.useState<Product[]>([]);
   const [branches, setBranches] = React.useState<Branch[]>([]);
-  const [purchaseOrders, setPurchaseOrders] = React.useState<{ id: string; poNo: string; poDate?: string; agency?: { name?: string } }[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = React.useState<{ id: string; poNo: string; poDate?: string; orderType?: string | null; agency?: { name?: string } }[]>([]);
   const [selectedPurchaseOrderId, setSelectedPurchaseOrderId] = React.useState("");
   const [invoiceEntry, setInvoiceEntry] = React.useState<PurchaseOrderInvoiceEntry | null>(null);
   const [invoiceEntryLoading, setInvoiceEntryLoading] = React.useState(false);
+  const [applyAdvance, setApplyAdvance] = React.useState(false);
+  const [advancePreview, setAdvancePreview] = React.useState<ApplicableAdvancePreview | null>(null);
+  const [advancePreviewLoading, setAdvancePreviewLoading] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
   const [attachmentFile, setAttachmentFile] = React.useState<File | null>(null);
 
@@ -168,6 +175,7 @@ export default function NewPurchasePage() {
   const [items, setItems] = React.useState<PurchaseItem[]>([]);
 
   const isRcmPurchase = voucherType === "RCM_PURCHASE";
+  const isAssetPurchase = !isRcmPurchase && invoiceEntry?.orderType === "ASSET";
   const requiresPurchaseOrder = !isRcmPurchase;
   // RCM purchases never use a PO — agency/branch are chosen manually.
   const canSelectPartyManually = isRcmPurchase;
@@ -273,17 +281,19 @@ export default function NewPurchasePage() {
         purchaseOrderNo: entry.poNo,
         purchaseOrderDate: formatDateInput(entry.poDate),
       }));
+      const assetOrder = entry.orderType === "ASSET";
       setItems(
         entry.items.map((item) => ({
           id: item.purchaseOrderItemId,
-          productId: item.productId,
-          productName: item.productName,
-          hsnNo: item.hsnNo,
-          batchNo: item.batchNo || "",
+          productId: assetOrder ? "" : item.productId || "",
+          productName: item.assetName || item.productName,
+          assetName: item.assetName || undefined,
+          hsnNo: assetOrder ? null : item.hsnNo,
+          batchNo: assetOrder ? "" : item.batchNo || "",
           quantity: Number(item.quantity) || 0,
-          unit: item.unit as PurchaseItem["unit"],
+          unit: (assetOrder ? "NOS" : item.unit) as PurchaseItem["unit"],
           purchasePrice: Number(item.purchasePrice) || 0,
-          gst: Number(item.gstPercent) || null,
+          gst: item.gstPercent == null ? null : Number(item.gstPercent),
         }))
       );
     } catch (err: unknown) {
@@ -363,7 +373,11 @@ export default function NewPurchasePage() {
     const validItems = items.filter(
       (item) => item.productId && item.batchNo && item.quantity && item.purchasePrice
     );
-    if (!isRcmPurchase && validItems.length === 0) {
+    if (isAssetPurchase && items.length === 0) {
+      addToast("Selected purchase order has no asset lines", "error");
+      return;
+    }
+    if (!isRcmPurchase && !isAssetPurchase && validItems.length === 0) {
       addToast("Please add at least one valid product item", "error");
       return;
     }
@@ -396,6 +410,7 @@ export default function NewPurchasePage() {
           otherReference: formData.otherReference.trim() || undefined,
           roundOffAmount: summaryTotals.roundOff,
           remarks: formData.remarks.trim() || undefined,
+          applyAdvance: isRcmPurchase ? false : applyAdvance,
           isTdsApplicable:
             taxFlags.isTdsApplicable === "" ? null : taxFlags.isTdsApplicable === "yes",
           tdsPercent:
@@ -415,7 +430,9 @@ export default function NewPurchasePage() {
           transport: compactTransport$1,
           items: isRcmPurchase
             ? []
-            : validItems.map((item) => ({
+            : isAssetPurchase
+              ? undefined
+              : validItems.map((item) => ({
                 productId: item.productId,
                 batchNo: item.batchNo.trim(),
                 quantity: item.quantity,
@@ -481,7 +498,13 @@ export default function NewPurchasePage() {
     let sgstAmount = 0;
     let igstAmount = 0;
 
-    items.forEach((item) => {
+    if (isAssetPurchase && invoiceEntry) {
+      totalAmount = Number(invoiceEntry.subtotalAmount) || 0;
+      cgstAmount = isIntraState ? Number(invoiceEntry.cgstAmount) || 0 : 0;
+      sgstAmount = isIntraState ? Number(invoiceEntry.sgstAmount) || 0 : 0;
+      igstAmount = isIntraState ? 0 : Number(invoiceEntry.igstAmount) || 0;
+      totalGSTAmount = cgstAmount + sgstAmount + igstAmount;
+    } else items.forEach((item) => {
       const amount = calculateTotalAmount(item.quantity, item.purchasePrice);
       const gstAmount = calculateGSTAmount(amount, item.gst);
       totalAmount += amount;
@@ -523,7 +546,40 @@ export default function NewPurchasePage() {
       tdsAmount,
       tcsAmount,
     };
-  }, [items, isIntraState, taxFlags]);
+  }, [items, isIntraState, taxFlags, isAssetPurchase, invoiceEntry]);
+
+  React.useEffect(() => {
+    if (!applyAdvance || isRcmPurchase || !formData.agencyId || !formData.branchId) {
+      setAdvancePreview(null);
+      return;
+    }
+    let cancelled = false;
+    setAdvancePreviewLoading(true);
+    transactionApi.applicableAdvances({
+      agencyId: formData.agencyId,
+      branchId: formData.branchId,
+      direction: "OUTWARD",
+      purchaseOrderId: selectedPurchaseOrderId || undefined,
+      invoiceTotal: summaryTotals.roundedTotal,
+      applyAdvance: true,
+    }).then((response) => {
+      if (!cancelled) setAdvancePreview(response.data ?? null);
+    }).catch(() => {
+      if (!cancelled) setAdvancePreview(null);
+    }).finally(() => {
+      if (!cancelled) setAdvancePreviewLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    applyAdvance,
+    isRcmPurchase,
+    formData.agencyId,
+    formData.branchId,
+    selectedPurchaseOrderId,
+    summaryTotals.roundedTotal,
+  ]);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -574,17 +630,19 @@ export default function NewPurchasePage() {
                       description: [order.agency?.name, formatDateInput(order.poDate)]
                         .filter(Boolean)
                         .join(" - "),
+                      badge: order.orderType === "ASSET" ? "Asset" : undefined,
                     }))}
                   />
                 </div>
               )}
-              {!isRcmPurchase && invoiceEntry?.advanceSummary && (
-                <div className="md:col-span-2">
-                  <AdvanceSummaryCard
-                    summary={invoiceEntry.advanceSummary}
-                    kind="purchase"
-                  />
-                </div>
+              {!isRcmPurchase && (
+                <ApplyAdvanceChoice
+                  enabled={applyAdvance}
+                  onChange={setApplyAdvance}
+                  preview={advancePreview}
+                  loading={advancePreviewLoading}
+                  kind="purchase"
+                />
               )}
               <div className="space-y-2">
                 <Label htmlFor="invoiceNo">Invoice Number *</Label>
@@ -606,6 +664,7 @@ export default function NewPurchasePage() {
                     setVoucherType(nextType);
                     if (nextType === "RCM_PURCHASE") {
                       // PO is not used for RCM — clear any prior selection.
+                      setApplyAdvance(false);
                       setSelectedPurchaseOrderId("");
                       setInvoiceEntry(null);
                       setItems([]);
@@ -757,7 +816,50 @@ export default function NewPurchasePage() {
                 )}
               </div>
 
-              {/* Items Table */}
+              {isAssetPurchase ? (
+                <div className="overflow-x-auto border rounded-lg">
+                  <table className="w-full text-sm">
+                    <thead className="bg-gray-100 border-b">
+                      <tr>
+                        <th className="px-4 py-3 text-left font-semibold">Asset</th>
+                        <th className="px-4 py-3 text-right font-semibold">Qty</th>
+                        <th className="px-4 py-3 text-left font-semibold">Unit</th>
+                        <th className="px-4 py-3 text-right font-semibold">Price</th>
+                        <th className="px-4 py-3 text-right font-semibold">Amount</th>
+                        <th className="px-4 py-3 text-right font-semibold">GST %</th>
+                        <th className="px-4 py-3 text-right font-semibold">GST amount</th>
+                        <th className="px-4 py-3 text-right font-semibold">Total w/ GST</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.map((item) => {
+                        const amount = calculateTotalAmount(item.quantity, item.purchasePrice);
+                        const gstAmount = calculateGSTAmount(amount, item.gst);
+                        const totalWithGST = calculateTotalWithGST(amount, gstAmount);
+                        return (
+                          <tr key={item.id} className="border-b">
+                            <td className="px-4 py-3 font-medium">{item.assetName || item.productName}</td>
+                            <td className="px-4 py-3 text-right">{item.quantity}</td>
+                            <td className="px-4 py-3">NOS</td>
+                            <td className="px-4 py-3 text-right">₹ {Number(item.purchasePrice || 0).toFixed(2)}</td>
+                            <td className="px-4 py-3 text-right">₹ {amount.toFixed(2)}</td>
+                            <td className="px-4 py-3 text-right">{item.gst ? `${item.gst}%` : "0%"}</td>
+                            <td className="px-4 py-3 text-right">₹ {gstAmount.toFixed(2)}</td>
+                            <td className="px-4 py-3 text-right font-semibold text-green-600">₹ {totalWithGST.toFixed(2)}</td>
+                          </tr>
+                        );
+                      })}
+                      {items.length === 0 && (
+                        <tr>
+                          <td colSpan={8} className="px-4 py-8 text-center text-gray-500">
+                            Select an asset purchase order to populate lines.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
               <div className="overflow-x-auto border rounded-lg">
                 <table className="w-full text-sm">
                   <thead className="bg-gray-100 border-b">
@@ -849,6 +951,7 @@ export default function NewPurchasePage() {
                   </tbody>
                 </table>
               </div>
+              )}
             </div>
 
             {/* Summary Section */}
@@ -922,6 +1025,14 @@ export default function NewPurchasePage() {
                   </p>
                 </div>
               </div>
+              {applyAdvance && advancePreview && !advancePreviewLoading && (
+                <InvoiceAdvanceNote
+                  adjustment={{ ...advancePreview, applyAdvance: true }}
+                  kind="purchase"
+                  tdsAmount={summaryTotals.tdsAmount}
+                  tcsAmount={summaryTotals.tcsAmount}
+                />
+              )}
             </div>
 
             {/* Transport Details */}

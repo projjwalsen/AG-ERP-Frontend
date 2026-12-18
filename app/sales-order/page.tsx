@@ -16,7 +16,10 @@ import { fetchAllSalesOrders } from "@/app/store/salesOrdersSlice";
 import { salesOrderApi } from "@/app/services/sales-order.service";
 import type { SalesOrder } from "@/app/types/sales-order";
 import { downloadBlob } from "@/lib/download";
+import { SavedAssetLines } from "@/components/orders/saved-asset-lines";
+import { isAssetOrder, orderTypeLabel } from "@/lib/asset-order";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { AdvanceSummaryCard } from "@/app/transactions/components/AdvanceSummaryCard";
 import { hasModulePermission } from "@/lib/usePermissions";
 
 const statusStyles: Record<string, string> = {
@@ -148,6 +151,11 @@ export default function SalesOrderPage() {
         cell: ({ row }) => <span className="font-mono font-medium">{row.original.soNo}</span>,
       },
       {
+        id: "orderType",
+        header: "Type",
+        cell: ({ row }) => orderTypeLabel(row.original.orderType),
+      },
+      {
         accessorKey: "agency.name",
         header: "Customer",
         cell: ({ row }) => <span className="font-medium">{row.original.agency?.name || "-"}</span>,
@@ -155,7 +163,16 @@ export default function SalesOrderPage() {
       {
         id: "items",
         header: "Items",
-        cell: ({ row }) => `${row.original.items?.length || 0} item${row.original.items?.length === 1 ? "" : "s"}`,
+        cell: ({ row }) => {
+          if (isAssetOrder(row.original.orderType)) {
+            const names = (row.original.items || [])
+              .map((item) => item.assetName)
+              .filter(Boolean);
+            if (names.length) return names.join(", ");
+          }
+          const count = row.original.items?.length || 0;
+          return `${count} item${count === 1 ? "" : "s"}`;
+        },
       },
       {
         accessorKey: "subtotalAmount",
@@ -407,6 +424,7 @@ function SalesOrderDetails({ order }: { order: SalesOrder }) {
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-4 rounded-lg border border-gray-200 bg-gray-50 p-4 md:grid-cols-4">
         <Info label="SO No" value={order.soNo} mono />
+        <Info label="Type" value={orderTypeLabel(order.orderType)} />
         <Info label="Status" value={order.status} />
         <Info label="SO Date" value={formatDateTime(order.soDate)} />
         <Info label="Taxable" value={formatCurrency(Number(order.subtotalAmount || 0))} />
@@ -425,6 +443,13 @@ function SalesOrderDetails({ order }: { order: SalesOrder }) {
         <Info label="Approved At" value={order.approvedAt ? formatDateTime(order.approvedAt) : "-"} />
       </div>
 
+      {order.advanceSummary && (
+        <AdvanceSummaryCard summary={order.advanceSummary} kind="sale" />
+      )}
+
+      {isAssetOrder(order.orderType) ? (
+        <SavedAssetLines items={order.items} priceKey="sellingPrice" />
+      ) : (
       <div className="overflow-x-auto rounded-lg border border-gray-200">
         <table className="w-full text-sm">
           <thead className="bg-gray-50">
@@ -453,6 +478,7 @@ function SalesOrderDetails({ order }: { order: SalesOrder }) {
           </tbody>
         </table>
       </div>
+      )}
 
       {order.sales && order.sales.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-gray-200">

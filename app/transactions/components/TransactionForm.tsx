@@ -33,6 +33,8 @@ import {
   AgencyOutstanding,
   PaymentThrough,
   PAYMENT_THROUGH_OPTIONS,
+  forcesOfflinePaymentMode,
+  paymentModeForThrough,
   requiredReferenceField,
   requiresBankAccount,
   SETTLEMENT_TYPE_OPTIONS,
@@ -618,7 +620,7 @@ export function TransactionForm({
       settlementType: isSuspense ? "INVOICE_TO_INVOICE" : settlementType,
       suspense: isSuspense,
       paymentThrough: paymentThroughOut,
-      paymentMode,
+      paymentMode: paymentModeForThrough(paymentThroughOut, paymentMode),
       amount,
       ...(isSuspense || !realAgencyId ? {} : { agencyId: realAgencyId }),
       // Only THIRD_PARTY may carry a third-party agency. Never send for
@@ -925,6 +927,7 @@ export function TransactionForm({
                     onChange={(e) => {
                       const next = e.target.value as PaymentThrough | "";
                       setPaymentThrough(next);
+                      if (forcesOfflinePaymentMode(next)) setPaymentMode("OFFLINE");
                       if (!requiresBankAccount(next)) setBankAccountId("");
                       setErrors((prev) => ({
                         ...prev,
@@ -955,11 +958,12 @@ export function TransactionForm({
                   </Label>
                   <select
                     id="paymentMode"
-                    value={paymentMode}
+                    value={forcesOfflinePaymentMode(paymentThrough) ? "OFFLINE" : paymentMode}
                     onChange={(e) =>
                       setPaymentMode(e.target.value as PaymentMode)
                     }
-                    className="flex h-9 w-full border border-gray-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-green-500"
+                    disabled={forcesOfflinePaymentMode(paymentThrough)}
+                    className="flex h-9 w-full border border-gray-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-green-500 disabled:bg-gray-50 disabled:text-gray-600"
                     required
                   >
                     <option value="ONLINE">Online</option>

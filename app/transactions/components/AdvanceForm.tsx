@@ -25,6 +25,8 @@ import {
   CreateAdvancePayload,
   OrderAdvanceSummary,
   PAYMENT_THROUGH_OPTIONS,
+  forcesOfflinePaymentMode,
+  paymentModeForThrough,
   PaymentMode,
   PaymentThrough,
   requiredReferenceField,
@@ -334,7 +336,7 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
       agencyId,
       amount: Number(amount),
       paymentThrough: paymentThrough || "CASH",
-      paymentMode,
+      paymentMode: paymentModeForThrough(paymentThrough, paymentMode),
       ...(settlementType === "THIRD_PARTY" && thirdPartyAgencyId
         ? { thirdPartyAgencyId }
         : {}),
@@ -597,6 +599,7 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
                   onChange={(e) => {
                     const next = e.target.value as PaymentThrough | "";
                     setPaymentThrough(next);
+                    if (forcesOfflinePaymentMode(next)) setPaymentMode("OFFLINE");
                     if (!requiresBankAccount(next)) setBankAccountId("");
                     setErrors((p) => ({ ...p, paymentThrough: "", bankAccountId: "" }));
                   }}
@@ -617,11 +620,12 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
               <div className="space-y-1.5">
                 <Label>Payment Mode</Label>
                 <select
-                  value={paymentMode}
+                  value={forcesOfflinePaymentMode(paymentThrough) ? "OFFLINE" : paymentMode}
                   onChange={(e) =>
                     setPaymentMode(e.target.value as PaymentMode)
                   }
-                  className="flex h-10 w-full rounded-md border border-gray-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+                  disabled={forcesOfflinePaymentMode(paymentThrough)}
+                  className="flex h-10 w-full rounded-md border border-gray-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 disabled:bg-gray-50 disabled:text-gray-600"
                 >
                   <option value="ONLINE">Online</option>
                   <option value="OFFLINE">Offline</option>

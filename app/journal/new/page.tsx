@@ -209,7 +209,10 @@ export default function NewJournalPage() {
         categoryId: form.categoryId || null,
         direction: form.type as "INWARD" | "OUTWARD",
         amount: Number(form.amount),
-        paymentMode: form.paymentMode,
+        paymentMode:
+          form.paymentThrough === "CASH" || form.paymentThrough === "BANK_DEPOSIT"
+            ? "OFFLINE"
+            : form.paymentMode,
         paymentThrough: form.paymentThrough,
         remarks: form.remarks.trim() || undefined,
         journalDate: dateInputToIso(form.journalDate) || undefined,
@@ -480,16 +483,24 @@ export default function NewJournalPage() {
                   <Label htmlFor="journal-payment-mode">Payment Mode *</Label>
                   <select
                     id="journal-payment-mode"
-                    value={form.paymentMode}
+                    value={
+                      form.paymentThrough === "CASH" || form.paymentThrough === "BANK_DEPOSIT"
+                        ? "OFFLINE"
+                        : form.paymentMode
+                    }
                     onChange={(e) =>
                       setForm({
                         ...form,
                         paymentMode: e.target.value as PaymentMode,
                       })
                     }
-                    className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
+                    className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500 disabled:bg-gray-50"
                     required
-                    disabled={loading}
+                    disabled={
+                      loading ||
+                      form.paymentThrough === "CASH" ||
+                      form.paymentThrough === "BANK_DEPOSIT"
+                    }
                   >
                     {paymentModeOptions.map((p) => (
                       <option key={p} value={p}>
@@ -505,12 +516,17 @@ export default function NewJournalPage() {
                   <select
                     id="journal-payment-through"
                     value={form.paymentThrough}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const paymentThrough = e.target.value as PaymentType;
                       setForm({
                         ...form,
-                        paymentThrough: e.target.value as PaymentType,
-                      })
-                    }
+                        paymentThrough,
+                        paymentMode:
+                          paymentThrough === "CASH" || paymentThrough === "BANK_DEPOSIT"
+                            ? "OFFLINE"
+                            : form.paymentMode,
+                      });
+                    }}
                     className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
                     disabled={loading}
                   >

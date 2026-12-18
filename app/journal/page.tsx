@@ -588,7 +588,10 @@ function JournalFormModal({
         // Drives which heads populate the picker.
         type: direction,
         amount: Number(journal.amount) || 0,
-        paymentMode: journal.paymentMode,
+        paymentMode:
+          journal.paymentThrough === "CASH" || journal.paymentThrough === "BANK_DEPOSIT"
+            ? "OFFLINE"
+            : journal.paymentMode,
         paymentThrough: journal.paymentThrough,
         remarks: journal.remarks || "",
         journalDate: isoToDateInput(journal.journalDate),
@@ -637,7 +640,10 @@ function JournalFormModal({
         journalHeadId: form.journalHeadId,
         direction: form.type as "INWARD" | "OUTWARD",
         amount: Number(form.amount),
-        paymentMode: form.paymentMode,
+        paymentMode:
+          form.paymentThrough === "CASH" || form.paymentThrough === "BANK_DEPOSIT"
+            ? "OFFLINE"
+            : form.paymentMode,
         paymentThrough: form.paymentThrough,
         remarks: form.remarks?.trim() || undefined,
         journalDate: form.journalDate
@@ -802,9 +808,16 @@ function JournalFormModal({
               <Label htmlFor="journal-payment-mode">Payment Mode *</Label>
               <select
                 id="journal-payment-mode"
-                value={form.paymentMode}
+                value={
+                  form.paymentThrough === "CASH" || form.paymentThrough === "BANK_DEPOSIT"
+                    ? "OFFLINE"
+                    : form.paymentMode
+                }
                 onChange={(e) => setForm({ ...form, paymentMode: e.target.value as PaymentMode })}
-                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
+                disabled={
+                  form.paymentThrough === "CASH" || form.paymentThrough === "BANK_DEPOSIT"
+                }
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500 disabled:bg-gray-50"
                 required
               >
                 {paymentModeOptions.map((p) => (
@@ -817,7 +830,17 @@ function JournalFormModal({
               <select
                 id="journal-payment-through"
                 value={form.paymentThrough || "CASH"}
-                onChange={(e) => setForm({ ...form, paymentThrough: e.target.value as PaymentType })}
+                onChange={(e) => {
+                  const paymentThrough = e.target.value as PaymentType;
+                  setForm({
+                    ...form,
+                    paymentThrough,
+                    paymentMode:
+                      paymentThrough === "CASH" || paymentThrough === "BANK_DEPOSIT"
+                        ? "OFFLINE"
+                        : form.paymentMode,
+                  });
+                }}
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
               >
                 {paymentThroughOptions.map((p) => (

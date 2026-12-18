@@ -18,17 +18,28 @@ export interface GetPurchaseOrdersParams {
   search?: string;
 }
 
+export interface CreatePurchaseOrderInventoryItem {
+  productId: string;
+  quantity: number;
+  unit: ProductUnit;
+  purchasePrice: number;
+  gstPercent?: number;
+}
+
+export interface CreatePurchaseOrderAssetItem {
+  assetName: string;
+  quantity: number;
+  purchasePrice: number;
+  gstPercent?: number;
+  subGroupId: string;
+}
+
 export interface CreatePurchaseOrderPayload {
   agencyId: string;
   branchId: string;
   remarks?: string;
-  items: {
-    productId: string;
-    quantity: number;
-    unit: ProductUnit;
-    purchasePrice: number;
-    gstPercent?: number;
-  }[];
+  orderType?: "INVENTORY" | "ASSET";
+  items: Array<CreatePurchaseOrderInventoryItem | CreatePurchaseOrderAssetItem>;
 }
 
 export interface RejectPurchaseOrderPayload {
@@ -38,8 +49,10 @@ export interface RejectPurchaseOrderPayload {
 
 export interface PurchaseOrderInvoiceEntryItem {
   purchaseOrderItemId: string;
-  productId: string;
+  productId?: string | null;
   productName: string;
+  assetName?: string | null;
+  ledgerId?: string | null;
   hsnNo?: string | null;
   gstPercent: number;
   orderedQuantity: number;
@@ -68,6 +81,12 @@ export interface PurchaseOrderInvoiceEntry {
   };
   items: PurchaseOrderInvoiceEntryItem[];
   advanceSummary?: OrderAdvanceSummary;
+  orderType?: "INVENTORY" | "ASSET";
+  subtotalAmount?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
+  grandTotal?: number;
 }
 
 function unwrapPurchaseOrder(data?: PurchaseOrder | PurchaseOrderResponse) {
