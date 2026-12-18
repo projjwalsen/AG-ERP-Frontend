@@ -416,7 +416,6 @@ function ManufacturesPageContent() {
       (m) =>
         m.outputBatchNo?.toLowerCase().includes(q) ||
         m.outputProduct?.name?.toLowerCase().includes(q) ||
-        m.outputProduct?.sku?.toLowerCase().includes(q) ||
         m.remarks?.toLowerCase().includes(q) ||
         m.id?.toLowerCase().includes(q)
     );
@@ -500,7 +499,7 @@ function ManufacturesPageContent() {
                   <Input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search by batch, product, SKU, or remarks"
+                    placeholder="Search by batch, product, or remarks"
                     className="pl-9"
                   />
                 </div>
@@ -563,9 +562,6 @@ function ManufacturesPageContent() {
                           <td className="px-3 py-2">
                             <p className="font-medium text-gray-900">
                               {m.outputProduct?.name || "—"}
-                            </p>
-                            <p className="text-xs text-gray-500 font-mono">
-                              {m.outputProduct?.sku || "—"}
                             </p>
                           </td>
                           <td className="px-3 py-2 text-gray-700">{branchName(m.branchId, m)}</td>

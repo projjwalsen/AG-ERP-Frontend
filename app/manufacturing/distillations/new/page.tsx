@@ -174,7 +174,7 @@ export default function NewDistillationPage() {
 
   const productOptions = products.map<DataSelectOption>((p) => ({
     value: p.id,
-    label: `${p.name}${p.sku ? ` (${p.sku})` : ""}`,
+    label: p.name,
   }));
   const branchOptions = branches.map<DataSelectOption>((b) => ({
     value: b.id,

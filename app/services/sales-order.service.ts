@@ -39,7 +39,6 @@ export interface SalesOrderInvoiceEntryItem {
   salesOrderItemId: string;
   productId: string;
   productName: string;
-  sku?: string | null;
   hsnNo?: string | null;
   gstPercent: number;
   orderedQuantity: number;

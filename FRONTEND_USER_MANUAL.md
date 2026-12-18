@@ -66,7 +66,6 @@ Tips
 
 Product details and descriptions
 - Product description: Use this area to explain the product's key features (size, capacity, material, color, packaging). Write it as you would like customers and colleagues to read it on an invoice or product list — clear, concise, and with any special handling or storage notes.
-- SKU / Code: Use a short code for quick search and identification. This helps sales and inventory staff find items fast.
 - Category & Unit: Classify products so they appear in the right lists and reports. Choose the unit that matches how you count the item (piece, kg, litre).
 - Price and Stock: Enter the usual selling price and maintain stock so reorder alerts work correctly.
 

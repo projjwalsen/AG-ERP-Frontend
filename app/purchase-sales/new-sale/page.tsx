@@ -1089,9 +1089,6 @@ export default function NewSalePage() {
                             options={products.map<DataSelectOption>((product) => ({
                               value: product.id,
                               label: product.name,
-                              description: product.sku
-                                ? `SKU: ${product.sku}`
-                                : undefined,
                               badge: product.baseUnit,
                             }))}
                           />

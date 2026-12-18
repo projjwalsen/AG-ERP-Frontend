@@ -87,7 +87,7 @@ export default function InventoryReportPage() {
       {
         title: "Total Products",
         value: s?.totalProducts ?? 0,
-        hint: "Distinct SKUs in window",
+        hint: "Distinct products in window",
         icon: Package,
         iconBg: "bg-blue-50",
         iconColor: "text-blue-600",

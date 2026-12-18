@@ -17,7 +17,7 @@ export interface DistillationInputLine {
   totalCost: number;
   productName?: string | null;
   batchNo?: string | null;
-  product?: { id: string; name: string; sku?: string };
+  product?: { id: string; name: string };
   batch?: { id: string; batchNo: string; purchasePrice?: number };
 }
 
@@ -27,7 +27,6 @@ export interface DistillationWastageLine {
   batchId?: string | null;
   isNewProduct?: boolean;
   newProductName?: string | null;
-  newProductSku?: string | null;
   quantity: number;
   unit: ProductUnit;
   productName?: string | null;
@@ -62,7 +61,7 @@ export interface Distillation {
   createdAt: string;
   updatedAt: string;
   branch?: { id: string; name: string; code?: string };
-  outputProduct?: { id: string; name: string; sku?: string; density?: number } | null;
+  outputProduct?: { id: string; name: string; density?: number } | null;
   inputs?: DistillationInputLine[];
   wastages?: DistillationWastageLine[];
   overheads?: DistillationOverheadLine[];
@@ -86,7 +85,6 @@ export interface WastagePayloadLine {
   productId?: string;
   isNewProduct?: boolean;
   newProductName?: string;
-  newProductSku?: string;
   quantity: number;
   unit?: ProductUnit;
 }
@@ -97,7 +95,6 @@ export interface ApproveDistillationPayload {
   outputDensity?: number;
   basePrice: number;
   outputUnit?: ProductUnit;
-  sku?: string;
   category?: string;
   wastages: WastagePayloadLine[];
   overheads?: Array<{ description: string; cost: number }>;

@@ -441,7 +441,6 @@ export default function PendingManufacturesPage() {
       (m) =>
         m.outputBatchNo?.toLowerCase().includes(q) ||
         m.outputProduct?.name?.toLowerCase().includes(q) ||
-        m.outputProduct?.sku?.toLowerCase().includes(q) ||
         m.remarks?.toLowerCase().includes(q)
     );
   }, [manufactures, search]);
@@ -563,7 +562,7 @@ export default function PendingManufacturesPage() {
             <div className="relative flex-1 min-w-[240px]">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
               <Input
-                placeholder="Search by batch, product, SKU, or remarks…"
+                placeholder="Search by batch, product, or remarks…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-9"
@@ -616,9 +615,6 @@ export default function PendingManufacturesPage() {
                       <td className="px-4 py-3">
                         <p className="font-medium text-gray-900">
                           {m.outputProduct?.name || "—"}
-                        </p>
-                        <p className="text-xs text-gray-500 font-mono">
-                          {m.outputProduct?.sku || "—"}
                         </p>
                       </td>
                       <td className="px-4 py-3 text-gray-700">

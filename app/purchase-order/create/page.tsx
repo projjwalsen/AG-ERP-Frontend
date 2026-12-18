@@ -125,26 +125,6 @@ export default function CreatePurchaseOrderPage() {
     );
   };
 
-  const productStock = (product: Product): string | undefined => {
-    const unit = product.operationalUnit || product.baseUnit;
-    const quantity =
-      unit === "LTR"
-        ? product.availableStockLTR
-        : unit === "MT"
-          ? product.availableStockMT
-          : unit === "NOS"
-            ? product.availableStockNOS
-            : product.availableStockKG;
-    if (quantity === undefined || quantity === null) return undefined;
-    return `Stock: ${quantity} ${unit}`;
-  };
-
-  const productDescription = (product: Product): string | undefined => {
-    const sku = product.sku?.trim();
-    const showSku = sku && !/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(sku);
-    return [showSku ? `SKU: ${sku}` : "", productStock(product)].filter(Boolean).join(" · ") || undefined;
-  };
-
   const subtotal = React.useMemo(
     () => items.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.purchasePrice || 0), 0),
     [items]
@@ -290,16 +270,11 @@ export default function CreatePurchaseOrderPage() {
                               panelClassName="w-[640px]"
                               options={products.map<DataSelectOption>((product) => ({
                                 value: product.id,
-                                label: product.name || product.sku || product.id,
+                                label: product.name || product.id,
                                 description:
-                                  [
-                                    product.sku ? `SKU: ${product.sku}` : null,
-                                    product.availableStockKG != null
-                                      ? `Available Stock: ${product.availableStockKG}`
-                                      : null,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" • ") || undefined,
+                                  product.availableStockKG != null
+                                    ? `Available Stock: ${product.availableStockKG}`
+                                    : undefined,
                                 badge: product.baseUnit,
                               }))}
                             />

@@ -6,7 +6,6 @@ export type SalesOrderStatus = "PENDING" | "APPROVED" | "REJECTED";
 export interface SalesOrderItemProduct {
   id: string;
   name: string;
-  sku?: string;
   category?: string;
   description?: string;
   hsnNo?: string;

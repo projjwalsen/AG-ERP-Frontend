@@ -22,7 +22,6 @@ export interface ProductLedgerListItem {
   code: string;
   productId: string;
   productName: string;
-  productSKU: string;
   productCategory?: string;
   baseUnit?: ProductUnit;
   globalStockKG: number;
@@ -79,7 +78,6 @@ export interface ProductLedgerDetail {
   product: {
     id: string;
     name: string;
-    sku: string;
     category?: string;
     baseUnit?: ProductUnit;
     density: number | null;

@@ -259,8 +259,8 @@ function describeError(e: RowError): { label: string; message: string } {
     ? `Voucher ${e.voucherNo}`
     : e?.agency
     ? String(e.agency)
-    : e?.name || e?.sku
-    ? String(e.name ?? e.sku)
+    : e?.name
+    ? String(e.name)
     : e?.row != null
     ? `Row ${e.row}`
     : e?.sourceRow != null

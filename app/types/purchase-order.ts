@@ -6,7 +6,6 @@ export type PurchaseOrderStatus = "PENDING" | "APPROVED" | "REJECTED";
 export interface PurchaseOrderItemProduct {
   id: string;
   name: string;
-  sku?: string;
   category?: string;
   description?: string;
   hsnNo?: string;

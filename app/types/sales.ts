@@ -6,7 +6,6 @@ export type ProductUnit = "KG" | "LTR" | "MT";
 export interface SalesItemProduct {
   id: string;
   name: string;
-  sku: string;
   category?: string;
   description?: string;
   hsnNo?: string;

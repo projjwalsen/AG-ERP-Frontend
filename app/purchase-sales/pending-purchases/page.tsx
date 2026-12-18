@@ -589,7 +589,6 @@ function PendingPurchasesContent() {
                       <div>
                         <p className="text-xs text-gray-500 uppercase">Product</p>
                         <p className="font-medium">{item.product?.name || "-"}</p>
-                        <p className="text-xs text-gray-500">{item.product?.sku || "-"}</p>
                       </div>
                       <div>
                         <p className="text-xs text-gray-500 uppercase">Batch No</p>

@@ -8,7 +8,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DataSelect, type DataSelectOption } from "@/components/ui/data-select";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { PageHeader } from "@/components/layout";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
@@ -29,6 +28,7 @@ import {
   PaymentMode,
   PaymentThrough,
   requiredReferenceField,
+  Transaction,
   TransactionDirection,
 } from "@/app/types/transaction";
 import { formatCurrency, cn } from "@/lib/utils";
@@ -52,8 +52,8 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
     kind === "payment" ? "Create Advance Payment" : "Create Advance Receipt";
   const subtitle =
     kind === "payment"
-      ? "Pay an advance against an approved Purchase Order"
-      : "Receive an advance against an approved Sales Order";
+      ? "Record an advance payment. A Purchase Order is optional."
+      : "Receive an advance against an approved Sales Order.";
   const agencyLabel = kind === "payment" ? "Vendor" : "Customer";
 
   const [agencies, setAgencies] = React.useState<Agency[]>([]);
@@ -80,7 +80,11 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
   const [bankAccountId, setBankAccountId] = React.useState("");
   const [transactionRefNo, setTransactionRefNo] = React.useState("");
   const [referenceNo, setReferenceNo] = React.useState("");
-  const [remarks, setRemarks] = React.useState("");
+  const [saved, setSaved] = React.useState<{
+    id: string;
+    advanceRefNo: string;
+    remarks: string;
+  } | null>(null);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
 
   React.useEffect(() => {
@@ -273,11 +277,8 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
     const next: Record<string, string> = {};
     if (!branchId) next.branchId = "Branch is required";
     if (!agencyId) next.agencyId = `${agencyLabel} is required`;
-    if (!orderId) {
-      next.orderId =
-        kind === "payment"
-          ? "Purchase Order is required"
-          : "Sales Order is required";
+    if (kind === "receipt" && !orderId) {
+      next.orderId = "Sales Order is required";
     }
     if (settlementType === "THIRD_PARTY") {
       if (!thirdPartyAgencyId) {
@@ -293,6 +294,7 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
     }
     if (!(amount > 0)) next.amount = "Amount must be greater than zero";
     if (
+      orderId &&
       Number.isFinite(remaining) &&
       amount > remaining + 0.0001
     ) {
@@ -308,13 +310,14 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
       next.transactionRefNo = "Transaction No is required for NEFT / RTGS / UPI";
     }
     if (refField === "referenceNo" && !referenceNo.trim()) {
-      next.referenceNo = "Reference No is required for Cheque / DD";
+      next.referenceNo = "Cheque / DD number is required";
     }
     return next;
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (saved) return;
     const v = validate();
     setErrors(v);
     if (Object.keys(v).length > 0) return;
@@ -331,27 +334,35 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
         ? { thirdPartyAgencyId }
         : {}),
       ...(kind === "payment"
-        ? { purchaseOrderId: orderId }
+        ? orderId
+          ? { purchaseOrderId: orderId }
+          : {}
         : { salesOrderId: orderId }),
       ...(bankAccountId ? { bankAccountId } : {}),
       ...(transactionRefNo.trim()
         ? { transactionRefNo: transactionRefNo.trim() }
         : {}),
       ...(referenceNo.trim() ? { referenceNo: referenceNo.trim() } : {}),
-      ...(remarks.trim() ? { remarks: remarks.trim() } : {}),
     };
 
     try {
       const result = await dispatch(createAdvanceTransaction(payload)).unwrap();
-      const created = result.data;
+      const raw = result as unknown as Transaction & { data?: Transaction };
+      const created =
+        raw.transactionNo || raw.id || raw.advanceRefNo ? raw : raw.data;
+      const advanceRefNo = created?.advanceRefNo?.trim() || "";
+      const remarks = created?.remarks?.trim() || "";
+      setSaved({
+        id: created?.id || "",
+        advanceRefNo,
+        remarks,
+      });
       addToast(
-        kind === "payment"
-          ? `Advance Payment ${created?.transactionNo ?? ""} created`
-          : `Advance Receipt ${created?.transactionNo ?? ""} created`,
+        advanceRefNo
+          ? `${kind === "payment" ? "Advance Payment" : "Advance Receipt"} ${advanceRefNo} created`
+          : `${kind === "payment" ? "Advance Payment" : "Advance Receipt"} created`,
         "success"
       );
-      if (created?.id) router.push(`/transactions/${created.id}`);
-      else router.push("/transactions/advances");
     } catch (err) {
       addToast(
         err instanceof Error ? err.message : String(err || "Failed to create advance"),
@@ -391,6 +402,10 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
+            <fieldset
+              disabled={Boolean(saved)}
+              className="min-w-0 space-y-6 border-0 p-0 disabled:opacity-70"
+            >
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="space-y-1.5">
                 <Label>Branch *</Label>
@@ -504,7 +519,7 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
 
             <div className="space-y-1.5">
               <Label>
-                {kind === "payment" ? "Purchase Order *" : "Sales Order *"}
+                {kind === "payment" ? "Purchase Order" : "Sales Order *"}
               </Label>
               <DataSelect
                 value={orderId}
@@ -517,12 +532,14 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
                     ? `Select branch and ${agencyLabel.toLowerCase()} first`
                     : ordersLoading
                       ? "Loading approved orders…"
-                      : "Select approved order"
+                      : kind === "payment"
+                        ? "Select approved order (optional)"
+                        : "Select approved order"
                 }
                 searchable
                 clearable
-                required
-                disabled={!branchId || !agencyId || ordersLoading}
+                required={kind === "receipt"}
+                disabled={Boolean(saved) || !branchId || !agencyId || ordersLoading}
                 panelClassName="w-[520px]"
                 options={orders.map<DataSelectOption>((o) => ({
                   value: o.id,
@@ -648,10 +665,12 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
                 paymentThrough === "CHEQUE" ||
                 paymentThrough === "DD") && (
                 <div className="space-y-1.5">
-                  <Label>Reference No</Label>
+                  <Label>Cheque / DD No</Label>
                   <Input
                     value={referenceNo}
                     onChange={(e) => setReferenceNo(e.target.value)}
+                    placeholder="Cheque / DD number"
+                    disabled={Boolean(saved)}
                   />
                   {errors.referenceNo && (
                     <p className="text-xs text-red-500">{errors.referenceNo}</p>
@@ -659,15 +678,20 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
                 </div>
               )}
             </div>
+            </fieldset>
 
-            <div className="space-y-1.5">
-              <Label>Remarks</Label>
-              <Textarea
-                value={remarks}
-                onChange={(e) => setRemarks(e.target.value)}
-                rows={3}
-              />
-            </div>
+            {saved && (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>Reference No</Label>
+                  <Input value={saved.advanceRefNo} readOnly />
+                </div>
+                <div className="space-y-1.5 md:col-span-2">
+                  <Label>Remarks</Label>
+                  <Input value={saved.remarks} readOnly />
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center gap-2">
               <Button
@@ -675,13 +699,24 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
                 variant="outline"
                 onClick={() => router.push("/transactions/advances")}
               >
-                Cancel
+                {saved ? "Back to advances" : "Cancel"}
               </Button>
-              <Button type="submit" loading={isSubmitting}>
-                {kind === "payment"
-                  ? "Create Advance Payment"
-                  : "Create Advance Receipt"}
-              </Button>
+              {saved ? (
+                saved.id ? (
+                  <Button
+                    type="button"
+                    onClick={() => router.push(`/transactions/${saved.id}`)}
+                  >
+                    View advance
+                  </Button>
+                ) : null
+              ) : (
+                <Button type="submit" loading={isSubmitting}>
+                  {kind === "payment"
+                    ? "Create Advance Payment"
+                    : "Create Advance Receipt"}
+                </Button>
+              )}
             </div>
           </form>
         </CardContent>

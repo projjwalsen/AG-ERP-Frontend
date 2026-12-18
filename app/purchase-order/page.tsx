@@ -421,7 +421,6 @@ function PurchaseOrderDetails({ order }: { order: PurchaseOrder }) {
           <thead className="bg-gray-50">
             <tr className="border-b border-gray-200">
               <th className="px-4 py-3 text-left text-xs font-semibold uppercase text-gray-500">Product</th>
-              <th className="px-4 py-3 text-left text-xs font-semibold uppercase text-gray-500">SKU</th>
               <th className="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">Qty</th>
               <th className="px-4 py-3 text-left text-xs font-semibold uppercase text-gray-500">Unit</th>
               <th className="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">Price</th>
@@ -432,7 +431,6 @@ function PurchaseOrderDetails({ order }: { order: PurchaseOrder }) {
             {order.items.map((item) => (
               <tr key={item.id}>
                 <td className="px-4 py-3 font-medium">{item.product?.name || "-"}</td>
-                <td className="px-4 py-3 font-mono text-xs">{item.product?.sku || "-"}</td>
                 <td className="px-4 py-3 text-right">{Number(item.quantity || 0).toLocaleString("en-IN")}</td>
                 <td className="px-4 py-3">{item.unit}</td>
                 <td className="px-4 py-3 text-right">{formatCurrency(Number(item.purchasePrice || 0))}</td>

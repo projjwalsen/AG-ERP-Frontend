@@ -23,7 +23,6 @@ export interface GetProductsParams {
 
 export interface CreateProductPayload {
   name: string;
-  sku: string;
   category: string;
   description?: string;
   disclaimer?: string;
@@ -45,7 +44,6 @@ export interface CreateProductPayload {
 
 export interface UpdateProductPayload {
   name?: string;
-  sku?: string;
   category?: string;
   description?: string;
   disclaimer?: string;
@@ -104,11 +102,10 @@ export const productApi = {
       : response.data?.products ?? [];
 
     // Normalize the name so every product dropdown can rely on `product.name`,
-    // whichever key the endpoint used. Fall back to the SKU (always shown in
-    // the dropdown description) rather than rendering a blank option.
+    // whichever key the endpoint used.
     const products: Product[] = rawProducts.map((p) => ({
       ...p,
-      name: p.name?.trim() || p.productName?.trim() || p.sku || p.id,
+      name: p.name?.trim() || p.productName?.trim() || p.id,
     }));
 
     return {

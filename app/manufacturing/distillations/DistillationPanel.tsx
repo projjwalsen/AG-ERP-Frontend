@@ -73,7 +73,6 @@ type WastageDraft = {
   mode: "existing" | "new";
   productId: string;
   newProductName: string;
-  newProductSku: string;
   quantity: string;
   unit: ProductUnit;
 };
@@ -84,7 +83,6 @@ function emptyWastage(): WastageDraft {
     mode: "existing",
     productId: "",
     newProductName: "",
-    newProductSku: "",
     quantity: "",
     unit: "KG",
   };
@@ -95,7 +93,6 @@ function toWastagePayload(rows: WastageDraft[]): WastagePayloadLine[] {
     productId: row.mode === "existing" ? row.productId : undefined,
     isNewProduct: row.mode === "new",
     newProductName: row.mode === "new" ? row.newProductName : undefined,
-    newProductSku: row.mode === "new" ? row.newProductSku || undefined : undefined,
     quantity: Number(row.quantity) || 0,
     unit: row.unit,
   }));
@@ -112,7 +109,7 @@ function WastageEditor({
 }) {
   const productOptions = products.map<DataSelectOption>((p) => ({
     value: p.id,
-    label: `${p.name}${p.sku ? ` (${p.sku})` : ""}`,
+    label: p.name,
   }));
 
   return (
@@ -163,26 +160,15 @@ function WastageEditor({
               placeholder="Select wastage product"
             />
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              <Input
-                placeholder="New product name"
-                value={row.newProductName}
-                onChange={(e) =>
-                  setRows((all) =>
-                    all.map((x, i) => (i === idx ? { ...x, newProductName: e.target.value } : x))
-                  )
-                }
-              />
-              <Input
-                placeholder="SKU (optional)"
-                value={row.newProductSku}
-                onChange={(e) =>
-                  setRows((all) =>
-                    all.map((x, i) => (i === idx ? { ...x, newProductSku: e.target.value } : x))
-                  )
-                }
-              />
-            </div>
+            <Input
+              placeholder="New product name"
+              value={row.newProductName}
+              onChange={(e) =>
+                setRows((all) =>
+                  all.map((x, i) => (i === idx ? { ...x, newProductName: e.target.value } : x))
+                )
+              }
+            />
           )}
           <div className="grid grid-cols-2 gap-2">
             <Input
@@ -242,7 +228,6 @@ export function DistillationPanel({
     outputQuantity: "",
     outputDensity: "",
     basePrice: "",
-    sku: "",
     overheads: [{ id: "oh-1", description: "", cost: "" }],
   });
 
@@ -301,7 +286,6 @@ export function DistillationPanel({
       outputQuantity: "",
       outputDensity: "",
       basePrice: "",
-      sku: "",
       overheads: [{ id: "oh-1", description: "", cost: "" }],
     });
   };
@@ -361,7 +345,6 @@ export function DistillationPanel({
           ? Number(approveForm.outputDensity)
           : undefined,
         basePrice: Number(approveForm.basePrice) || 0,
-        sku: approveForm.sku || undefined,
         wastages: toWastagePayload(wastages),
         overheads: approveForm.overheads
           .filter((o) => o.description.trim())
@@ -557,13 +540,6 @@ export function DistillationPanel({
                     onChange={(e) =>
                       setApproveForm((f) => ({ ...f, outputProductName: e.target.value }))
                     }
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>SKU (optional)</Label>
-                  <Input
-                    value={approveForm.sku}
-                    onChange={(e) => setApproveForm((f) => ({ ...f, sku: e.target.value }))}
                   />
                 </div>
                 <div className="space-y-2">

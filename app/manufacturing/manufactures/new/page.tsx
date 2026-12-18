@@ -285,7 +285,6 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
           value: p.id,
           label: p.name,
           description: [
-            p.sku,
             p.density != null ? `dens ${p.density}` : null,
             sell > 0 ? `sell ${formatCurrency(sell)}` : null,
           ]

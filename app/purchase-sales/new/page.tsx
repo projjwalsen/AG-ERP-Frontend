@@ -34,7 +34,6 @@ interface PurchaseItem {
   id: string;
   productId: string;
   productName?: string;
-  sku?: string | null;
   hsnNo?: string | null;
   batchNo: string;
   quantity: number;
@@ -279,7 +278,6 @@ export default function NewPurchasePage() {
           id: item.purchaseOrderItemId,
           productId: item.productId,
           productName: item.productName,
-          sku: item.sku,
           hsnNo: item.hsnNo,
           batchNo: item.batchNo || "",
           quantity: Number(item.quantity) || 0,
@@ -765,7 +763,6 @@ export default function NewPurchasePage() {
                   <thead className="bg-gray-100 border-b">
                     <tr>
                       <th className="px-4 py-3 text-left font-semibold text-nowrap min-w-[360px]">Product</th>
-                      {/* <th className="px-4 py-3 text-left font-semibold text-nowrap">SKU</th> */}
                       <th className="px-4 py-3 text-left font-semibold text-nowrap">HSN</th>
                       <th className="px-4 py-3 text-left font-semibold text-nowrap">Batch No</th>
                       <th className="px-4 py-3 text-right font-semibold text-nowrap">Qty</th>

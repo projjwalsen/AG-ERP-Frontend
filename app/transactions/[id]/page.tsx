@@ -487,13 +487,23 @@ export default function TransactionDetailsPage() {
                 mono
               />
             )}
+            {isAdvanceTransaction(txn) && (
+              <InfoRow
+                label="Reference No"
+                value={txn.advanceRefNo?.trim() || ""}
+                icon={Hash}
+                mono
+              />
+            )}
           </div>
-          {txn.remarks && (
+          {(txn.remarks || isAdvanceTransaction(txn)) && (
             <div className="mt-4 pt-4 border-t border-gray-100">
               <p className="text-[10px] font-medium text-gray-500 uppercase tracking-wide">
                 Remarks
               </p>
-              <p className="text-sm text-gray-700 mt-1">{txn.remarks}</p>
+              <p className="text-sm text-gray-700 mt-1">
+                {txn.remarks?.trim() || ""}
+              </p>
             </div>
           )}
         </SectionCard>
@@ -652,7 +662,9 @@ export default function TransactionDetailsPage() {
             )}
             {txn.referenceNo && (
               <InfoRow
-                label="Reference No"
+                label={
+                  isAdvanceTransaction(txn) ? "Cheque / DD No" : "Reference No"
+                }
                 value={txn.referenceNo}
                 icon={Hash}
                 mono
