@@ -32,6 +32,8 @@ import {
   getJournalHeadPath,
 } from "@/app/types/journal";
 
+const GROUP_TYPES: JournalGroupType[] = ["ASSET", "LIABILITY", "EXPENSES", "INCOME"];
+
 const groupTypeColors: Record<string, string> = {
   ASSET: "bg-blue-100 text-blue-700",
   LIABILITY: "bg-amber-100 text-amber-700",
@@ -47,6 +49,8 @@ export default function GroupsPage() {
   const [typeFilter, setTypeFilter] = React.useState("");
   const [viewModalOpen, setViewModalOpen] = React.useState(false);
   const [selectedHead, setSelectedHead] = React.useState<JournalHead | null>(null);
+  const [typeDraft, setTypeDraft] = React.useState<JournalGroupType | "">("");
+  const [savingType, setSavingType] = React.useState(false);
 
   React.useEffect(() => {
     fetchHeads();
@@ -72,15 +76,38 @@ export default function GroupsPage() {
 
   const handleView = async (head: JournalHead) => {
     setViewModalOpen(true);
+    setTypeDraft(head.groupType ?? "");
     try {
       const res = await journalHeadApi.getById(head.id);
       if (res.success && res.data) {
         setSelectedHead(res.data.journalHead);
+        setTypeDraft(res.data.journalHead.groupType ?? "");
       } else {
         addToast(res.message || "Failed to load group", "error");
       }
     } catch (err: any) {
       addToast(err?.message || "Failed to load group", "error");
+    }
+  };
+
+  const handleSaveType = async () => {
+    if (!selectedHead || selectedHead.headType !== "PARENT") return;
+    setSavingType(true);
+    try {
+      const res = await journalHeadApi.update(selectedHead.id, {
+        groupType: typeDraft || null,
+      });
+      if (!res.success || !res.data?.journalHead) {
+        addToast(res.message || "Failed to save type", "error");
+        return;
+      }
+      setSelectedHead(res.data.journalHead);
+      addToast("Type saved", "success");
+      fetchHeads();
+    } catch (err: any) {
+      addToast(err?.message || "Failed to save type", "error");
+    } finally {
+      setSavingType(false);
     }
   };
 
@@ -317,13 +344,35 @@ export default function GroupsPage() {
                 </div>
                 <div>
                   <p className="text-xs text-gray-500 uppercase">Type</p>
-                  {selectedHead.groupType ? (
+                  {selectedHead.headType === "PARENT" ? (
+                    <div className="mt-1 flex items-center gap-2">
+                      <select
+                        value={typeDraft}
+                        onChange={(event) => setTypeDraft(event.target.value as JournalGroupType | "")}
+                        className="h-9 flex-1 rounded-lg border border-gray-200 bg-white px-2 text-sm"
+                        disabled={savingType}
+                      >
+                        <option value="">None</option>
+                        {GROUP_TYPES.map((groupType) => (
+                          <option key={groupType} value={groupType}>
+                            {groupType}
+                          </option>
+                        ))}
+                      </select>
+                      <Button type="button" size="sm" onClick={() => void handleSaveType()} disabled={savingType}>
+                        Save
+                      </Button>
+                    </div>
+                  ) : selectedHead.groupType ? (
                     <Badge className={groupTypeColors[selectedHead.groupType] || "bg-gray-100 text-gray-700"}>
                       {selectedHead.groupType}
                     </Badge>
                   ) : (
                     <p className="font-medium text-gray-500">None</p>
                   )}
+                  <p className="mt-1 text-xs text-gray-500">
+                    Type classifies the head. Trial Balance still uses Current Assets, Fixed Assets, and the other Tally groups.
+                  </p>
                 </div>
                 <div>
                   <p className="text-xs text-gray-500 uppercase">Status</p>

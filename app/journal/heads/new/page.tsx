@@ -24,6 +24,25 @@ import {
 
 const GROUP_TYPES: JournalGroupType[] = ["ASSET", "LIABILITY", "EXPENSES", "INCOME"];
 
+const TALLY_PRIMARY_HEADS = [
+  "Branch / Divisions",
+  "Capital Account",
+  "Current Assets",
+  "Current Liabilities",
+  "Direct Expenses",
+  "Fixed Assets",
+  "Indirect Expenses",
+  "Indirect Incomes",
+  "Investments",
+  "Loans (Liability)",
+  "Profit & Loss A/c",
+  "Purchase Accounts",
+  "Sales Accounts",
+];
+
+const tallyPrimaryKey = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
+const TALLY_PRIMARY_KEYS = new Set(TALLY_PRIMARY_HEADS.map(tallyPrimaryKey));
+
 export default function NewJournalHeadPage() {
   const router = useRouter();
   const { addToast } = useToast();
@@ -57,7 +76,12 @@ export default function NewJournalHeadPage() {
   }, [addToast]);
 
   const parentOptions: DataSelectOption[] = heads
-    .filter((head) => head.headType === "PARENT" && (head.isActive ?? true))
+    .filter(
+      (head) =>
+        head.headType === "PARENT" &&
+        (head.isActive ?? true) &&
+        TALLY_PRIMARY_KEYS.has(tallyPrimaryKey(head.name))
+    )
     .map((head) => ({
       value: head.id,
       label: getJournalHeadPath(head, heads),
@@ -104,7 +128,7 @@ export default function NewJournalHeadPage() {
       <div className="p-6">
         <PageHeader
           title="Create Group"
-          description="Create a primary group or place it under an existing primary as secondary"
+          description="A secondary group sits under a Tally head such as Current Assets or Fixed Assets. Type is only a classification."
           breadcrumbs={[
             { label: "Groups", href: "/journal/groups" },
             { label: "Create Group" },
@@ -195,7 +219,7 @@ export default function NewJournalHeadPage() {
                     ))}
                   </select>
                   <p className="text-xs text-gray-500">
-                    Optional. Applies to primary groups only.
+                    Optional classification. It does not create an Assets, Liabilities, Expenses, or Income group.
                   </p>
                 </div>
               )}
