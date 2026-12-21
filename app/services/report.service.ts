@@ -141,7 +141,7 @@ export const reportApi = {
   },
 
   /**
-   * GET /api/reports/outstanding-report?branchId=&type=RECEIVABLE|PAYABLE
+   * GET /api/reports/outstanding-report?branchId=&type=RECEIVABLE|PAYABLE&startDate=&endDate=
    */
   async getOutstandingReport(
     params?: GetOutstandingReportParams
@@ -149,6 +149,8 @@ export const reportApi = {
     const queryParams = new URLSearchParams();
     if (params?.branchId) queryParams.append("branchId", params.branchId);
     if (params?.type) queryParams.append("type", params.type);
+    if (params?.startDate) queryParams.append("startDate", params.startDate);
+    if (params?.endDate) queryParams.append("endDate", params.endDate);
     const query = queryParams.toString();
     const url = query
       ? `api/reports/outstanding-report?${query}`
@@ -274,14 +276,16 @@ export const reportApi = {
   // if the server doesn't return a Content-Disposition header.
   // ===================================================================
 
-  /** GET /api/reports/outstanding-report?export=true&branchId=&type= */
+  /** GET /api/reports/outstanding-report?export=true&branchId=&type=&startDate=&endDate= */
   async exportOutstandingExcel(
-    params?: { branchId?: string; type?: OutstandingBackendType }
+    params?: { branchId?: string; type?: OutstandingBackendType; startDate?: string; endDate?: string }
   ): Promise<{ blob: Blob; filename: string }> {
     const queryParams = new URLSearchParams();
     queryParams.append("export", "true");
     if (params?.branchId) queryParams.append("branchId", params.branchId);
     if (params?.type) queryParams.append("type", params.type);
+    if (params?.startDate) queryParams.append("startDate", params.startDate);
+    if (params?.endDate) queryParams.append("endDate", params.endDate);
     const filename = params?.type === "PAYABLE" ? "sundry-debtors.xlsx" : "sundry-creditors.xlsx";
     const { blob } = await fetchBlob(
       `api/reports/outstanding-report?${queryParams.toString()}`,
