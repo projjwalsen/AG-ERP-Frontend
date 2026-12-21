@@ -297,6 +297,8 @@ export const fetchOutstandingReport = createAsyncThunk<
     const response = await reportApi.getOutstandingReport({
       branchId: params?.branchId,
       type: params?.type,
+      startDate: params?.startDate,
+      endDate: params?.endDate,
     });
     if (response.success && response.data) {
       return response.data;
