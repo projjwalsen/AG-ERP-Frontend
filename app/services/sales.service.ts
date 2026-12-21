@@ -136,6 +136,7 @@ export interface CreateSalesPayload {
   tcsPercent?: number | null;
   tcsAmount?: number | null;
   tcsCategoryId?: string | null;
+  applyAdvance?: boolean;
   bankAccountId?: string;
   suppliersRef?: string;
   deliveryNote?: string;
@@ -146,7 +147,7 @@ export interface CreateSalesPayload {
   despatchThrough?: string;
   destination?: string;
   transport?: SaleTransportDetails;
-  items: CreateSalesItem[];
+  items?: CreateSalesItem[];
 }
 
 function cleanOptional(value?: string) {
@@ -223,8 +224,18 @@ function normalizeSalesPayload(
     referenceDate: payload.referenceDate,
     roundOffAmount: payload.roundOffAmount,
     bankAccountId: cleanOptional(payload.bankAccountId),
+    salesOrderId: payload.salesOrderId,
+    applyAdvance: payload.applyAdvance === true,
+    isTdsApplicable: payload.isTdsApplicable,
+    tdsPercent: payload.tdsPercent,
+    tdsAmount: payload.tdsAmount,
+    tdsCategoryId: payload.tdsCategoryId,
+    isTcsApplicable: payload.isTcsApplicable,
+    tcsPercent: payload.tcsPercent,
+    tcsAmount: payload.tcsAmount,
+    tcsCategoryId: payload.tcsCategoryId,
     transport: hasTransport ? transport : undefined,
-    items: payload.items,
+    ...(payload.items ? { items: payload.items } : {}),
   };
 }
 

@@ -231,7 +231,10 @@ export default function PendingAuthenticationPage() {
                   : null,
               settlementType: edit.settlementType,
               paymentThrough: edit.paymentThrough,
-              paymentMode: edit.paymentMode,
+              paymentMode:
+                edit.paymentThrough === "CASH" || edit.paymentThrough === "BANK_DEPOSIT"
+                  ? "OFFLINE"
+                  : edit.paymentMode,
               bankAccountId: edit.bankAccountId || null,
               transactionRefNo: edit.transactionRefNo || undefined,
               referenceNo: edit.referenceNo || undefined,

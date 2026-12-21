@@ -15,9 +15,18 @@ import { createPurchaseOrder } from "@/app/store/purchaseOrdersSlice";
 import { agencyApi } from "@/app/services/agency.service";
 import { branchApi } from "@/app/services/branch.service";
 import { productApi } from "@/app/services/product.service";
+import { ledgerApi } from "@/app/services/ledger.service";
+import { AssetOrderLines } from "@/components/orders/asset-order-lines";
 import type { Agency } from "@/app/types/agency";
 import type { Branch } from "@/app/types/branch";
 import type { Product, ProductUnit } from "@/app/types/product";
+import {
+  childGroupOptions,
+  emptyAssetLine,
+  parseGstPercent,
+  type AssetOrderLine,
+  type SubGroupOption,
+} from "@/lib/asset-order";
 import { formatCurrency } from "@/lib/utils";
 
 interface PurchaseOrderFormItem {
@@ -45,6 +54,9 @@ export default function CreatePurchaseOrderPage() {
   const [products, setProducts] = React.useState<Product[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
+  const [orderType, setOrderType] = React.useState<"INVENTORY" | "ASSET">("INVENTORY");
+  const [subGroups, setSubGroups] = React.useState<SubGroupOption[]>([]);
+  const [groupsLoading, setGroupsLoading] = React.useState(false);
   const [formData, setFormData] = React.useState({
     agencyId: "",
     branchId: "",
@@ -53,6 +65,8 @@ export default function CreatePurchaseOrderPage() {
   const [items, setItems] = React.useState<PurchaseOrderFormItem[]>([
     { id: "1", productId: "", quantity: 0, unit: "KG", purchasePrice: 0, gstPercent: 0 },
   ]);
+  const [assetLines, setAssetLines] = React.useState<AssetOrderLine[]>([emptyAssetLine("1")]);
+  const isAsset = orderType === "ASSET";
 
   React.useEffect(() => {
     const fetchFormData = async () => {
@@ -94,6 +108,30 @@ export default function CreatePurchaseOrderPage() {
     fetchFormData();
   }, [addToast]);
 
+  React.useEffect(() => {
+    if (!isAsset) return;
+    let cancelled = false;
+    const loadGroups = async () => {
+      setGroupsLoading(true);
+      try {
+        const groupsRes = await ledgerApi.getGroups();
+        if (cancelled) return;
+        if (groupsRes.success && groupsRes.data) setSubGroups(childGroupOptions(groupsRes.data));
+        else addToast(groupsRes.message || "Failed to load ledger groups", "error");
+      } catch (error: unknown) {
+        if (!cancelled) {
+          addToast(error instanceof Error ? error.message : "Failed to load ledger groups", "error");
+        }
+      } finally {
+        if (!cancelled) setGroupsLoading(false);
+      }
+    };
+    loadGroups();
+    return () => {
+      cancelled = true;
+    };
+  }, [addToast, isAsset]);
+
   const handleAddItem = () => {
     setItems((prev) => {
       const nextId = String(Math.max(0, ...prev.map((item) => Number(item.id) || 0)) + 1);
@@ -125,7 +163,10 @@ export default function CreatePurchaseOrderPage() {
           ? {
               ...item,
               productId,
-              unit: product?.baseUnit || item.unit,
+              unit:
+                product?.baseUnit === "KG" || product?.baseUnit === "LTR" || product?.baseUnit === "NOS"
+                  ? product.baseUnit
+                  : item.unit,
               gstPercent: Number(product?.applicableGST || 0),
             }
           : item
@@ -165,7 +206,14 @@ export default function CreatePurchaseOrderPage() {
     let cgst = 0;
     let sgst = 0;
     let igst = 0;
-    for (const item of items) {
+    const rows = isAsset
+      ? assetLines.map((line) => ({
+          quantity: line.quantity,
+          purchasePrice: line.price,
+          gstPercent: parseGstPercent(line.gstPercent),
+        }))
+      : items;
+    for (const item of rows) {
       const amount = Number(item.quantity || 0) * Number(item.purchasePrice || 0);
       const gst = (amount * Number(item.gstPercent || 0)) / 100;
       taxable += amount;
@@ -177,12 +225,64 @@ export default function CreatePurchaseOrderPage() {
       }
     }
     return { taxable, cgst, sgst, igst, grand: taxable + cgst + sgst + igst };
-  }, [items, sameState]);
+  }, [assetLines, isAsset, items, sameState]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!formData.agencyId || !formData.branchId) {
       addToast("Please select vendor and branch", "error");
+      return;
+    }
+
+    if (isAsset) {
+      const prepared = assetLines.filter((line) => line.assetName.trim());
+      if (!prepared.length) {
+        addToast("Please add at least one asset", "error");
+        return;
+      }
+      for (const line of prepared) {
+        if (line.quantity <= 0) {
+          addToast(`Quantity must be greater than zero for ${line.assetName.trim()}`, "error");
+          return;
+        }
+        if (!line.subGroupId) {
+          addToast(`Select a sub group for ${line.assetName.trim()}`, "error");
+          return;
+        }
+      }
+      const names = prepared.map((line) => line.assetName.trim().toLowerCase());
+      if (new Set(names).size !== names.length) {
+        addToast("The same asset cannot be added twice in one purchase order", "error");
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        await dispatch(
+          createPurchaseOrder({
+            orderType: "ASSET",
+            agencyId: formData.agencyId,
+            branchId: formData.branchId,
+            remarks: formData.remarks.trim() || undefined,
+            items: prepared.map((line) => ({
+              assetName: line.assetName.trim(),
+              quantity: Number(line.quantity),
+              unit: line.unit || "NOS",
+              purchasePrice: Number(line.price),
+              ...(parseGstPercent(line.gstPercent) > 0
+                ? { gstPercent: parseGstPercent(line.gstPercent) }
+                : {}),
+              subGroupId: line.subGroupId,
+            })),
+          })
+        ).unwrap();
+        addToast("Purchase order created successfully", "success");
+        router.push("/purchase-order");
+      } catch (error: unknown) {
+        addToast(error instanceof Error ? error.message : String(error || "Failed to create purchase order"), "error");
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
 
@@ -282,6 +382,35 @@ export default function CreatePurchaseOrderPage() {
               </div>
             </div>
 
+            <div className="space-y-2">
+              <Label>Order type</Label>
+              <div className="flex w-fit rounded-lg bg-gray-100 p-1">
+                <button
+                  type="button"
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${!isAsset ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-800"}`}
+                  onClick={() => setOrderType("INVENTORY")}
+                >
+                  Inventory
+                </button>
+                <button
+                  type="button"
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${isAsset ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-800"}`}
+                  onClick={() => setOrderType("ASSET")}
+                >
+                  Asset
+                </button>
+              </div>
+            </div>
+
+            {isAsset ? (
+              <AssetOrderLines
+                lines={assetLines}
+                onChange={setAssetLines}
+                subGroups={subGroups}
+                priceLabel="Purchase price"
+                groupsLoading={groupsLoading}
+              />
+            ) : (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-semibold text-gray-900">Order Items</h2>
@@ -322,15 +451,7 @@ export default function CreatePurchaseOrderPage() {
                               options={products.map<DataSelectOption>((product) => ({
                                 value: product.id,
                                 label: product.name || product.sku || product.id,
-                                description:
-                                  [
-                                    product.sku ? `SKU: ${product.sku}` : null,
-                                    product.availableStockKG != null
-                                      ? `Available Stock: ${product.availableStockKG}`
-                                      : null,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" • ") || undefined,
+                                description: productDescription(product),
                                 badge: product.baseUnit,
                               }))}
                             />
@@ -358,7 +479,6 @@ export default function CreatePurchaseOrderPage() {
                               options={[
                                 { value: "KG", label: "KG" },
                                 { value: "LTR", label: "LTR" },
-                                { value: "MT", label: "MT" },
                                 { value: "NOS", label: "NOS" },
                               ]}
                             />
@@ -409,6 +529,7 @@ export default function CreatePurchaseOrderPage() {
                 </table>
               </div>
             </div>
+            )}
 
             <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
               <div>

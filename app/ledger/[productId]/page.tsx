@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import {
-  ArrowLeft, BookOpen, AlertTriangle, RefreshCw, Package, Calendar, Building2, Hash,
+  ArrowLeft, BookOpen, AlertTriangle, RefreshCw, Package, Calendar, Building2,
   Download, Filter as FilterIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -250,9 +250,7 @@ function ProductLedgerDetailContent() {
             </div>
             <div>
               <h1 className="text-2xl font-bold text-gray-900">{product.name || "Product"}</h1>
-              <p className="text-sm text-gray-500">
-                <span className="font-mono">{product.sku || "—"}</span> · Product Ledger
-              </p>
+              <p className="text-sm text-gray-500">Product Ledger</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -325,12 +323,6 @@ function ProductLedgerDetailContent() {
       <Card className="mb-6">
         <CardContent className="p-4">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div>
-              <p className="text-xs text-gray-500 uppercase flex items-center gap-1">
-                <Hash className="h-3 w-3" /> SKU
-              </p>
-              <p className="font-mono text-sm mt-1">{product.sku || "-"}</p>
-            </div>
             <div>
               <p className="text-xs text-gray-500 uppercase flex items-center gap-1">
                 <Package className="h-3 w-3" /> Category

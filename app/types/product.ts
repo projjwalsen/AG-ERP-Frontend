@@ -11,7 +11,7 @@ export type ProductUsage = "NORMAL" | "WASTAGE";
 
 export interface Product {
   id: string;
-  sku: string;
+  sku?: string;
   name: string;
   category: string;
   description?: string;

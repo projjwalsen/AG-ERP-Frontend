@@ -120,6 +120,18 @@ export const PAYMENT_THROUGH_OPTIONS: { value: PaymentThrough; label: string }[]
   { value: "BANK_DEPOSIT", label: "Bank Deposit" },
 ];
 
+/** Cash and bank deposit are collected in person, so the mode is offline. */
+export function forcesOfflinePaymentMode(paymentThrough?: string | null) {
+  return paymentThrough === "CASH" || paymentThrough === "BANK_DEPOSIT";
+}
+
+export function paymentModeForThrough(
+  paymentThrough: string | null | undefined,
+  paymentMode: PaymentMode
+): PaymentMode {
+  return forcesOfflinePaymentMode(paymentThrough) ? "OFFLINE" : paymentMode;
+}
+
 /** Online, RTGS, cheque, and every other non-cash instrument. */
 export function requiresBankAccount(pt?: string | null): boolean {
   return Boolean(pt && pt !== "CASH");
@@ -222,9 +234,16 @@ export interface Transaction {
   transactionRefNo: string | null;
   /**
    * Cheque or DD instrument number. Populated by the create form only
-   * when `paymentThrough` is CHEQUE or DD.
+   * when `paymentThrough` is CHEQUE or DD. This is not the advance
+   * reference (see `advanceRefNo`).
    */
   referenceNo?: string | null;
+  /**
+   * Server-generated advance reference (ADV-P-… for payment, ADV-R-…
+   * for receipt). Returned by POST /api/transactions/advance. Never
+   * sent on create, and never stored in `referenceNo`.
+   */
+  advanceRefNo?: string | null;
   remarks: string | null;
   createdById: string;
   approvedById?: string | null;
@@ -442,10 +461,33 @@ export interface OrderAdvanceSummary {
   advances: OrderAdvanceSummaryItem[];
 }
 
+export interface ApplicableAdvanceLine {
+  id: string;
+  transactionNo: string;
+  advanceRefNo?: string | null;
+  amount: number;
+  unappliedAmount: number;
+  applyAmount: number;
+  purchaseOrderId?: string | null;
+  salesOrderId?: string | null;
+  transactionDate?: string | null;
+}
+
+export interface ApplicableAdvancePreview {
+  applyAdvance: boolean;
+  invoiceTotal: number;
+  availableAmount: number;
+  adjustedAmount: number;
+  payableByOtherMode: number;
+  advances: ApplicableAdvanceLine[];
+}
+
 /**
  * Body for POST /api/transactions/advance.
- * OUTWARD + purchaseOrderId → Advance Payment (APAY-…)
- * INWARD  + salesOrderId    → Advance Receipt (ARCPT-…)
+ * The server assigns `advanceRefNo` and `remarks`. Do not send either.
+ * `referenceNo` is only the cheque or DD number.
+ * Advance Payment may omit `purchaseOrderId`. Advance Receipt requires
+ * `salesOrderId`.
  */
 export interface CreateAdvancePayload {
   branchId: string;
@@ -453,7 +495,7 @@ export interface CreateAdvancePayload {
   settlementType: AdvanceSettlementType;
   agencyId: string;
   thirdPartyAgencyId?: string;
-  purchaseOrderId?: string;
+  purchaseOrderId?: string | null;
   salesOrderId?: string;
   amount: number;
   paymentMode?: PaymentMode;
@@ -461,7 +503,6 @@ export interface CreateAdvancePayload {
   bankAccountId?: string;
   transactionRefNo?: string;
   referenceNo?: string;
-  remarks?: string;
   transactionDate?: string;
 }
 
@@ -470,8 +511,10 @@ export function isAdvanceTransaction(txn: {
   salesOrderId?: string | null;
   purchaseOrder?: unknown;
   salesOrder?: unknown;
+  advanceRefNo?: string | null;
   transactionNo?: string;
 }): boolean {
+  if (txn.advanceRefNo) return true;
   if (txn.purchaseOrderId || txn.salesOrderId) return true;
   if (txn.purchaseOrder || txn.salesOrder) return true;
   const no = txn.transactionNo?.toUpperCase() ?? "";

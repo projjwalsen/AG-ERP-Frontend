@@ -451,9 +451,6 @@ function BatchWiseTab() {
                             </div>
                             <div>
                               <p className="text-sm font-medium">{batch.product?.name || "-"}</p>
-                              {batch.product?.sku && (
-                                <p className="text-xs text-gray-400 font-mono">{batch.product.sku}</p>
-                              )}
                             </div>
                           </div>
                         </td>
@@ -581,9 +578,6 @@ function BatchWiseTab() {
                 <div>
                   <p className="text-xs text-gray-500 uppercase">Product</p>
                   <p className="font-medium">{viewModal.batch.product?.name || "-"}</p>
-                  {viewModal.batch.product?.sku && (
-                    <p className="text-xs text-gray-400 font-mono">{viewModal.batch.product.sku}</p>
-                  )}
                 </div>
                 <div>
                   <p className="text-xs text-gray-500 uppercase">Batch Number</p>
@@ -803,7 +797,7 @@ function ProductWiseTab() {
         <div className="relative flex-1 min-w-[200px] max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
           <Input
-            placeholder="Search by product name or SKU..."
+            placeholder="Search by product name..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSearch()}
@@ -869,7 +863,6 @@ function ProductWiseTab() {
                 <thead>
                   <tr className="border-b border-gray-100 bg-gray-50">
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Product</th>
-                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">SKU</th>
                     <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase">Total Stock (KG)</th>
                     <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase">Total Stock (LTR)</th>
                     <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase">Min Stock (KG)</th>
@@ -895,11 +888,6 @@ function ProductWiseTab() {
                               )}
                             </div>
                           </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className="font-mono text-xs text-gray-700 bg-gray-100 px-2 py-0.5 rounded">
-                            {row.sku || "-"}
-                          </span>
                         </td>
                         <td className="px-4 py-3 text-right">
                           <span className="text-sm font-semibold text-gray-900">
@@ -1015,10 +1003,11 @@ function ProductWiseTab() {
                 className="gap-1.5"
                 onClick={async () => {
                   try {
-                    const sku = historyModal.data?.product?.sku || historyModal.productId;
+                    const fileName = (historyModal.data?.product?.name || historyModal.productId || "product")
+                      .replace(/[^\w.-]+/g, "_");
                     await downloadFile(
                       `api/inventory/product/${historyModal.productId}/batch-history?export=true`,
-                      `product_batch_history_${sku}.xlsx`
+                      `product_batch_history_${fileName}.xlsx`
                     );
                     addToast("Batch history exported successfully", "success");
                   } catch (err: any) {
@@ -1044,10 +1033,6 @@ function ProductWiseTab() {
                   <div>
                     <p className="text-xs text-gray-500 uppercase">Product</p>
                     <p className="font-medium">{historyModal.data.product.name}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-gray-500 uppercase">SKU</p>
-                    <p className="font-mono text-sm">{historyModal.data.product.sku || "-"}</p>
                   </div>
                   <div>
                     <p className="text-xs text-gray-500 uppercase">HSN</p>

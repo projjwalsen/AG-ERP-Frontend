@@ -21,7 +21,10 @@ import {
 } from "@/app/store/purchaseOrdersSlice";
 import { purchaseOrderApi } from "@/app/services/purchase-order.service";
 import type { PurchaseOrder } from "@/app/types/purchase-order";
+import { SavedAssetLines } from "@/components/orders/saved-asset-lines";
+import { isAssetOrder, orderTypeLabel } from "@/lib/asset-order";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { AdvanceSummaryCard } from "@/app/transactions/components/AdvanceSummaryCard";
 import { hasModulePermission } from "@/lib/usePermissions";
 
 export default function PendingPurchaseOrdersPage() {
@@ -128,6 +131,11 @@ export default function PendingPurchaseOrdersPage() {
         cell: ({ row }) => <span className="font-mono font-medium">{row.original.poNo}</span>,
       },
       {
+        id: "orderType",
+        header: "Type",
+        cell: ({ row }) => orderTypeLabel(row.original.orderType),
+      },
+      {
         accessorKey: "agency.name",
         header: "Vendor",
         cell: ({ row }) => <span className="font-medium">{row.original.agency?.name || "-"}</span>,
@@ -140,7 +148,14 @@ export default function PendingPurchaseOrdersPage() {
       {
         id: "items",
         header: "Items",
-        cell: ({ row }) => `${row.original.items?.length || 0} item${row.original.items?.length === 1 ? "" : "s"}`,
+        cell: ({ row }) => {
+          if (isAssetOrder(row.original.orderType)) {
+            const names = (row.original.items || []).map((item) => item.assetName).filter(Boolean);
+            if (names.length) return names.join(", ");
+          }
+          const count = row.original.items?.length || 0;
+          return `${count} item${count === 1 ? "" : "s"}`;
+        },
       },
       {
         accessorKey: "subtotalAmount",
@@ -347,6 +362,10 @@ function OrderSummaryBox({ order }: { order: PurchaseOrder | null }) {
         <span className="font-medium">{order?.agency?.name || "-"}</span>
       </div>
       <div className="flex justify-between gap-4">
+        <span className="text-gray-500">Type:</span>
+        <span className="font-medium">{orderTypeLabel(order?.orderType)}</span>
+      </div>
+      <div className="flex justify-between gap-4">
         <span className="text-gray-500">Items:</span>
         <span className="font-medium">{order?.items?.length || 0}</span>
       </div>
@@ -362,6 +381,12 @@ function OrderSummaryDetails({ order }: { order: PurchaseOrder }) {
   return (
     <div className="space-y-5">
       <OrderSummaryBox order={order} />
+      {order.advanceSummary && (
+        <AdvanceSummaryCard summary={order.advanceSummary} kind="purchase" />
+      )}
+      {isAssetOrder(order.orderType) ? (
+        <SavedAssetLines items={order.items} priceKey="purchasePrice" />
+      ) : (
       <div className="overflow-x-auto rounded-lg border border-gray-200">
         <table className="w-full text-sm">
           <thead className="bg-gray-50">
@@ -388,6 +413,7 @@ function OrderSummaryDetails({ order }: { order: PurchaseOrder }) {
           </tbody>
         </table>
       </div>
+      )}
       {order.remarks && (
         <div className="rounded-lg border border-gray-200 p-4">
           <p className="mb-1 text-xs font-semibold uppercase text-gray-500">Remarks</p>

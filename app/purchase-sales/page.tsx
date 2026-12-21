@@ -23,6 +23,7 @@ import { Sales } from "@/app/types/sales";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { hasModulePermission } from "@/lib/usePermissions";
 import { openBlobInNewTab } from "@/lib/openAttachment";
+import { InvoiceAdvanceNote } from "@/app/transactions/components/InvoiceAdvanceNote";
 import { useRouter, useSearchParams } from "next/navigation";
 
 const statusColors: Record<string, { bg: string; text: string }> = {
@@ -531,14 +532,15 @@ function PurchaseTab() {
                   <div key={idx} className="bg-gray-50 rounded-lg p-4 mb-3 last:mb-0">
                     <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
                       <div>
-                        <p className="text-xs text-gray-500 uppercase">Product</p>
-                        <p className="font-medium">{item.product?.name || "-"}</p>
-                        <p className="text-xs text-gray-500">{item.product?.sku || "-"}</p>
+                        <p className="text-xs text-gray-500 uppercase">{item.assetName ? "Asset" : "Product"}</p>
+                        <p className="font-medium">{item.assetName || item.product?.name || "-"}</p>
                       </div>
+                      {!item.assetName && (
                       <div>
                         <p className="text-xs text-gray-500 uppercase">Batch No</p>
                         <p className="font-mono font-medium">{item.batchNo || "-"}</p>
                       </div>
+                      )}
                       <div>
                         <p className="text-xs text-gray-500 uppercase">Quantity</p>
                         <p className="font-medium">{item.quantity} {item.unit}</p>
@@ -552,6 +554,22 @@ function PurchaseTab() {
                         <p className="font-semibold text-gray-900">{formatCurrency(Number(item.taxableAmount) || 0)}</p>
                       </div>
                     </div>
+                    {item.assetName && (
+                      <div className="mt-3 pt-3 border-t grid grid-cols-2 md:grid-cols-3 gap-4">
+                        <div>
+                          <p className="text-xs text-gray-500">GST %</p>
+                          <p className="text-sm font-medium">{Number(item.gstPercent || 0)}%</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-gray-500">GST Amount</p>
+                          <p className="text-sm font-medium text-blue-600">{formatCurrency(Number(item.gstAmount) || 0)}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-gray-500">Total w/ GST</p>
+                          <p className="font-semibold text-green-600">{formatCurrency(Number(item.totalAmount) || 0)}</p>
+                        </div>
+                      </div>
+                    )}
                     {item.product && (
                       <div className="mt-3 pt-3 border-t grid grid-cols-2 md:grid-cols-5 gap-4">
                         <div>
@@ -597,6 +615,13 @@ function PurchaseTab() {
                   </div>
                 </div>
               </div>
+
+              <InvoiceAdvanceNote
+                adjustment={viewModal.purchase.advanceAdjustment}
+                kind="purchase"
+                tdsAmount={Number(viewModal.purchase.tdsAmount) || 0}
+                tcsAmount={Number(viewModal.purchase.tcsAmount) || 0}
+              />
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="border rounded-lg p-4">
@@ -899,7 +924,7 @@ function SalesTab() {
                       <td className="px-4 py-3 text-sm">
                         {sale.items && sale.items.length > 0 ? (
                           <div className="flex flex-col gap-1">
-                            <span className="font-medium">{sale.items?.[0]?.product?.name || "-"}</span>
+                            <span className="font-medium">{sale.items?.[0]?.assetName || sale.items?.[0]?.product?.name || "-"}</span>
                             {sale.items.length > 1 && (
                               <span className="inline-flex w-fit items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-100 text-blue-700">
                                 +{sale.items.length - 1} more {sale.items.length - 1 === 1 ? "item" : "items"}
@@ -911,7 +936,7 @@ function SalesTab() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-sm">
-                        <span className="font-mono">{sale.items?.[0]?.batch?.batchNo || "-"}</span>
+                        <span className="font-mono">{sale.items?.[0]?.assetName ? "-" : sale.items?.[0]?.batch?.batchNo || "-"}</span>
                       </td>
                       
                       <td className="px-4 py-3 text-sm">
@@ -1133,14 +1158,15 @@ function SalesTab() {
                   <div key={idx} className="bg-gray-50 rounded-lg p-4 mb-3 last:mb-0">
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                       <div>
-                        <p className="text-xs text-gray-500 uppercase">Product</p>
-                        <p className="font-medium">{item.product?.name || "-"}</p>
-                        <p className="text-xs text-gray-500">{item.product?.sku || "-"}</p>
+                        <p className="text-xs text-gray-500 uppercase">{item.assetName ? "Asset" : "Product"}</p>
+                        <p className="font-medium">{item.assetName || item.product?.name || "-"}</p>
                       </div>
+                      {!item.assetName && (
                       <div>
                         <p className="text-xs text-gray-500 uppercase">Batch No</p>
                         <p className="font-mono font-medium">{item.batch?.batchNo || "-"}</p>
                       </div>
+                      )}
                       <div>
                         <p className="text-xs text-gray-500 uppercase">Quantity</p>
                         <p className="font-medium">{item.quantity} {item.unit}</p>
@@ -1150,6 +1176,22 @@ function SalesTab() {
                         <p className="font-medium">{formatCurrency(Number(item.sellingPrice) || 0)}</p>
                       </div>
                     </div>
+                    {item.assetName && (
+                      <div className="mt-3 pt-3 border-t grid grid-cols-2 md:grid-cols-3 gap-4">
+                        <div>
+                          <p className="text-xs text-gray-500">GST %</p>
+                          <p className="text-sm">{Number(item.gstPercent || 0)}%</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-gray-500">GST Amount</p>
+                          <p className="text-sm font-medium text-blue-600">{formatCurrency(Number(item.gstAmount) || 0)}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-gray-500">Total</p>
+                          <p className="font-semibold text-green-600">{formatCurrency(Number(item.totalAmount) || 0)}</p>
+                        </div>
+                      </div>
+                    )}
                     {item.product && (
                       <div className="mt-3 pt-3 border-t grid grid-cols-2 md:grid-cols-4 gap-4">
                         <div>
@@ -1173,6 +1215,12 @@ function SalesTab() {
                   </div>
                 ))}
               </div>
+
+              <InvoiceAdvanceNote
+                adjustment={viewModal.sale.advanceAdjustment}
+                kind="sale"
+                tdsAmount={Number(viewModal.sale.tdsAmount) || 0}
+              />
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="border rounded-lg p-4">

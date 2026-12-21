@@ -7,6 +7,7 @@ import {
   RefreshCcw,
   Clock,
   CheckCircle2,
+  XCircle,
   Ban,
   Factory,
   AlertTriangle,
@@ -339,12 +340,12 @@ function WastageEditor({
   setRows: React.Dispatch<React.SetStateAction<WastageDraft[]>>;
   products: Product[];
 }) {
-  const productOptions = products
-    .filter((p) => p.usageType === "WASTAGE")
-    .map<DataSelectOption>((p) => ({
-      value: p.id,
-      label: `${p.name}${p.sku ? ` (${p.sku})` : ""}`,
-    }));
+  const wastageProducts = products.filter((p) => p.usageType === "WASTAGE");
+  const selectableProducts = wastageProducts.length > 0 ? wastageProducts : products;
+  const productOptions = selectableProducts.map<DataSelectOption>((p) => ({
+    value: p.id,
+    label: `${p.name}${p.sku ? ` (${p.sku})` : ""}`,
+  }));
 
   return (
     <div className="space-y-3">
@@ -527,6 +528,11 @@ export function DistillationPanel({
     setWastages([emptyWastage()]);
     setRemarks("");
   };
+  const openReject = (d: Distillation) => {
+    setRejecting(d);
+    setWastages([emptyWastage()]);
+    setRemarks("");
+  };
   const openApprove = (d: Distillation) => {
     setApproving(d);
     setWastages([emptyWastage()]);
@@ -631,7 +637,7 @@ export function DistillationPanel({
     setSubmitting(true);
     try {
       const res = await distillationApi.approve(approving.id, {
-        outputProductName: approving.outputProductName,
+        outputProductName: approveForm.outputProductName,
         outputQuantity: Number(approveForm.outputQuantity) || 0,
         outputUnit: approveForm.outputUnit,
         outputDensity: approveForm.outputDensity
@@ -777,6 +783,15 @@ export function DistillationPanel({
                               >
                                 <Ban className="h-4 w-4" />
                               </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="text-red-600"
+                                onClick={() => openReject(d)}
+                                title="Reject"
+                              >
+                                <XCircle className="h-4 w-4" />
+                              </Button>
                             </>
                           )}
                         </div>
@@ -844,7 +859,12 @@ export function DistillationPanel({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="space-y-2 md:col-span-2">
                   <Label>Output product name</Label>
-                  <Input value={approving.outputProductName} readOnly className="bg-gray-50" />
+                  <Input
+                    value={approveForm.outputProductName}
+                    onChange={(e) =>
+                      setApproveForm((f) => ({ ...f, outputProductName: e.target.value }))
+                    }
+                  />
                 </div>
                 {!approving.outputProductId && (
                   <div className="space-y-2">

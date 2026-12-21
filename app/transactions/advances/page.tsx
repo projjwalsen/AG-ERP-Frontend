@@ -48,7 +48,7 @@ function AdvancesContent() {
     <div className="min-h-screen space-y-5 bg-gray-50">
       <PageHeader
         title="Advances"
-        description="Advance payments against Purchase Orders and advance receipts against Sales Orders"
+        description="Advance payments and advance receipts"
         breadcrumbs={[
           { label: "Dashboard", href: "/dashboard" },
           { label: "Transactions", href: "/transactions" },
@@ -158,6 +158,15 @@ function AdvanceListTab({
         ),
       },
       {
+        id: "advanceRefNo",
+        header: "Reference No",
+        cell: ({ row }) => (
+          <span className="font-mono text-sm">
+            {row.original.advanceRefNo?.trim() || ""}
+          </span>
+        ),
+      },
+      {
         id: "date",
         header: "Date",
         cell: ({ row }) => formatDateTime(row.original.createdAt),
@@ -210,6 +219,15 @@ function AdvanceListTab({
           row.original.paymentThrough || row.original.paymentMode || "-",
       },
       {
+        id: "remarks",
+        header: "Remarks",
+        cell: ({ row }) => (
+          <span className="text-sm text-gray-700">
+            {row.original.remarks?.trim() || ""}
+          </span>
+        ),
+      },
+      {
         id: "actions",
         header: "Actions",
         cell: ({ row }) => (
@@ -243,8 +261,8 @@ function AdvanceListTab({
           </h2>
           <p className="text-sm text-gray-500">
             {kind === "payment"
-              ? "Against approved Purchase Orders (APAY-…)"
-              : "Against approved Sales Orders (ARCPT-…)"}
+              ? "Purchase Order is optional"
+              : "Against an approved Sales Order"}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

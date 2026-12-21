@@ -53,7 +53,6 @@ export default function EditProductPage() {
       setProduct(res.data.product);
       setForm({
         name: res.data.product.name,
-        sku: res.data.product.sku,
         category: res.data.product.category ?? "ALL",
         description: res.data.product.description || "",
         disclaimer: res.data.product.disclaimer || "",
@@ -133,24 +132,13 @@ export default function EditProductPage() {
       <form onSubmit={handleSave} className="mt-6 space-y-6">
         <Card>
           <CardContent className="pt-6 space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label>Product Name *</Label>
-                <Input
-                  value={String(form.name || "")}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>SKU *</Label>
-                <Input
-                  value={String(form.sku || "")}
-                  onChange={(e) => setForm({ ...form, sku: e.target.value.toUpperCase() })}
-                  required
-                  className="font-mono uppercase"
-                />
-              </div>
+            <div className="space-y-2">
+              <Label>Product Name *</Label>
+              <Input
+                value={String(form.name || "")}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                required
+              />
             </div>
 
             <div className="space-y-2">

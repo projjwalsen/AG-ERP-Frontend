@@ -18,17 +18,29 @@ export interface GetSalesOrdersParams {
   search?: string;
 }
 
+export interface CreateSalesOrderInventoryItem {
+  productId: string;
+  quantity: number;
+  unit: ProductUnit;
+  sellingPrice: number;
+  gstPercent?: number;
+}
+
+export interface CreateSalesOrderAssetItem {
+  assetName: string;
+  unit?: "KG" | "LTR" | "NOS";
+  quantity: number;
+  sellingPrice: number;
+  gstPercent?: number;
+  subGroupId: string;
+}
+
 export interface CreateSalesOrderPayload {
   agencyId: string;
   branchId: string;
   remarks?: string;
-  items: {
-    productId: string;
-    quantity: number;
-    unit: ProductUnit;
-    sellingPrice: number;
-    gstPercent?: number;
-  }[];
+  orderType?: "INVENTORY" | "ASSET";
+  items: Array<CreateSalesOrderInventoryItem | CreateSalesOrderAssetItem>;
 }
 
 export interface RejectSalesOrderPayload {
@@ -38,9 +50,10 @@ export interface RejectSalesOrderPayload {
 
 export interface SalesOrderInvoiceEntryItem {
   salesOrderItemId: string;
-  productId: string;
+  productId?: string | null;
   productName: string;
-  sku?: string | null;
+  assetName?: string | null;
+  ledgerId?: string | null;
   hsnNo?: string | null;
   gstPercent: number;
   orderedQuantity: number;
@@ -69,6 +82,12 @@ export interface SalesOrderInvoiceEntry {
   };
   items: SalesOrderInvoiceEntryItem[];
   advanceSummary?: OrderAdvanceSummary;
+  orderType?: "INVENTORY" | "ASSET";
+  subtotalAmount?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
+  grandTotal?: number;
 }
 
 function unwrapSalesOrder(data?: SalesOrder | SalesOrderResponse) {

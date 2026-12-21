@@ -45,7 +45,6 @@ export default function NewProductPage() {
 
   const [form, setForm] = React.useState<CreateProductPayload>({
     name: "",
-    sku: "",
     category: DEFAULT_CATEGORY,
     description: "",
     disclaimer: "",
@@ -62,8 +61,8 @@ export default function NewProductPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name || !form.sku || !form.category) {
-      addToast("Name, SKU, and category are required", "error");
+    if (!form.name || !form.category) {
+      addToast("Name and category are required", "error");
       return;
     }
     if (!form.sellPricePerUnit || form.sellPricePerUnit <= 0) {
@@ -137,28 +136,15 @@ export default function NewProductPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="name">Product Name *</Label>
-                <Input
-                  id="name"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g., Motor Oil 4T"
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="sku">SKU *</Label>
-                <Input
-                  id="sku"
-                  value={form.sku}
-                  onChange={(e) => setForm({ ...form, sku: e.target.value.toUpperCase() })}
-                  className="font-mono uppercase"
-                  placeholder="MOTOR_OIL_4T"
-                  required
-                />
-              </div>
+            <div className="space-y-2">
+              <Label htmlFor="name">Product Name *</Label>
+              <Input
+                id="name"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder="e.g., Motor Oil 4T"
+                required
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-4">
