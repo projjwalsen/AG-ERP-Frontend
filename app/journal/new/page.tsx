@@ -546,7 +546,7 @@ export default function NewJournalPage() {
                   </select>
                 </div>
                 {form.isTdsApplicable === "yes" && (
-                  <>
+                  <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor="journal-tds-percent">TDS %</Label>
                       <Input
@@ -588,7 +588,7 @@ export default function NewJournalPage() {
                         className="bg-gray-50"
                       />
                     </div>
-                  </>
+                  </div>
                 )}
               </div>
 
@@ -615,7 +615,7 @@ export default function NewJournalPage() {
                   </select>
                 </div>
                 {form.isTcsApplicable === "yes" && (
-                  <>
+                  <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-2">
                       <Label htmlFor="journal-tcs-percent">TCS %</Label>
                       <Input
@@ -657,7 +657,7 @@ export default function NewJournalPage() {
                         className="bg-gray-50"
                       />
                     </div>
-                  </>
+                  </div>
                 )}
               </div>
 

@@ -32,6 +32,7 @@ export interface DistillationWastageLine {
   unit: ProductUnit;
   productName?: string | null;
   batchNo?: string | null;
+  product?: { id: string; name: string; sku?: string } | null;
 }
 
 export interface DistillationOverheadLine {
@@ -59,7 +60,9 @@ export interface Distillation {
   basePrice?: number | null;
   remarks?: string | null;
   createdById: string;
+  createdBy?: { id: string; name: string } | null;
   approvedById?: string | null;
+  approvedBy?: { id: string; name: string } | null;
   approvedAt?: string | null;
   createdAt: string;
   updatedAt: string;

@@ -10,6 +10,7 @@ import {
   Ban,
   Factory,
   AlertTriangle,
+  Eye,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -49,6 +50,233 @@ function StatusBadge({ status }: { status: DistillationStatus | string }) {
     <Badge variant={c.variant} dot>
       {c.label}
     </Badge>
+  );
+}
+
+function money(value: number) {
+  return value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function qtyText(value: number) {
+  return value.toLocaleString(undefined, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+}
+
+function DetailField({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div>
+      <p className="text-xs text-gray-500">{label}</p>
+      <p className="font-medium text-gray-900">{value || "—"}</p>
+    </div>
+  );
+}
+
+function DistillationDetailModal({
+  distillation,
+  onClose,
+}: {
+  distillation: Distillation | null;
+  onClose: () => void;
+}) {
+  if (!distillation) return null;
+  const materialCost = (distillation.inputs || []).reduce(
+    (sum, line) => sum + Number(line.totalCost || 0),
+    0
+  );
+  const overheadCost = (distillation.overheads || []).reduce(
+    (sum, line) => sum + Number(line.cost || 0),
+    0
+  );
+  const totalCost = materialCost + overheadCost;
+  const outputQty = Number(distillation.outputQuantity) || 0;
+  const unitCost = outputQty > 0 ? totalCost / outputQty : 0;
+  const basePrice = Number(distillation.basePrice) || 0;
+  const hasOutput = outputQty > 0;
+  const profitPerUnit = hasOutput ? basePrice - unitCost : 0;
+  const profitAmount = profitPerUnit * outputQty;
+
+  return (
+    <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+      <Card className="max-w-4xl w-full max-h-[90vh] overflow-y-auto">
+        <CardContent className="pt-6 space-y-5">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-semibold text-gray-900">
+                {distillation.outputProductName}
+              </h3>
+              <p className="text-sm text-gray-500">
+                {distillation.branch?.name || distillation.branchId}
+                {distillation.outputProduct?.sku ? ` · ${distillation.outputProduct.sku}` : ""}
+              </p>
+            </div>
+            <StatusBadge status={distillation.status} />
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+            <DetailField label="Processing time" value={`${distillation.processingMinutes} min`} />
+            <DetailField label="Started" value={formatDateTime(distillation.startedAt)} />
+            <DetailField label="Ends" value={formatDateTime(distillation.endsAt)} />
+            <DetailField
+              label="Approved"
+              value={distillation.approvedAt ? formatDateTime(distillation.approvedAt) : "—"}
+            />
+            <DetailField label="Created by" value={distillation.createdBy?.name} />
+            <DetailField label="Approved by" value={distillation.approvedBy?.name} />
+            <DetailField
+              label="Output quantity"
+              value={
+                hasOutput
+                  ? `${qtyText(outputQty)} ${distillation.outputUnit || "KG"}`
+                  : "—"
+              }
+            />
+            <DetailField
+              label="Output batch"
+              value={distillation.outputBatchNo || "—"}
+            />
+            <DetailField
+              label="Density"
+              value={
+                distillation.outputDensity != null
+                  ? Number(distillation.outputDensity).toFixed(4)
+                  : "—"
+              }
+            />
+            <DetailField
+              label="Base price"
+              value={distillation.basePrice != null ? money(basePrice) : "—"}
+            />
+            <div className="md:col-span-2">
+              <DetailField label="Remarks" value={distillation.remarks || "—"} />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-sm font-semibold text-gray-900">Materials</p>
+            {(distillation.inputs || []).length === 0 ? (
+              <p className="text-sm text-gray-500">No materials recorded.</p>
+            ) : (
+              <div className="overflow-x-auto border rounded-md">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 text-gray-600">
+                    <tr>
+                      <th className="text-left px-3 py-2 font-medium">Product</th>
+                      <th className="text-left px-3 py-2 font-medium">Batch</th>
+                      <th className="text-right px-3 py-2 font-medium">Purchase price</th>
+                      <th className="text-right px-3 py-2 font-medium">Quantity</th>
+                      <th className="text-right px-3 py-2 font-medium">Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {distillation.inputs?.map((line) => (
+                      <tr key={line.id} className="border-t">
+                        <td className="px-3 py-2">
+                          <p>{line.productName || line.product?.name || "—"}</p>
+                          {line.product?.sku && (
+                            <p className="text-xs text-gray-500 font-mono">{line.product.sku}</p>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 font-mono">
+                          {line.batchNo || line.batch?.batchNo || "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          {money(Number(line.batch?.purchasePrice ?? line.unitCost) || 0)}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          {qtyText(Number(line.quantity) || 0)} {line.unit}
+                        </td>
+                        <td className="px-3 py-2 text-right">{money(Number(line.totalCost) || 0)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-sm font-semibold text-gray-900">Wastage</p>
+            {(distillation.wastages || []).length === 0 ? (
+              <p className="text-sm text-gray-500">No wastage recorded.</p>
+            ) : (
+              <div className="overflow-x-auto border rounded-md">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 text-gray-600">
+                    <tr>
+                      <th className="text-left px-3 py-2 font-medium">Product</th>
+                      <th className="text-left px-3 py-2 font-medium">Batch</th>
+                      <th className="text-right px-3 py-2 font-medium">Quantity</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {distillation.wastages?.map((line, index) => (
+                      <tr key={line.id || index} className="border-t">
+                        <td className="px-3 py-2">
+                          {line.productName || line.product?.name || line.newProductName || "—"}
+                          {(line.product?.sku || line.newProductSku) && (
+                            <span className="block text-xs text-gray-500 font-mono">
+                              {line.product?.sku || line.newProductSku}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 font-mono">{line.batchNo || "—"}</td>
+                        <td className="px-3 py-2 text-right">
+                          {qtyText(Number(line.quantity) || 0)} {line.unit}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-sm font-semibold text-gray-900">Overhead expenses</p>
+            {(distillation.overheads || []).length === 0 ? (
+              <p className="text-sm text-gray-500">No overhead expenses.</p>
+            ) : (
+              <div className="overflow-x-auto border rounded-md">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 text-gray-600">
+                    <tr>
+                      <th className="text-left px-3 py-2 font-medium">Ledger</th>
+                      <th className="text-left px-3 py-2 font-medium">Journal</th>
+                      <th className="text-right px-3 py-2 font-medium">Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {distillation.overheads?.map((line, index) => (
+                      <tr key={line.id || index} className="border-t">
+                        <td className="px-3 py-2">{line.description || "—"}</td>
+                        <td className="px-3 py-2 font-mono text-xs">
+                          {line.journalId ? "Approved" : "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right">{money(Number(line.cost) || 0)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="border rounded-lg p-3 bg-gray-50 grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
+            <DetailField label="Material cost" value={money(materialCost)} />
+            <DetailField label="Overhead" value={money(overheadCost)} />
+            <DetailField label="Total cost" value={money(totalCost)} />
+            <DetailField label="Unit cost" value={hasOutput ? money(unitCost) : "—"} />
+            <DetailField label="Profit / unit" value={hasOutput ? money(profitPerUnit) : "—"} />
+            <DetailField label="Profit amount" value={hasOutput ? money(profitAmount) : "—"} />
+          </div>
+
+          <div className="flex justify-end">
+            <Button variant="outline" onClick={onClose}>
+              Close
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 
@@ -141,7 +369,7 @@ function WastageEditor({
               }
               className="h-9 border rounded-md px-2 text-sm bg-white"
             >
-              <option value="existing">Existing product</option>
+              <option value="existing">Scrap Product</option>
               <option value="new">Create new product</option>
             </select>
             {rows.length > 1 && (
@@ -237,10 +465,13 @@ export function DistillationPanel({
   const [terminating, setTerminating] = React.useState<Distillation | null>(null);
   const [rejecting, setRejecting] = React.useState<Distillation | null>(null);
   const [approving, setApproving] = React.useState<Distillation | null>(null);
+  const [viewing, setViewing] = React.useState<Distillation | null>(null);
   const [wastages, setWastages] = React.useState<WastageDraft[]>([emptyWastage()]);
   const [remarks, setRemarks] = React.useState("");
 
   const [expenseLedgers, setExpenseLedgers] = React.useState<JournalCategory[]>([]);
+  const [newLedgerName, setNewLedgerName] = React.useState("");
+  const [creatingLedger, setCreatingLedger] = React.useState(false);
   const [approveForm, setApproveForm] = React.useState({
     outputProductName: "",
     outputQuantity: "",
@@ -357,6 +588,44 @@ export function DistillationPanel({
     }
   };
 
+  const handleCreateExpenseLedger = async () => {
+    const name = newLedgerName.trim();
+    if (!name) {
+      onToast("Enter a ledger name", "error");
+      return;
+    }
+    setCreatingLedger(true);
+    try {
+      const res = await journalCategoryApi.createExpenseLedger(name);
+      const category = res.data?.category;
+      if (!res.success || !category) {
+        onToast(res.message || "Could not create ledger", "error");
+        return;
+      }
+      setExpenseLedgers((current) =>
+        [...current.filter((row) => row.id !== category.id), category].sort((a, b) =>
+          a.name.localeCompare(b.name)
+        )
+      );
+      setApproveForm((form) => {
+        const emptyIndex = form.overheads.findIndex((line) => !line.categoryId);
+        const index = emptyIndex >= 0 ? emptyIndex : form.overheads.length - 1;
+        return {
+          ...form,
+          overheads: form.overheads.map((line, i) =>
+            i === index ? { ...line, categoryId: category.id } : line
+          ),
+        };
+      });
+      setNewLedgerName("");
+      onToast(`${category.name} added under Direct Expenses`, "success");
+    } catch (err: unknown) {
+      onToast(err instanceof Error ? err.message : "Could not create ledger", "error");
+    } finally {
+      setCreatingLedger(false);
+    }
+  };
+
   const handleApprove = async () => {
     if (!approving) return;
     setSubmitting(true);
@@ -468,6 +737,15 @@ export function DistillationPanel({
                       </td>
                       <td className="px-3 py-2 text-right">
                         <div className="inline-flex items-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setViewing(d)}
+                            title="View details"
+                          >
+                            <Eye className="h-4 w-4 mr-1" />
+                            View
+                          </Button>
                           {canWrite && d.status === "PROCESSING" && (
                             <Button
                               variant="ghost"
@@ -511,6 +789,8 @@ export function DistillationPanel({
           )}
         </CardContent>
       </Card>
+
+      <DistillationDetailModal distillation={viewing} onClose={() => setViewing(null)} />
 
       {(terminating || rejecting) && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
@@ -648,6 +928,21 @@ export function DistillationPanel({
                   >
                     <Plus className="h-3.5 w-3.5 mr-1" />
                     Add
+                  </Button>
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    placeholder="New ledger under Direct Expenses"
+                    value={newLedgerName}
+                    onChange={(e) => setNewLedgerName(e.target.value)}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={creatingLedger}
+                    onClick={handleCreateExpenseLedger}
+                  >
+                    Create ledger
                   </Button>
                 </div>
                 {approveForm.overheads.map((oh, idx) => (

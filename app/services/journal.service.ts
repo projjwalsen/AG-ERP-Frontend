@@ -160,6 +160,12 @@ export const journalCategoryApi = {
   async listExpense() {
     return apiFetch<{ categories: JournalCategory[] }>("/api/journal/expense-categories");
   },
+  async createExpenseLedger(name: string) {
+    return apiFetch<{ category: JournalCategory }>("/api/journal/expense-ledgers", {
+      method: "POST",
+      body: { name },
+    });
+  },
   async create(payload: JournalCategoryPayload) {
     return apiFetch<{ category: JournalCategory }>("/api/journal/category/create", { method: "POST", body: payload });
   },
