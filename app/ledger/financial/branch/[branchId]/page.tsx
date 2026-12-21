@@ -642,6 +642,8 @@ function BranchLedgerDetailContent() {
               value={draftStartDate}
               max={draftEndDate || undefined}
               onChange={(e) => setDraftStartDate(e.target.value)}
+              aria-label="Start date"
+              data-date-range="start"
             />
           </div>
           <div>
@@ -651,6 +653,8 @@ function BranchLedgerDetailContent() {
               value={draftEndDate}
               min={draftStartDate || undefined}
               onChange={(e) => setDraftEndDate(e.target.value)}
+              aria-label="End date"
+              data-date-range="end"
             />
           </div>
           <div className="flex items-end gap-2">

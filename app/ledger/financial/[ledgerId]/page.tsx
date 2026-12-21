@@ -374,6 +374,8 @@ function FinancialLedgerDetailContent() {
                 value={startDate}
                 max={endDate || undefined}
                 onChange={(e) => setStartDate(e.target.value)}
+                aria-label="Start date"
+                data-date-range="start"
                 className="w-full px-3 py-2 text-sm rounded-md border border-gray-200 bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
               />
             </div>
@@ -386,6 +388,8 @@ function FinancialLedgerDetailContent() {
                 value={endDate}
                 min={startDate || undefined}
                 onChange={(e) => setEndDate(e.target.value)}
+                aria-label="End date"
+                data-date-range="end"
                 className="w-full px-3 py-2 text-sm rounded-md border border-gray-200 bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
               />
             </div>

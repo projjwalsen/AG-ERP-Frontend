@@ -19,6 +19,7 @@ import { distillationApi } from "@/app/services/distillation.service";
 import { Branch } from "@/app/types/branch";
 import { Product, ProductUnit } from "@/app/types/product";
 import { AvailableBatch } from "@/app/types/inventory";
+import { formatDate } from "@/lib/utils";
 
 type MaterialRow = {
   id: string;
@@ -429,6 +430,7 @@ export default function NewDistillationPage() {
                         <thead className="bg-gray-50 text-gray-600">
                           <tr>
                             <th className="text-left px-3 py-2 font-medium">Batch</th>
+                            <th className="text-left px-3 py-2 font-medium">Date</th>
                             <th className="text-right px-3 py-2 font-medium">Purchase price</th>
                             <th className="text-right px-3 py-2 font-medium">Available</th>
                             <th className="text-right px-3 py-2 font-medium">Use qty</th>
@@ -443,6 +445,9 @@ export default function NewDistillationPage() {
                             .map((batch) => (
                               <tr key={batch.id} className="border-t">
                                 <td className="px-3 py-2 font-mono">{batch.batchNo}</td>
+                                <td className="px-3 py-2 whitespace-nowrap">
+                                  {batch.createdAt ? formatDate(batch.createdAt) : "—"}
+                                </td>
                                 <td className="px-3 py-2 text-right">
                                   {Number(batch.purchasePrice || 0).toFixed(2)}
                                 </td>

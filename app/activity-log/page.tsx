@@ -620,6 +620,7 @@ export default function ActivityLogPage() {
                   max={endDate || undefined}
                   onChange={(e) => onFilter(setStartDate)(e.target.value)}
                   aria-label="Start date"
+                  data-date-range="start"
                 />
               </div>
             </div>
@@ -632,6 +633,7 @@ export default function ActivityLogPage() {
                   min={startDate || undefined}
                   onChange={(e) => onFilter(setEndDate)(e.target.value)}
                   aria-label="End date"
+                  data-date-range="end"
                 />
               </div>
             </div>

@@ -126,6 +126,8 @@ export function ReportFilters({
                     }
                     className="w-[160px]"
                     placeholder="Start date"
+                    aria-label="Start date"
+                    data-date-range="start"
                   />
                   <span className="text-gray-400 text-sm">to</span>
                   <Input
@@ -138,6 +140,8 @@ export function ReportFilters({
                     }
                     className="w-[160px]"
                     placeholder="End date"
+                    aria-label="End date"
+                    data-date-range="end"
                   />
                 </React.Fragment>
               );

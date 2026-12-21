@@ -24,6 +24,7 @@ import {
   childGroupOptions,
   emptyAssetLine,
   parseGstPercent,
+  readApplicableGst,
   type AssetOrderLine,
   type SubGroupOption,
 } from "@/lib/asset-order";
@@ -167,7 +168,7 @@ export default function CreatePurchaseOrderPage() {
                 product?.baseUnit === "KG" || product?.baseUnit === "LTR" || product?.baseUnit === "NOS"
                   ? product.baseUnit
                   : item.unit,
-              gstPercent: Number(product?.applicableGST || 0),
+              gstPercent: readApplicableGst(product?.applicableGST),
             }
           : item
       )
@@ -191,7 +192,11 @@ export default function CreatePurchaseOrderPage() {
   const productDescription = (product: Product): string | undefined => {
     const sku = product.sku?.trim();
     const showSku = sku && !/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(sku);
-    return [showSku ? `SKU: ${sku}` : "", productStock(product)].filter(Boolean).join(" · ") || undefined;
+    return [
+      showSku ? `SKU: ${sku}` : "",
+      productStock(product),
+      `GST ${readApplicableGst(product.applicableGST)}%`,
+    ].filter(Boolean).join(" · ") || undefined;
   };
 
   const selectedAgency = agencies.find((agency) => agency.id === formData.agencyId);
@@ -501,7 +506,7 @@ export default function CreatePurchaseOrderPage() {
                               type="number"
                               min="0"
                               step="0.01"
-                              value={item.gstPercent || ""}
+                              value={item.productId ? String(item.gstPercent) : item.gstPercent || ""}
                               onChange={(event) =>
                                 handleItemChange(item.id, "gstPercent", Number(event.target.value) || 0)
                               }

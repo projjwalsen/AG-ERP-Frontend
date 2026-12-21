@@ -335,6 +335,8 @@ function JournalsTab() {
           onChange={(e) => setFromDate(e.target.value)}
           className="w-40"
           title="From date"
+          aria-label="Start date"
+          data-date-range="start"
         />
         <Input
           type="date"
@@ -342,6 +344,8 @@ function JournalsTab() {
           onChange={(e) => setToDate(e.target.value)}
           className="w-40"
           title="To date"
+          aria-label="End date"
+          data-date-range="end"
         />
         {hasFilters && (
           <Button variant="ghost" size="sm" onClick={clearFilters}>

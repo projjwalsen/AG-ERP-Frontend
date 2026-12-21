@@ -24,6 +24,7 @@ import {
   childGroupOptions,
   emptyAssetLine,
   parseGstPercent,
+  readApplicableGst,
   type AssetOrderLine,
   type SubGroupOption,
 } from "@/lib/asset-order";
@@ -166,7 +167,7 @@ export default function CreateSalesOrderPage() {
                   ? product.baseUnit
                   : item.unit,
               sellingPrice: defaultPrice > 0 ? defaultPrice : item.sellingPrice,
-              gstPercent: Number(product?.applicableGST || 0),
+              gstPercent: readApplicableGst(product?.applicableGST),
             }
           : item
       )
@@ -430,10 +431,14 @@ export default function CreateSalesOrderPage() {
                               options={products.map<DataSelectOption>((product) => ({
                                 value: product.id,
                                 label: product.name || product.id,
-                                description:
+                                description: [
                                   product.availableStockKG != null
                                     ? `Available Stock: ${product.availableStockKG}`
-                                    : undefined,
+                                    : "",
+                                  `GST ${readApplicableGst(product.applicableGST)}%`,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · "),
                                 badge: product.baseUnit,
                               }))}
                             />
@@ -483,7 +488,7 @@ export default function CreateSalesOrderPage() {
                               type="number"
                               min="0"
                               step="0.01"
-                              value={item.gstPercent || ""}
+                              value={item.productId ? String(item.gstPercent) : item.gstPercent || ""}
                               onChange={(event) =>
                                 handleItemChange(item.id, "gstPercent", Number(event.target.value) || 0)
                               }

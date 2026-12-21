@@ -635,6 +635,8 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
                 className="w-36 h-9"
+                aria-label="Start date"
+                data-date-range="start"
               />
               <span className="text-xs text-gray-400">to</span>
               <Input
@@ -642,6 +644,8 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
                 className="w-36 h-9"
+                aria-label="End date"
+                data-date-range="end"
               />
             </div>
             {hasFilters && (

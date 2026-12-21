@@ -83,3 +83,10 @@ export function parseGstPercent(value: string) {
   const parsed = Number(trimmed);
   return Number.isFinite(parsed) ? parsed : 0;
 }
+
+/** Product master GST, including Decimal values that arrive as strings. */
+export function readApplicableGst(value: unknown): number {
+  if (value == null || value === "") return 0;
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
