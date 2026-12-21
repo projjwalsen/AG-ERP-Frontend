@@ -20,6 +20,8 @@ import {
   AgencyVoucherEntry,
   AgencyPartyLedgerGroup,
   BranchBookEntry,
+  BranchBookGroup,
+  BranchBookLedger,
   BranchLedgerCategory,
   BranchLedgerEntry,
 } from "@/app/types/ledger";
@@ -108,6 +110,102 @@ function BookStat({
         <p className={`text-lg font-bold mt-1 tabular-nums ${color}`}>{value}</p>
       </CardContent>
     </Card>
+  );
+}
+
+function closingSides(summary?: { closingBalance?: number; closingDebit?: number; closingCredit?: number }) {
+  const closing = Number(summary?.closingBalance) || 0;
+  const debit = summary?.closingDebit != null ? Number(summary.closingDebit) : closing > 0 ? closing : 0;
+  const credit = summary?.closingCredit != null ? Number(summary.closingCredit) : closing < 0 ? Math.abs(closing) : 0;
+  return { debit, credit };
+}
+
+function ClosingAmount({ value }: { value: number }) {
+  if (!value) return <span className="text-gray-400">—</span>;
+  return <span className="tabular-nums">{formatCurrency(value)}</span>;
+}
+
+function BookSummary({
+  groups,
+  onOpenLedger,
+}: {
+  groups: BranchBookGroup[];
+  onOpenLedger: (ledger: BranchBookLedger, groupName: string) => void;
+}) {
+  if (groups.length === 0) {
+    return (
+      <div className="px-4 py-12 text-center text-sm text-gray-500">
+        No cash or bank ledgers for this period
+      </div>
+    );
+  }
+
+  const grandDebit = groups.reduce((sum, group) => sum + closingSides(group.summary).debit, 0);
+  const grandCredit = groups.reduce((sum, group) => sum + closingSides(group.summary).credit, 0);
+
+  return (
+    <div className="overflow-auto">
+      <table className="w-full min-w-[720px]">
+        <thead className="sticky top-0 z-10 bg-gray-50">
+          <tr className="border-b border-gray-100">
+            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Particulars</th>
+            <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase" colSpan={2}>
+              Closing Balance
+            </th>
+          </tr>
+          <tr className="border-b border-gray-100">
+            <th className="bg-gray-50" />
+            <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 uppercase bg-gray-50">Debit</th>
+            <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 uppercase bg-gray-50">Credit</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((group) => {
+            const sides = closingSides(group.summary);
+            return (
+              <React.Fragment key={group.key}>
+                <tr className="bg-amber-50 border-b border-amber-100">
+                  <td className="px-4 py-2.5 text-sm font-semibold text-gray-900">{group.name}</td>
+                  <td className="px-4 py-2.5 text-right text-sm font-semibold text-gray-900">
+                    <ClosingAmount value={sides.debit} />
+                  </td>
+                  <td className="px-4 py-2.5 text-right text-sm font-semibold text-gray-900">
+                    <ClosingAmount value={sides.credit} />
+                  </td>
+                </tr>
+                {group.ledgers.map((ledger) => {
+                  const ledgerSides = closingSides(ledger.summary);
+                  return (
+                    <tr
+                      key={ledger.id}
+                      className="border-b border-gray-100 hover:bg-blue-50 cursor-pointer"
+                      onClick={() => onOpenLedger(ledger, group.name)}
+                    >
+                      <td className="px-4 py-2 pl-10 text-sm text-blue-700">{ledger.name}</td>
+                      <td className="px-4 py-2 text-right text-sm text-gray-800">
+                        <ClosingAmount value={ledgerSides.debit} />
+                      </td>
+                      <td className="px-4 py-2 text-right text-sm text-gray-800">
+                        <ClosingAmount value={ledgerSides.credit} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </React.Fragment>
+            );
+          })}
+          <tr className="bg-gray-50 border-t border-gray-200">
+            <td className="px-4 py-3 text-sm font-bold text-gray-900">Grand Total</td>
+            <td className="px-4 py-3 text-right text-sm font-bold text-gray-900">
+              <ClosingAmount value={grandDebit} />
+            </td>
+            <td className="px-4 py-3 text-right text-sm font-bold text-gray-900">
+              <ClosingAmount value={grandCredit} />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -245,6 +343,7 @@ function BranchLedgerDetailContent() {
   const [draftEndDate, setDraftEndDate] = React.useState<string>(initialEndDate);
   const [startDate, setStartDate] = React.useState<string>(initialStartDate);
   const [endDate, setEndDate] = React.useState<string>(initialEndDate);
+  const [openLedger, setOpenLedger] = React.useState<{ ledger: BranchBookLedger; groupName: string } | null>(null);
 
   const replaceQuery = React.useCallback(
     (next: { category?: string; startDate?: string; endDate?: string }) => {
@@ -364,6 +463,11 @@ function BranchLedgerDetailContent() {
   // Keep every returned row, including the opening row. Do not drop rows
   // because paymentMode is null or because of voucher type.
   const bookEntries: BranchBookEntry[] = bookLoaded ? readBookRows(detail) : [];
+  const bookGroups: BranchBookGroup[] = bookLoaded && Array.isArray(detail?.groups) ? detail.groups : [];
+
+  React.useEffect(() => {
+    setOpenLedger(null);
+  }, [category, startDate, endDate, branchId]);
 
   if (isGst) {
     // GST: backend returns the list of GST ledgers (CGST/SGST/IGST)
@@ -693,7 +797,27 @@ function BranchLedgerDetailContent() {
           ) : isGst ? (
             <GSTLedgerTable ledgers={gstLedgers} />
           ) : isBook ? (
-            <BookTable entries={bookEntries} />
+            openLedger ? (
+              <div>
+                <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-100">
+                  <div>
+                    <p className="text-xs text-gray-500 uppercase">{openLedger.groupName}</p>
+                    <p className="text-sm font-semibold text-gray-900">{openLedger.ledger.name}</p>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => setOpenLedger(null)}>
+                    Back to summary
+                  </Button>
+                </div>
+                <BookTable entries={openLedger.ledger.entries || []} />
+              </div>
+            ) : bookGroups.length > 0 ? (
+              <BookSummary
+                groups={bookGroups}
+                onOpenLedger={(ledger, groupName) => setOpenLedger({ ledger, groupName })}
+              />
+            ) : (
+              <BookTable entries={bookEntries} />
+            )
           ) : isIncomeExpense ? (
             incomeExpenseEntries.length === 0 ? (
               <EmptyState message="No transactions found for this branch" />

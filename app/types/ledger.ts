@@ -391,6 +391,8 @@ export interface BranchLedgerDetailResponse {
   // directly under `ledgers` with summary keys
   // { totalGSTLedgers, totalDebit, totalCredit, totalBalance, createdAt, updatedAt }.
   ledgers?: FinancialLedgerListItem[];
+  // CASH / BANK: Tally-style heads with the ledgers under each head.
+  groups?: BranchBookGroup[];
 }
 
 export interface AgencyLedgerDetailResponse {
@@ -538,6 +540,36 @@ export interface BranchBookEntry {
   credit?: number | null;
   balance?: number | null;
   balanceType?: "Dr" | "Cr" | string | null;
+  ledgerId?: string | null;
+  ledgerName?: string | null;
+  groupName?: string | null;
+  groupKey?: string | null;
+}
+
+export interface BranchBookLedgerSummary {
+  openingBalance: number;
+  totalTransactions: number;
+  totalIncome: number;
+  totalExpense: number;
+  closingBalance: number;
+  closingDebit?: number;
+  closingCredit?: number;
+}
+
+export interface BranchBookLedger {
+  id: string;
+  name: string;
+  code?: string | null;
+  openingBalance: number;
+  summary: BranchBookLedgerSummary;
+  entries: BranchBookEntry[];
+}
+
+export interface BranchBookGroup {
+  key: "CASH" | "BANK_ACCOUNTS" | "BANK_OD_CC" | string;
+  name: string;
+  summary: BranchBookLedgerSummary;
+  ledgers: BranchBookLedger[];
 }
 
 // Cash ledger entries — voucher-style shape.
