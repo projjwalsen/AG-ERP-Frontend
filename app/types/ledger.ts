@@ -22,7 +22,6 @@ export interface ProductLedgerListItem {
   code: string;
   productId: string;
   productName: string;
-  productSKU: string;
   productCategory?: string;
   baseUnit?: ProductUnit;
   globalStockKG: number;
@@ -79,7 +78,6 @@ export interface ProductLedgerDetail {
   product: {
     id: string;
     name: string;
-    sku: string;
     category?: string;
     baseUnit?: ProductUnit;
     density: number | null;
@@ -393,6 +391,8 @@ export interface BranchLedgerDetailResponse {
   // directly under `ledgers` with summary keys
   // { totalGSTLedgers, totalDebit, totalCredit, totalBalance, createdAt, updatedAt }.
   ledgers?: FinancialLedgerListItem[];
+  // CASH / BANK: Tally-style heads with the ledgers under each head.
+  groups?: BranchBookGroup[];
 }
 
 export interface AgencyLedgerDetailResponse {
@@ -508,6 +508,68 @@ export interface BranchLedgerEntry {
   income: number;
   expense: number;
   balance: number;
+}
+
+export type BranchLedgerCategory =
+  | "ACCOUNTING_LEDGER"
+  | "CASH"
+  | "BANK"
+  | "GST"
+  | "DEBTORS"
+  | "CREDITORS";
+
+/**
+ * Cash Book (category=CASH) and Bank Book (category=BANK) rows from
+ * GET /api/ledgers/branch/:branchId. income/debit are money in,
+ * expense/credit are money out. serialNo 0 with voucherNo "OB" is the
+ * opening row, not a voucher.
+ */
+export interface BranchBookEntry {
+  serialNo: number;
+  date?: string | null;
+  transactionDate?: string | null;
+  voucherNo?: string | null;
+  voucherType?: string | null;
+  description?: string | null;
+  narration?: string | null;
+  paymentMode?: string | null;
+  paymentThrough?: string | null;
+  income?: number | null;
+  expense?: number | null;
+  debit?: number | null;
+  credit?: number | null;
+  balance?: number | null;
+  balanceType?: "Dr" | "Cr" | string | null;
+  ledgerId?: string | null;
+  ledgerName?: string | null;
+  groupName?: string | null;
+  groupKey?: string | null;
+}
+
+export interface BranchBookLedgerSummary {
+  openingBalance: number;
+  totalTransactions: number;
+  totalIncome: number;
+  totalExpense: number;
+  closingBalance: number;
+  closingDebit?: number;
+  closingCredit?: number;
+}
+
+export interface BranchBookLedger {
+  id: string;
+  name: string;
+  code?: string | null;
+  openingBalance: number;
+  summary: BranchBookLedgerSummary;
+  entries: BranchBookEntry[];
+}
+
+export interface BranchBookGroup {
+  key: "CASH" | "BANK_ACCOUNTS" | "BANK_OD_CC" | string;
+  name: string;
+  summary: BranchBookLedgerSummary;
+  ledgers: BranchBookLedger[];
 }
 
 // Cash ledger entries — voucher-style shape.

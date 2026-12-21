@@ -19,18 +19,20 @@ export default function NewJournalCategoryPage() {
   const { addToast } = useToast();
   const [name, setName] = React.useState("");
   const [journalHeadId, setJournalHeadId] = React.useState("");
+  const [isTdsApplicable, setIsTdsApplicable] = React.useState<"" | "yes" | "no">("");
+  const [isTcsApplicable, setIsTcsApplicable] = React.useState<"" | "yes" | "no">("");
   const [heads, setHeads] = React.useState<JournalHead[]>([]);
   const [loadingHeads, setLoadingHeads] = React.useState(true);
   const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
-    // Show every active main head and subhead so a category can link to either.
-    journalHeadApi.list({ isActive: true })
+    journalHeadApi
+      .list({ isActive: true })
       .then((response) => {
         if (response.success) setHeads(response.data?.journalHeads ?? []);
-        else addToast(response.message || "Failed to load journal heads", "error");
+        else addToast(response.message || "Failed to load groups", "error");
       })
-      .catch((error: any) => addToast(error?.message || "Failed to load journal heads", "error"))
+      .catch((error: any) => addToast(error?.message || "Failed to load groups", "error"))
       .finally(() => setLoadingHeads(false));
   }, [addToast]);
 
@@ -38,7 +40,7 @@ export default function NewJournalCategoryPage() {
     event.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) {
-      addToast("Category name is required", "error");
+      addToast("Ledger name is required", "error");
       return;
     }
 
@@ -47,15 +49,17 @@ export default function NewJournalCategoryPage() {
       const response = await journalCategoryApi.create({
         name: trimmedName,
         journalHeadId: journalHeadId || null,
+        isTdsApplicable: isTdsApplicable === "" ? null : isTdsApplicable === "yes",
+        isTcsApplicable: isTcsApplicable === "" ? null : isTcsApplicable === "yes",
       });
       if (!response.success) {
-        addToast(response.message || "Failed to create category", "error");
+        addToast(response.message || "Failed to create ledger", "error");
         return;
       }
-      addToast("Journal category created successfully", "success");
-      router.push("/journal");
+      addToast("Ledger created successfully", "success");
+      router.push("/ledger/creation");
     } catch (error: any) {
-      addToast(error?.message || "Failed to create category", "error");
+      addToast(error?.message || "Failed to create ledger", "error");
     } finally {
       setLoading(false);
     }
@@ -63,7 +67,6 @@ export default function NewJournalCategoryPage() {
 
   const headOptions: DataSelectOption[] = [...heads]
     .sort((a, b) => {
-      // Main heads first, then subheads; alphabetical within each group.
       const level = (a.headType === "SUBHEAD" ? 1 : 0) - (b.headType === "SUBHEAD" ? 1 : 0);
       if (level !== 0) return level;
       return getJournalHeadPath(a, heads).localeCompare(getJournalHeadPath(b, heads));
@@ -71,18 +74,28 @@ export default function NewJournalCategoryPage() {
     .map((head) => ({
       value: head.id,
       label: getJournalHeadPath(head, heads),
-      description: head.headType === "SUBHEAD" ? "Subhead" : "Main head",
-      badge: head.type ?? undefined,
+      description: head.headType === "SUBHEAD" ? "Secondary" : "Primary",
+      badge: head.groupType ?? undefined,
     }));
 
   return (
     <div className="min-h-screen w-full bg-gray-50">
       <div className="p-6">
         <PageHeader
-          title="Create Journal Category"
-          description="Add a category and optionally link it to a main head or subhead"
-          breadcrumbs={[{ label: "Journals", href: "/journal" }, { label: "Create Category" }]}
-          actions={<Link href="/journal"><Button variant="outline" className="gap-2"><ArrowLeft className="h-4 w-4" />Back to Journals</Button></Link>}
+          title="Create Ledger"
+          description="Add a ledger and optionally link it to a primary or secondary group"
+          breadcrumbs={[
+            { label: "Ledger Creation", href: "/ledger/creation" },
+            { label: "Create Ledger" },
+          ]}
+          actions={
+            <Link href="/ledger/creation">
+              <Button variant="outline" className="gap-2">
+                <ArrowLeft className="h-4 w-4" />
+                Back to Ledgers
+              </Button>
+            </Link>
+          }
         />
 
         <form onSubmit={handleSubmit} className="max-w-2xl space-y-5">
@@ -90,21 +103,30 @@ export default function NewJournalCategoryPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                 <FolderPlus className="h-4 w-4 text-indigo-600" />
-                Category Details
+                Ledger Details
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-5">
               <div className="space-y-2">
-                <Label htmlFor="journal-category-name">Category Name *</Label>
-                <Input id="journal-category-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. Staff Dress" required disabled={loading} />
+                <Label htmlFor="ledger-name">Ledger Name *</Label>
+                <Input
+                  id="ledger-name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="e.g. Staff Dress"
+                  required
+                  disabled={loading}
+                />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="journal-category-head">Journal Head (optional)</Label>
+                <Label htmlFor="ledger-group">Group (optional)</Label>
                 <DataSelect
-                  id="journal-category-head"
+                  id="ledger-group"
                   value={journalHeadId}
                   onChange={(value) => setJournalHeadId(value)}
-                  placeholder={loadingHeads ? "Loading journal heads..." : "Select main head or subhead (optional)"}
+                  placeholder={
+                    loadingHeads ? "Loading groups..." : "Select primary or secondary group (optional)"
+                  }
                   options={headOptions}
                   searchable
                   clearable
@@ -113,15 +135,52 @@ export default function NewJournalCategoryPage() {
                   disabled={loading || loadingHeads}
                 />
                 <p className="text-xs text-gray-500">
-                  Link to any main head or subhead. Leave blank to create an unlinked category.
+                  Link to any primary or secondary group. Leave blank to create an unlinked ledger.
                 </p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="ledger-tds">Is TDS applicable</Label>
+                  <select
+                    id="ledger-tds"
+                    value={isTdsApplicable}
+                    onChange={(e) => setIsTdsApplicable(e.target.value as "" | "yes" | "no")}
+                    className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                    disabled={loading}
+                  >
+                    <option value="">Not set</option>
+                    <option value="yes">Yes</option>
+                    <option value="no">No</option>
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="ledger-tcs">Is TCS applicable</Label>
+                  <select
+                    id="ledger-tcs"
+                    value={isTcsApplicable}
+                    onChange={(e) => setIsTcsApplicable(e.target.value as "" | "yes" | "no")}
+                    className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                    disabled={loading}
+                  >
+                    <option value="">Not set</option>
+                    <option value="yes">Yes</option>
+                    <option value="no">No</option>
+                  </select>
+                </div>
               </div>
             </CardContent>
           </Card>
           <Card>
             <CardContent className="flex justify-end gap-3 pt-5">
-              <Link href="/journal"><Button type="button" variant="outline" disabled={loading}>Cancel</Button></Link>
-              <Button type="submit" className="gap-2" loading={loading}><Save className="h-4 w-4" />Create Category</Button>
+              <Link href="/ledger/creation">
+                <Button type="button" variant="outline" disabled={loading}>
+                  Cancel
+                </Button>
+              </Link>
+              <Button type="submit" className="gap-2" loading={loading}>
+                <Save className="h-4 w-4" />
+                Create Ledger
+              </Button>
             </CardContent>
           </Card>
         </form>

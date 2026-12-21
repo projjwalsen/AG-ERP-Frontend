@@ -122,9 +122,7 @@ function ProductsTab() {
   const filteredProducts = React.useMemo(() => {
     return products.filter((product) => {
       const name = product.name || "";
-      const sku = product.sku || "";
-      return name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-             sku.toLowerCase().includes(searchTerm.toLowerCase());
+      return name.toLowerCase().includes(searchTerm.toLowerCase());
     });
   }, [products, searchTerm]);
 
@@ -344,11 +342,6 @@ function ProductsTab() {
                           </div>
                           <div>
                             <p className="font-medium text-gray-900">{product.name}</p>
-                            {product.sku && (
-                              <p className="text-xs text-gray-500 mt-0.5">
-                                SKU: <span className="font-mono">{product.sku}</span>
-                              </p>
-                            )}
                             {product.description && (
                               <p className="text-xs text-gray-500 truncate max-w-xs">{product.description}</p>
                             )}
@@ -702,7 +695,6 @@ function ImportProductsModal({
                       >
                         <span className="font-mono">
                           {e.row ? `Row ${e.row}` : "Row ?"}
-                          {e.sku ? ` • SKU ${e.sku}` : ""}
                           {e.name ? ` • ${e.name}` : ""}
                         </span>
                         <span className="block text-rose-600 mt-0.5">
@@ -767,7 +759,6 @@ function EditProductModal({
     if (product) {
       setForm({
         name: product.name,
-        sku: product.sku,
         // Always send "ALL" on edit so backend listing keeps matching
         // the row regardless of the active category filter.
         category: "ALL",
@@ -786,8 +777,8 @@ function EditProductModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name || !form.sku || !form.category) {
-      addToast("Name, SKU, and category are required", "error");
+    if (!form.name || !form.category) {
+      addToast("Name and category are required", "error");
       return;
     }
     setShowConfirm(true);
@@ -822,26 +813,14 @@ function EditProductModal({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="edit-name">Product Name *</Label>
-              <Input
-                id="edit-name"
-                value={form.name || ""}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-sku">SKU *</Label>
-              <Input
-                id="edit-sku"
-                value={form.sku || ""}
-                onChange={(e) => setForm({ ...form, sku: e.target.value.toUpperCase() })}
-                className="font-mono uppercase"
-                required
-              />
-            </div>
+          <div className="space-y-2">
+            <Label htmlFor="edit-name">Product Name *</Label>
+            <Input
+              id="edit-name"
+              value={form.name || ""}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              required
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -1011,10 +990,6 @@ function ViewProductModal({
             <div>
               <p className="text-xs text-gray-500 uppercase">Product Name</p>
               <p className="font-medium text-gray-900">{product.name}</p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500 uppercase">SKU</p>
-              <p className="font-mono text-sm text-gray-700 bg-gray-100 px-2 py-0.5 rounded inline-block">{product.sku}</p>
             </div>
             <div>
               <p className="text-xs text-gray-500 uppercase">Category</p>

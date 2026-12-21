@@ -16,6 +16,7 @@ import { productApi } from "@/app/services/product.service";
 import { branchApi } from "@/app/services/branch.service";
 import { bankApi, type BankAccount } from "@/app/services/bank.service";
 import { inventoryApi } from "@/app/services/inventory.service";
+import { journalCategoryApi } from "@/app/services/journal.service";
 import {
   salesApi,
   type SaleTransportDetails,
@@ -28,8 +29,12 @@ import { Agency } from "@/app/types/agency";
 import { Product } from "@/app/types/product";
 import { Branch } from "@/app/types/branch";
 import type { AvailableBatch } from "@/app/types/inventory";
+import type { JournalCategory } from "@/app/types/journal";
 import { useRouter } from "next/navigation";
-import { AdvanceSummaryCard } from "@/app/transactions/components/AdvanceSummaryCard";
+import { ApplyAdvanceChoice } from "@/app/transactions/components/ApplyAdvanceChoice";
+import { InvoiceAdvanceNote } from "@/app/transactions/components/InvoiceAdvanceNote";
+import { transactionApi } from "@/app/services/transaction.service";
+import type { ApplicableAdvancePreview } from "@/app/types/transaction";
 import { FileDropzone } from "@/components/ui/file-dropzone";
 
 /**
@@ -61,6 +66,8 @@ interface SaleItem {
   /** Default qty to spread across all available batches when the
    *  user hasn't entered any per-batch quantities yet. */
   batches: SaleBatchAllocation[];
+  assetName?: string;
+  quantity?: number;
 }
 
 const emptyTransport: SaleTransportDetails = {
@@ -133,11 +140,14 @@ export default function NewSalePage() {
   const [attachmentFile, setAttachmentFile] = React.useState<File | null>(null);
   const [bankAccounts, setBankAccounts] = React.useState<BankAccount[]>([]);
   const [salesOrders, setSalesOrders] = React.useState<
-    { id: string; soNo: string; soDate?: string; agency?: { name?: string } }[]
+    { id: string; soNo: string; soDate?: string; orderType?: string | null; agency?: { name?: string } }[]
   >([]);
   const [selectedSalesOrderId, setSelectedSalesOrderId] = React.useState("");
   const [invoiceEntry, setInvoiceEntry] = React.useState<SalesOrderInvoiceEntry | null>(null);
   const [invoiceEntryLoading, setInvoiceEntryLoading] = React.useState(false);
+  const [applyAdvance, setApplyAdvance] = React.useState(false);
+  const [advancePreview, setAdvancePreview] = React.useState<ApplicableAdvancePreview | null>(null);
+  const [advancePreviewLoading, setAdvancePreviewLoading] = React.useState(false);
   const pendingSoQuantities = React.useRef<Record<string, number>>({});
 
   const [formData, setFormData] = React.useState({
@@ -164,6 +174,30 @@ export default function NewSalePage() {
     referenceDate: "",
     bankAccountId: "",
   });
+  const [taxFlags, setTaxFlags] = React.useState({
+    isTdsApplicable: "" as "" | "yes" | "no",
+    tdsPercent: 0,
+    tdsCategoryId: "",
+    isTcsApplicable: "" as "" | "yes" | "no",
+    tcsPercent: 0,
+    tcsCategoryId: "",
+  });
+  const [tdsLedgers, setTdsLedgers] = React.useState<JournalCategory[]>([]);
+  const [tcsLedgers, setTcsLedgers] = React.useState<JournalCategory[]>([]);
+
+  React.useEffect(() => {
+    if (taxFlags.isTdsApplicable !== "yes") return;
+    journalCategoryApi.listTax("TDS").then((res) => {
+      if (res.success) setTdsLedgers(res.data?.categories || []);
+    }).catch(() => addToast("Failed to load TDS ledgers", "error"));
+  }, [taxFlags.isTdsApplicable, addToast]);
+
+  React.useEffect(() => {
+    if (taxFlags.isTcsApplicable !== "yes") return;
+    journalCategoryApi.listTax("TCS").then((res) => {
+      if (res.success) setTcsLedgers(res.data?.categories || []);
+    }).catch(() => addToast("Failed to load TCS ledgers", "error"));
+  }, [taxFlags.isTcsApplicable, addToast]);
 
   const [transport, setTransport] =
     React.useState<SaleTransportDetails>({ ...emptyTransport });
@@ -327,11 +361,28 @@ export default function NewSalePage() {
         purchaseOrderDate: formatDateInput(entry.soDate),
       }));
 
+      if (entry.orderType === "ASSET") {
+        setItems(
+          entry.items.map((item) => ({
+            id: item.salesOrderItemId,
+            productId: "",
+            productName: item.assetName || item.productName,
+            assetName: item.assetName || item.productName,
+            unit: "KG" as const,
+            salePrice: Number(item.sellingPrice) || 0,
+            gst: item.gstPercent == null ? null : Number(item.gstPercent),
+            quantity: Number(item.quantity) || Number(item.orderedQuantity) || 0,
+            batches: [],
+          }))
+        );
+        return;
+      }
+
       const nextItems: SaleItem[] = entry.items.map((item) => {
         const unit = toSaleUnit(item.unit);
         return {
           id: item.salesOrderItemId,
-          productId: item.productId,
+          productId: item.productId || "",
           productName: item.productName,
           unit,
           salePrice: Number(item.sellingPrice) || 0,
@@ -431,6 +482,7 @@ export default function NewSalePage() {
     agencyStateCode && branchStateCode && agencyStateCode === branchStateCode
   );
   const soLocked = Boolean(selectedSalesOrderId);
+  const isAssetSale = invoiceEntry?.orderType === "ASSET";
 
   const splitGst = (
     gst: number | null
@@ -634,33 +686,56 @@ export default function NewSalePage() {
      * allocations (qty 0) are dropped — the backend would reject
      * them on insufficient stock.
      */
-    const lineAllocations: {
-      productId: string;
-      batchId: string;
-      quantity: number;
-      unit: "KG" | "LTR";
-      salePrice: number;
-    }[] = [];
-    for (const item of items) {
-      if (!item.productId) continue;
-      for (const b of item.batches) {
-        const qty = Number(b.quantity) || 0;
-        if (qty <= 0) continue;
-        lineAllocations.push({
-          productId: item.productId,
-          batchId: b.batchId,
-          quantity: qty,
-          unit: item.unit,
-          salePrice: item.salePrice,
-        });
+    let saleLines:
+      | {
+          productId: string;
+          batchId: string;
+          quantity: number;
+          unit: "KG" | "LTR";
+          unitPrice?: number;
+        }[]
+      | undefined;
+    if (!isAssetSale) {
+      const lineAllocations: {
+        productId: string;
+        batchId: string;
+        quantity: number;
+        unit: "KG" | "LTR";
+        salePrice: number;
+      }[] = [];
+      for (const item of items) {
+        if (!item.productId) continue;
+        for (const b of item.batches) {
+          const qty = Number(b.quantity) || 0;
+          if (qty <= 0) continue;
+          lineAllocations.push({
+            productId: item.productId,
+            batchId: b.batchId,
+            quantity: qty,
+            unit: item.unit === "LTR" ? "LTR" : "KG",
+            salePrice: item.salePrice,
+          });
+        }
       }
+
+      if (lineAllocations.length === 0) {
+        addToast(
+          "Each line needs at least one batch with a quantity greater than zero.",
+          "error"
+        );
+        return;
+      }
+      saleLines = lineAllocations.map((l) => ({
+        productId: l.productId,
+        batchId: l.batchId,
+        quantity: l.quantity,
+        unit: l.unit,
+        ...(l.salePrice && l.salePrice > 0 ? { unitPrice: l.salePrice } : {}),
+      }));
     }
 
-    if (lineAllocations.length === 0) {
-      addToast(
-        "Each line needs at least one batch with a quantity greater than zero.",
-        "error"
-      );
+    if (isAssetSale && items.length === 0) {
+      addToast("Selected sales order has no asset lines", "error");
       return;
     }
 
@@ -687,9 +762,26 @@ export default function NewSalePage() {
           ackDate: formData.ackDate || undefined,
           qrCodeImage: formData.qrCodeImage.trim() || undefined,
           modeOfPayment: formData.modeOfPayment.trim() || undefined,
+          applyAdvance,
           referenceNo: formData.referenceNo.trim() || undefined,
           referenceDate: formData.referenceDate || undefined,
           roundOffAmount: summaryTotals.roundOff,
+          isTdsApplicable:
+            taxFlags.isTdsApplicable === "" ? null : taxFlags.isTdsApplicable === "yes",
+          tdsPercent:
+            taxFlags.isTdsApplicable === "yes" ? taxFlags.tdsPercent : null,
+          tdsAmount:
+            taxFlags.isTdsApplicable === "yes" ? summaryTotals.tdsAmount : null,
+          tdsCategoryId:
+            taxFlags.isTdsApplicable === "yes" ? taxFlags.tdsCategoryId || null : null,
+          isTcsApplicable:
+            taxFlags.isTcsApplicable === "" ? null : taxFlags.isTcsApplicable === "yes",
+          tcsPercent:
+            taxFlags.isTcsApplicable === "yes" ? taxFlags.tcsPercent : null,
+          tcsAmount:
+            taxFlags.isTcsApplicable === "yes" ? summaryTotals.tcsAmount : 0,
+          tcsCategoryId:
+            taxFlags.isTcsApplicable === "yes" ? taxFlags.tcsCategoryId || null : null,
           bankAccountId: formData.bankAccountId || undefined,
           remarks: formData.remarks.trim() || undefined,
           deliveryNote: formData.deliveryNote.trim() || undefined,
@@ -701,15 +793,7 @@ export default function NewSalePage() {
           despatchThrough: formData.despatchThrough.trim() || undefined,
           destination: formData.destination.trim() || undefined,
           transport: compactTransport(transport),
-          items: lineAllocations.map((l) => ({
-            productId: l.productId,
-            batchId: l.batchId,
-            quantity: l.quantity,
-            unit: l.unit,
-            ...(l.salePrice && l.salePrice > 0
-              ? { unitPrice: l.salePrice }
-              : {}),
-          })),
+          items: saleLines,
         })
       ).unwrap();
 
@@ -752,7 +836,13 @@ export default function NewSalePage() {
     let sgstAmount = 0;
     let igstAmount = 0;
 
-    items.forEach((item) => {
+    if (isAssetSale && invoiceEntry) {
+      totalAmount = Number(invoiceEntry.subtotalAmount) || 0;
+      cgstAmount = isIntraState ? Number(invoiceEntry.cgstAmount) || 0 : 0;
+      sgstAmount = isIntraState ? Number(invoiceEntry.sgstAmount) || 0 : 0;
+      igstAmount = isIntraState ? 0 : Number(invoiceEntry.igstAmount) || 0;
+      totalGSTAmount = cgstAmount + sgstAmount + igstAmount;
+    } else items.forEach((item) => {
       if (!item.productId) return;
       const itemTotal = item.batches.reduce(
         (sum, b) => sum + (Number(b.quantity) || 0),
@@ -774,6 +864,14 @@ export default function NewSalePage() {
     // 1234.78 → +0.22). Surfaced read-only in the summary.
     const roundedTotal = Math.round(totalWithGST);
     const roundOff = Number((roundedTotal - totalWithGST).toFixed(2));
+    const tdsAmount =
+      taxFlags.isTdsApplicable === "yes"
+        ? Number(((totalWithGST * (taxFlags.tdsPercent || 0)) / 100).toFixed(2))
+        : 0;
+    const tcsAmount =
+      taxFlags.isTcsApplicable === "yes"
+        ? Number(((totalWithGST * (taxFlags.tcsPercent || 0)) / 100).toFixed(2))
+        : 0;
 
     return {
       totalAmount,
@@ -784,10 +882,44 @@ export default function NewSalePage() {
       totalWithGST,
       roundOff,
       roundedTotal,
+      tdsAmount,
+      tcsAmount,
     };
     // splitGst closes over isIntraState, so it is a dependency via that flag.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, isIntraState]);
+  }, [items, isIntraState, taxFlags, isAssetSale, invoiceEntry]);
+
+  React.useEffect(() => {
+    if (!applyAdvance || !formData.agencyId || !formData.branchId) {
+      setAdvancePreview(null);
+      return;
+    }
+    let cancelled = false;
+    setAdvancePreviewLoading(true);
+    transactionApi.applicableAdvances({
+      agencyId: formData.agencyId,
+      branchId: formData.branchId,
+      direction: "INWARD",
+      salesOrderId: selectedSalesOrderId || undefined,
+      invoiceTotal: summaryTotals.roundedTotal,
+      applyAdvance: true,
+    }).then((response) => {
+      if (!cancelled) setAdvancePreview(response.data ?? null);
+    }).catch(() => {
+      if (!cancelled) setAdvancePreview(null);
+    }).finally(() => {
+      if (!cancelled) setAdvancePreviewLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    applyAdvance,
+    formData.agencyId,
+    formData.branchId,
+    selectedSalesOrderId,
+    summaryTotals.roundedTotal,
+  ]);
 
   return (
     <div className="p-6 min-h-screen bg-gray-50">
@@ -834,17 +966,19 @@ export default function NewSalePage() {
                     description: [order.agency?.name, formatDateInput(order.soDate)]
                       .filter(Boolean)
                       .join(" - "),
+                    badge: order.orderType === "ASSET" ? "Asset" : undefined,
                   }))}
                 />
               </div>
-              {invoiceEntry?.advanceSummary && (
-                <div className="md:col-span-3">
-                  <AdvanceSummaryCard
-                    summary={invoiceEntry.advanceSummary}
-                    kind="sale"
-                  />
-                </div>
-              )}
+              <div className="md:col-span-3">
+                <ApplyAdvanceChoice
+                  enabled={applyAdvance}
+                  onChange={setApplyAdvance}
+                  preview={advancePreview}
+                  loading={advancePreviewLoading}
+                  kind="sale"
+                />
+              </div>
               <div className="space-y-2">
                 <Label htmlFor="branch">Branch *</Label>
                 {soLocked ? (
@@ -995,6 +1129,7 @@ export default function NewSalePage() {
             <div className="space-y-4">
               <div className="flex justify-between items-center">
                 <h3 className="text-lg font-semibold">Sales Items</h3>
+                {!isAssetSale && (
                 <Button
                   type="button"
                   variant="outline"
@@ -1005,8 +1140,54 @@ export default function NewSalePage() {
                   <Plus className="h-4 w-4" />
                   Add Item
                 </Button>
+                )}
               </div>
 
+              {isAssetSale ? (
+                <div className="overflow-x-auto border rounded-lg">
+                  <table className="w-full text-sm">
+                    <thead className="bg-gray-100 border-b">
+                      <tr>
+                        <th className="px-4 py-3 text-left font-semibold">Asset</th>
+                        <th className="px-4 py-3 text-right font-semibold">Qty</th>
+                        <th className="px-4 py-3 text-left font-semibold">Unit</th>
+                        <th className="px-4 py-3 text-right font-semibold">Price</th>
+                        <th className="px-4 py-3 text-right font-semibold">Amount</th>
+                        <th className="px-4 py-3 text-right font-semibold">GST %</th>
+                        <th className="px-4 py-3 text-right font-semibold">GST amount</th>
+                        <th className="px-4 py-3 text-right font-semibold">Total w/ GST</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.map((item) => {
+                        const amount = (Number(item.quantity) || 0) * (Number(item.salePrice) || 0);
+                        const gstAmount = (amount * (Number(item.gst) || 0)) / 100;
+                        return (
+                          <tr key={item.id} className="border-b">
+                            <td className="px-4 py-3 font-medium">{item.assetName || item.productName}</td>
+                            <td className="px-4 py-3 text-right">{item.quantity}</td>
+                            <td className="px-4 py-3">NOS</td>
+                            <td className="px-4 py-3 text-right">₹ {Number(item.salePrice || 0).toFixed(2)}</td>
+                            <td className="px-4 py-3 text-right">₹ {amount.toFixed(2)}</td>
+                            <td className="px-4 py-3 text-right">{item.gst ? `${item.gst}%` : "0%"}</td>
+                            <td className="px-4 py-3 text-right">₹ {gstAmount.toFixed(2)}</td>
+                            <td className="px-4 py-3 text-right font-semibold text-green-600">
+                              ₹ {(amount + gstAmount).toFixed(2)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {items.length === 0 && (
+                        <tr>
+                          <td colSpan={8} className="px-4 py-8 text-center text-gray-500">
+                            Select an asset sales order to populate lines.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
               <div className="space-y-4">
                 {items.map((item) => {
                   const allocated = item.batches.reduce(
@@ -1037,9 +1218,6 @@ export default function NewSalePage() {
                             options={products.map<DataSelectOption>((product) => ({
                               value: product.id,
                               label: product.name,
-                              description: product.sku
-                                ? `SKU: ${product.sku}`
-                                : undefined,
                               badge: product.baseUnit,
                             }))}
                           />
@@ -1222,6 +1400,7 @@ export default function NewSalePage() {
                   );
                 })}
               </div>
+              )}
             </div>
 
             {/* Summary Section */}
@@ -1294,6 +1473,158 @@ export default function NewSalePage() {
                     ₹ {summaryTotals.roundedTotal.toFixed(2)}
                   </p>
                 </div>
+              </div>
+              {applyAdvance && advancePreview && !advancePreviewLoading && (
+                <InvoiceAdvanceNote
+                  adjustment={{ ...advancePreview, applyAdvance: true }}
+                  kind="sale"
+                  tdsAmount={summaryTotals.tdsAmount}
+                  tcsAmount={summaryTotals.tcsAmount}
+                />
+              )}
+            </div>
+
+            <div className="space-y-4 border rounded-lg p-4">
+              <h4 className="font-semibold text-gray-900">TDS / TCS</h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="sale-tds">Is TDS applicable</Label>
+                  <select
+                    id="sale-tds"
+                    value={taxFlags.isTdsApplicable}
+                    onChange={(e) =>
+                      setTaxFlags({
+                        ...taxFlags,
+                        isTdsApplicable: e.target.value as "" | "yes" | "no",
+                        tdsPercent: e.target.value === "yes" ? taxFlags.tdsPercent : 0,
+                        tdsCategoryId: e.target.value === "yes" ? taxFlags.tdsCategoryId : "",
+                      })
+                    }
+                    className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                  >
+                    <option value="">Not set</option>
+                    <option value="yes">Yes</option>
+                    <option value="no">No</option>
+                  </select>
+                </div>
+                {taxFlags.isTdsApplicable === "yes" && (
+                  <>
+                    <div className="space-y-2">
+                      <Label htmlFor="sale-tds-percent">TDS %</Label>
+                      <Input
+                        id="sale-tds-percent"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={taxFlags.tdsPercent || ""}
+                        onChange={(e) =>
+                          setTaxFlags({
+                            ...taxFlags,
+                            tdsPercent: Number(e.target.value) || 0,
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>TDS Amount</Label>
+                      <Input
+                        value={summaryTotals.tdsAmount.toFixed(2)}
+                        readOnly
+                        className="bg-gray-50"
+                      />
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label htmlFor="sale-tds-ledger">TDS Ledger *</Label>
+                      <select
+                        id="sale-tds-ledger"
+                        value={taxFlags.tdsCategoryId}
+                        onChange={(e) =>
+                          setTaxFlags({ ...taxFlags, tdsCategoryId: e.target.value })
+                        }
+                        className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                        required
+                      >
+                        <option value="">Select TDS ledger under TDS subheads</option>
+                        {tdsLedgers.map((ledger) => (
+                          <option key={ledger.id} value={ledger.id}>
+                            {ledger.name}
+                            {ledger.journalHead?.name ? ` (${ledger.journalHead.name})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="sale-tcs">Is TCS applicable</Label>
+                  <select
+                    id="sale-tcs"
+                    value={taxFlags.isTcsApplicable}
+                    onChange={(e) =>
+                      setTaxFlags({
+                        ...taxFlags,
+                        isTcsApplicable: e.target.value as "" | "yes" | "no",
+                        tcsPercent: e.target.value === "yes" ? taxFlags.tcsPercent : 0,
+                        tcsCategoryId: e.target.value === "yes" ? taxFlags.tcsCategoryId : "",
+                      })
+                    }
+                    className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                  >
+                    <option value="">Not set</option>
+                    <option value="yes">Yes</option>
+                    <option value="no">No</option>
+                  </select>
+                </div>
+                {taxFlags.isTcsApplicable === "yes" && (
+                  <>
+                    <div className="space-y-2">
+                      <Label htmlFor="sale-tcs-percent">TCS %</Label>
+                      <Input
+                        id="sale-tcs-percent"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={taxFlags.tcsPercent || ""}
+                        onChange={(e) =>
+                          setTaxFlags({
+                            ...taxFlags,
+                            tcsPercent: Number(e.target.value) || 0,
+                          })
+                        }
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>TCS Amount</Label>
+                      <Input
+                        value={summaryTotals.tcsAmount.toFixed(2)}
+                        readOnly
+                        className="bg-gray-50"
+                      />
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <Label htmlFor="sale-tcs-ledger">TCS Ledger *</Label>
+                      <select
+                        id="sale-tcs-ledger"
+                        value={taxFlags.tcsCategoryId}
+                        onChange={(e) =>
+                          setTaxFlags({ ...taxFlags, tcsCategoryId: e.target.value })
+                        }
+                        className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                        required
+                      >
+                        <option value="">Select TCS ledger under TCS subheads</option>
+                        {tcsLedgers.map((ledger) => (
+                          <option key={ledger.id} value={ledger.id}>
+                            {ledger.name}
+                            {ledger.journalHead?.name ? ` (${ledger.journalHead.name})` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 

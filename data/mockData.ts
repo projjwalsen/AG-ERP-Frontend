@@ -471,7 +471,6 @@ export const mockProducts: Product[] = [
   {
     id: "1",
     name: "Polyethylene (HDPE)",
-    sku: "PET-HDPE-001",
     category: "Plastics",
     price: 1850,
     stock: 2450,
@@ -481,7 +480,6 @@ export const mockProducts: Product[] = [
   {
     id: "2",
     name: "Sodium Hydroxide",
-    sku: "CHE-SOH-002",
     category: "Chemicals",
     price: 680,
     stock: 120,
@@ -491,7 +489,6 @@ export const mockProducts: Product[] = [
   {
     id: "3",
     name: "Sulfuric Acid",
-    sku: "CHE-SAC-003",
     category: "Chemicals",
     price: 425,
     stock: 890,
@@ -501,7 +498,6 @@ export const mockProducts: Product[] = [
   {
     id: "4",
     name: "Polypropylene",
-    sku: "PET-PPR-004",
     category: "Plastics",
     price: 1620,
     stock: 0,
@@ -511,7 +507,6 @@ export const mockProducts: Product[] = [
   {
     id: "5",
     name: "Ethylene Glycol",
-    sku: "CHE-ETG-005",
     category: "Chemicals",
     price: 1280,
     stock: 1560,

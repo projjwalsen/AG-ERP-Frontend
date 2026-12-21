@@ -126,6 +126,8 @@ export function ReportFilters({
                     }
                     className="w-[160px]"
                     placeholder="Start date"
+                    aria-label="Start date"
+                    data-date-range="start"
                   />
                   <span className="text-gray-400 text-sm">to</span>
                   <Input
@@ -138,6 +140,8 @@ export function ReportFilters({
                     }
                     className="w-[160px]"
                     placeholder="End date"
+                    aria-label="End date"
+                    data-date-range="end"
                   />
                 </React.Fragment>
               );
@@ -235,7 +239,7 @@ function ProductSelect({
   onChange: (v: string) => void;
 }) {
   const [products, setProducts] = React.useState<
-    { id: string; name: string; sku: string }[]
+    { id: string; name: string }[]
   >([]);
 
   React.useEffect(() => {
@@ -250,7 +254,6 @@ function ProductSelect({
             (res.data.products || []).map((p) => ({
               id: p.id,
               name: p.name,
-              sku: p.sku,
             }))
           );
         }
@@ -272,7 +275,7 @@ function ProductSelect({
       <option value="">All Products</option>
       {products.map((p) => (
         <option key={p.id} value={p.id}>
-          {p.name} ({p.sku})
+          {p.name}
         </option>
       ))}
     </select>

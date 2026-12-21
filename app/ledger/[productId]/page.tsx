@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import {
-  ArrowLeft, BookOpen, AlertTriangle, RefreshCw, Package, Calendar, Building2, Hash,
+  ArrowLeft, BookOpen, AlertTriangle, RefreshCw, Package, Calendar, Building2,
   Download, Filter as FilterIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -42,9 +42,14 @@ function isCreditMovement(m: ProductLedgerMovementType): boolean {
   return CREDIT_MOVEMENTS.includes(m);
 }
 
-function formatQty(value: number | null | undefined): string {
-  if (value === null || value === undefined) return "—";
-  return value.toLocaleString(undefined, { maximumFractionDigits: 3 });
+function formatQty(value: number | string | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "—";
+  const amount = Number(value);
+  if (!Number.isFinite(amount)) return "—";
+  return amount.toLocaleString("en-IN", {
+    minimumFractionDigits: 3,
+    maximumFractionDigits: 3,
+  });
 }
 
 export default function ProductLedgerDetailPage() {
@@ -250,9 +255,7 @@ function ProductLedgerDetailContent() {
             </div>
             <div>
               <h1 className="text-2xl font-bold text-gray-900">{product.name || "Product"}</h1>
-              <p className="text-sm text-gray-500">
-                <span className="font-mono">{product.sku || "—"}</span> · Product Ledger
-              </p>
+              <p className="text-sm text-gray-500">Product Ledger</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -286,7 +289,7 @@ function ProductLedgerDetailContent() {
           <CardContent className="p-4">
             <p className="text-xs text-gray-500 uppercase">Global Stock (KG)</p>
             <p className="text-2xl font-bold text-gray-900 mt-1">
-              {stock.globalStockKG.toLocaleString(undefined, { maximumFractionDigits: 3 })}
+              {formatQty(stock.globalStockKG)}
             </p>
             <p className="text-xs text-gray-400 mt-1">across {branchStock.length || 0} branch(es)</p>
           </CardContent>
@@ -295,7 +298,7 @@ function ProductLedgerDetailContent() {
           <CardContent className="p-4">
             <p className="text-xs text-gray-500 uppercase">Global Stock (LTR)</p>
             <p className="text-2xl font-bold text-gray-900 mt-1">
-              {stock.globalStockLTR.toLocaleString(undefined, { maximumFractionDigits: 3 })}
+              {formatQty(stock.globalStockLTR)}
             </p>
           </CardContent>
         </Card>
@@ -304,7 +307,7 @@ function ProductLedgerDetailContent() {
             <p className="text-xs text-gray-500 uppercase">Min Stock</p>
             <p className="text-2xl font-bold text-gray-900 mt-1">
               {product.minimumStockKG
-                ? product.minimumStockKG.toLocaleString(undefined, { maximumFractionDigits: 3 })
+                ? formatQty(product.minimumStockKG)
                 : "—"}
             </p>
             <p className="text-xs text-gray-400 mt-1">{product.baseUnit || "KG"}</p>
@@ -325,12 +328,6 @@ function ProductLedgerDetailContent() {
       <Card className="mb-6">
         <CardContent className="p-4">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div>
-              <p className="text-xs text-gray-500 uppercase flex items-center gap-1">
-                <Hash className="h-3 w-3" /> SKU
-              </p>
-              <p className="font-mono text-sm mt-1">{product.sku || "-"}</p>
-            </div>
             <div>
               <p className="text-xs text-gray-500 uppercase flex items-center gap-1">
                 <Package className="h-3 w-3" /> Category
@@ -382,10 +379,10 @@ function ProductLedgerDetailContent() {
                       <td className="py-2 text-sm font-medium">{b.branchName}</td>
                       <td className="py-2 text-sm font-mono text-gray-600">{b.branchCode}</td>
                       <td className="py-2 text-sm text-right">
-                        {b.currentStockKG.toLocaleString(undefined, { maximumFractionDigits: 3 })}
+                        {formatQty(b.currentStockKG)}
                       </td>
                       <td className="py-2 text-sm text-right">
-                        {b.currentStockLTR.toLocaleString(undefined, { maximumFractionDigits: 3 })}
+                        {formatQty(b.currentStockLTR)}
                       </td>
                     </tr>
                   ))}
@@ -432,6 +429,8 @@ function ProductLedgerDetailContent() {
               value={startDate}
               max={endDate || undefined}
               onChange={(e) => setStartDate(e.target.value)}
+              aria-label="Start date"
+              data-date-range="start"
             />
           </div>
           <div>
@@ -441,6 +440,8 @@ function ProductLedgerDetailContent() {
               value={endDate}
               min={startDate || undefined}
               onChange={(e) => setEndDate(e.target.value)}
+              aria-label="End date"
+              data-date-range="end"
             />
           </div>
           <div className="flex items-end">

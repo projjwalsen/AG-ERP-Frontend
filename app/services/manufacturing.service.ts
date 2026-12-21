@@ -20,6 +20,8 @@ export interface ListManufacturesParams {
  *  - POST /preview        → data: ManufacturePreview (flat)
  *  - POST /manufactures   → data: { manufacture }
  *  - GET  /manufactures   → data: { manufactures }
+ *  - GET  /manufactures/:id → data: { manufacture }
+ *  - PATCH /manufactures/:id → data: { manufacture } (replaces composition)
  *  - PATCH .../approve|reject → data: { manufacture }
  */
 export const manufacturingApi = {
@@ -41,6 +43,27 @@ export const manufacturingApi = {
       method: "POST",
       body: payload,
     });
+  },
+
+  // GET /api/manufacturing/manufactures/:manufactureId
+  async getManufacture(
+    manufactureId: string
+  ): Promise<{ success: boolean; message: string; data?: ManufactureResponse }> {
+    return apiFetch<ManufactureResponse>(
+      `api/manufacturing/manufactures/${manufactureId}`
+    );
+  },
+
+  // PATCH /api/manufacturing/manufactures/:manufactureId
+  // Body matches create — the full composition, not a diff. No recipeId.
+  async updateManufacture(
+    manufactureId: string,
+    payload: CreateManufacturePayload
+  ): Promise<{ success: boolean; message: string; data?: ManufactureResponse }> {
+    return apiFetch<ManufactureResponse>(
+      `api/manufacturing/manufactures/${manufactureId}`,
+      { method: "PATCH", body: payload }
+    );
   },
 
   // GET /api/manufacturing/manufactures?status=...&branchId=...

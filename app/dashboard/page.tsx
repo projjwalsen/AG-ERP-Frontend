@@ -99,6 +99,7 @@ function formatMonthLabel(month: string, year: number) {
 export default function DashboardPage() {
   const dispatch = useAppDispatch();
   const { kpi, isLoading, error } = useAppSelector((state) => state.dashboard);
+  const userName = useAppSelector((state) => state.auth.user?.name?.trim());
   const [selectedBranch, setSelectedBranch] = React.useState("all");
   const [branches, setBranches] = React.useState<Branch[]>([]);
 
@@ -187,7 +188,20 @@ export default function DashboardPage() {
   return (
     <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-5 p-6">
       <motion.div variants={itemVariants}>
-        <PageHeader title="Dashboard" description="Welcome back. Here&apos;s your overview." />
+        <PageHeader
+          title="Dashboard"
+          description={
+            userName ? (
+              <>
+                Welcome back,{" "}
+                <span className="font-semibold text-emerald-700">{userName}</span>
+                . Here&apos;s your overview.
+              </>
+            ) : (
+              "Welcome back. Here's your overview."
+            )
+          }
+        />
       </motion.div>
 
       {/* Stats Grid */}

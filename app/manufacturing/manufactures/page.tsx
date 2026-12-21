@@ -1,20 +1,20 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   Factory,
   Plus,
   RefreshCcw,
   Eye,
+  Pencil,
   ShieldCheck,
   CheckCircle2,
   XCircle,
   Clock,
   Search,
   AlertTriangle,
-  Layers,
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/layout";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { useAppSelector } from "@/app/store/hooks";
 import { hasModulePermission, usePermissions } from "@/lib/usePermissions";
@@ -33,8 +34,11 @@ import { formatDateTime, formatCurrency } from "@/lib/utils";
 import {
   ProductManufacture,
   ProductManufactureStatus,
+  formatManufactureQty,
   toFiniteNumber,
 } from "@/app/types/manufacturing";
+import { CompositionBreakdown, OutputProductTable } from "./composition-breakdown";
+import { DistillationPanel } from "../distillations/DistillationPanel";
 import { Branch } from "@/app/types/branch";
 
 function ManufactureStatusBadge({ status }: { status: ProductManufactureStatus | string }) {
@@ -60,27 +64,6 @@ function ManufactureStatusBadge({ status }: { status: ProductManufactureStatus |
   );
 }
 
-function compositionLines(m: ProductManufacture) {
-  if (m.items && m.items.length > 0) return m.items;
-  if (m.consumptions && m.consumptions.length > 0) {
-    return m.consumptions.map((c) => ({
-      id: c.id,
-      productId: c.productId,
-      batchId: c.batchId,
-      quantity: c.quantity,
-      unit: c.unit,
-      density: c.density,
-      unitCost: c.unitCost,
-      totalCost: c.totalCost,
-      productName: c.productName || c.product?.name,
-      batchNo: c.batchNo || c.batch?.batchNo,
-      product: c.product,
-      batch: c.batch,
-    }));
-  }
-  return [];
-}
-
 function ManufactureDetailModal({
   open,
   manufacture,
@@ -93,7 +76,6 @@ function ManufactureDetailModal({
   onClose: () => void;
 }) {
   if (!open || !manufacture) return null;
-  const lines = compositionLines(manufacture);
   const overhead = Number(manufacture.overheadCost) || 0;
   const rm =
     Number(manufacture.rmCost ?? manufacture.rawMaterialCost) ||
@@ -122,8 +104,8 @@ function ManufactureDetailModal({
             </div>
             <div>
               <p className="text-xs text-gray-500 uppercase">Output Qty</p>
-              <p className="font-medium text-gray-900">
-                {toFiniteNumber(manufacture.outputQuantity)} {manufacture.outputUnit}
+              <p className="font-medium text-gray-900 font-mono">
+                {formatManufactureQty(manufacture.outputQuantity)} {manufacture.outputUnit}
               </p>
             </div>
             <div>
@@ -139,12 +121,8 @@ function ManufactureDetailModal({
               <p className="text-gray-900">{formatDateTime(manufacture.createdAt)}</p>
             </div>
             <div>
-              <p className="text-xs text-gray-500 uppercase">RM cost</p>
+              <p className="text-xs text-gray-500 uppercase">Raw Material Cost</p>
               <p className="font-medium text-gray-900">{formatCurrency(rm)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500 uppercase">Overhead</p>
-              <p className="font-medium text-gray-900">{formatCurrency(overhead)}</p>
             </div>
             <div>
               <p className="text-xs text-gray-500 uppercase">Total cost</p>
@@ -152,64 +130,32 @@ function ManufactureDetailModal({
                 {formatCurrency(manufacture.totalManufacturingCost || 0)}
               </p>
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
             <div>
-              <p className="text-xs text-gray-500 uppercase">Unit cost</p>
-              <p className="font-medium text-gray-900">
-                {formatCurrency(manufacture.unitManufacturingCost || 0)} /{" "}
-                {manufacture.outputUnit}
+              <p className="text-xs text-gray-500 uppercase">Overhead</p>
+              <p className="font-medium text-gray-900">{formatCurrency(overhead)}</p>
+            </div>
+            <div>
+              <p className="text-xs text-gray-500 uppercase">Remarks</p>
+              <p className="text-sm text-gray-900 whitespace-pre-line">
+                {manufacture.remarks || "—"}
               </p>
             </div>
           </div>
 
-          {manufacture.remarks && (
-            <div>
-              <p className="text-xs text-gray-500 uppercase">Remarks</p>
-              <p className="text-sm text-gray-900 whitespace-pre-line">{manufacture.remarks}</p>
-            </div>
-          )}
+          <div className="rounded-md bg-gray-50 p-3 text-sm max-w-xs">
+            <p className="text-xs text-gray-500 uppercase">Unit cost</p>
+            <p className="font-medium text-gray-900">
+              {formatCurrency(manufacture.unitManufacturingCost || 0)} /{" "}
+              {manufacture.outputUnit}
+            </p>
+          </div>
 
-          {lines.length > 0 && (
-            <div>
-              <p className="text-sm font-medium text-gray-900 mb-2 flex items-center gap-2">
-                <Layers className="h-4 w-4 text-blue-500" />
-                Composition
-              </p>
-              <div className="border border-gray-200 rounded-md overflow-hidden">
-                <table className="w-full text-xs">
-                  <thead className="bg-gray-50 text-gray-600">
-                    <tr>
-                      <th className="text-left px-2 py-1.5 font-medium">Product</th>
-                      <th className="text-left px-2 py-1.5 font-medium">Batch</th>
-                      <th className="text-right px-2 py-1.5 font-medium">Qty</th>
-                      <th className="text-right px-2 py-1.5 font-medium">Density</th>
-                      <th className="text-right px-2 py-1.5 font-medium">Unit cost</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {lines.map((line, idx) => (
-                      <tr key={line.id || `${line.productId}-${line.batchId}-${idx}`} className="border-t border-gray-100">
-                        <td className="px-2 py-1.5 text-gray-900">
-                          {line.productName || line.product?.name || line.productId}
-                        </td>
-                        <td className="px-2 py-1.5 font-mono text-gray-600">
-                          {line.batchNo || line.batch?.batchNo || line.batchId}
-                        </td>
-                        <td className="px-2 py-1.5 text-right font-mono">
-                          {toFiniteNumber(line.quantity)} {line.unit}
-                        </td>
-                        <td className="px-2 py-1.5 text-right font-mono">
-                          {line.density != null ? toFiniteNumber(line.density) : "—"}
-                        </td>
-                        <td className="px-2 py-1.5 text-right font-mono">
-                          {line.unitCost != null ? formatCurrency(line.unitCost) : "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+          <CompositionBreakdown manufacture={manufacture} />
+
+          <OutputProductTable manufacture={manufacture} />
 
           {manufacture.status === "APPROVED" && manufacture.voucher && (
             <div className="bg-green-50 border border-green-200 rounded-md p-3 text-sm space-y-1">
@@ -276,7 +222,7 @@ function ApproveModal({
             <p>
               <span className="text-gray-500">Output: </span>
               <span className="font-medium">
-                {toFiniteNumber(manufacture.outputQuantity)} {manufacture.outputUnit} of{" "}
+                {formatManufactureQty(manufacture.outputQuantity)} {manufacture.outputUnit} of{" "}
                 {manufacture.outputProduct?.name || "—"}
               </span>
             </p>
@@ -362,10 +308,22 @@ function RejectModal({
 }
 
 export default function ManufacturesPage() {
+  return (
+    <React.Suspense fallback={<div className="min-h-screen bg-gray-50" />}>
+      <ManufacturesPageContent />
+    </React.Suspense>
+  );
+}
+
+function ManufacturesPageContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { addToast } = useToast();
   const { permissions } = useAppSelector((state) => state.auth);
   const { canView, canWrite } = usePermissions("PRODUCT");
+  const initialTab =
+    searchParams.get("tab") === "distillation" ? "distillation" : "blending";
+  const [activeTab, setActiveTab] = React.useState(initialTab);
 
   const [manufactures, setManufactures] = React.useState<ProductManufacture[]>([]);
   const [branches, setBranches] = React.useState<Branch[]>([]);
@@ -460,7 +418,6 @@ export default function ManufacturesPage() {
       (m) =>
         m.outputBatchNo?.toLowerCase().includes(q) ||
         m.outputProduct?.name?.toLowerCase().includes(q) ||
-        m.outputProduct?.sku?.toLowerCase().includes(q) ||
         m.remarks?.toLowerCase().includes(q) ||
         m.id?.toLowerCase().includes(q)
     );
@@ -492,9 +449,28 @@ export default function ManufacturesPage() {
 
       <PageHeader
         title="Manufacturing"
-        description="Blending drafts — create, approve, or reject composition runs"
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
+        description="Blending and distillation process management"
+      />
+
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => {
+          setActiveTab(v);
+          router.replace(
+            v === "distillation"
+              ? "/manufacturing/manufactures?tab=distillation"
+              : "/manufacturing/manufactures"
+          );
+        }}
+        className="mt-4"
+      >
+        <TabsList className="mb-4">
+          <TabsTrigger value="blending">Blending</TabsTrigger>
+          <TabsTrigger value="distillation">Distillation</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="blending" className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2 justify-end">
             <Button variant="outline" onClick={loadAll} disabled={loading}>
               <RefreshCcw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} />
               Refresh
@@ -516,143 +492,154 @@ export default function ManufacturesPage() {
               </>
             )}
           </div>
-        }
-      />
 
-      <Card className="mt-4">
-        <CardContent className="pt-6 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="md:col-span-2 relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by batch, product, SKU, or remarks"
-                className="pl-9"
-              />
-            </div>
-            <select
-              value={statusFilter}
-              onChange={(e) =>
-                setStatusFilter((e.target.value || "") as ProductManufactureStatus | "")
-              }
-              className="h-10 border border-gray-200 rounded-md px-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
-            >
-              <option value="">All statuses</option>
-              <option value="DRAFT">Draft</option>
-              <option value="APPROVED">Approved</option>
-              <option value="REJECTED">Rejected</option>
-            </select>
-          </div>
-
-          {loading ? (
-            <div className="space-y-2">
-              {[...Array(4)].map((_, i) => (
-                <Skeleton key={i} className="h-12 w-full" />
-              ))}
-            </div>
-          ) : filtered.length === 0 ? (
-            <div className="py-12 text-center text-gray-500">
-              <Factory className="h-10 w-10 mx-auto text-gray-300 mb-3" />
-              <p className="text-sm">No blending documents found</p>
-              {canWrite && (
-                <Button
-                  className="mt-4"
-                  onClick={() => router.push("/manufacturing/manufactures/new")}
+          <Card>
+            <CardContent className="pt-6 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="md:col-span-2 relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                  <Input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search by batch, product, or remarks"
+                    className="pl-9"
+                  />
+                </div>
+                <select
+                  value={statusFilter}
+                  onChange={(e) =>
+                    setStatusFilter((e.target.value || "") as ProductManufactureStatus | "")
+                  }
+                  className="h-10 border border-gray-200 rounded-md px-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
                 >
-                  <Plus className="h-4 w-4 mr-2" />
-                  Create Blending
-                </Button>
-              )}
-            </div>
-          ) : (
-            <div className="border border-gray-200 rounded-lg overflow-hidden">
-              <table className="w-full text-sm">
-                <thead className="bg-gray-50 text-gray-600">
-                  <tr>
-                    <th className="text-left px-3 py-2 font-medium">Batch</th>
-                    <th className="text-left px-3 py-2 font-medium">Output</th>
-                    <th className="text-left px-3 py-2 font-medium">Branch</th>
-                    <th className="text-right px-3 py-2 font-medium">Qty</th>
-                    <th className="text-right px-3 py-2 font-medium">Overhead</th>
-                    <th className="text-right px-3 py-2 font-medium">Unit cost</th>
-                    <th className="text-left px-3 py-2 font-medium">Status</th>
-                    <th className="text-left px-3 py-2 font-medium">Created</th>
-                    <th className="text-right px-3 py-2 font-medium">Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filtered.map((m) => (
-                    <tr key={m.id} className="border-t border-gray-100 hover:bg-gray-50">
-                      <td className="px-3 py-2 font-mono text-gray-900">
-                        {m.outputBatchNo || "—"}
-                      </td>
-                      <td className="px-3 py-2">
-                        <p className="font-medium text-gray-900">
-                          {m.outputProduct?.name || "—"}
-                        </p>
-                        <p className="text-xs text-gray-500 font-mono">
-                          {m.outputProduct?.sku || "—"}
-                        </p>
-                      </td>
-                      <td className="px-3 py-2 text-gray-700">{branchName(m.branchId, m)}</td>
-                      <td className="px-3 py-2 text-right font-mono text-gray-700">
-                        {toFiniteNumber(m.outputQuantity)} {m.outputUnit}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-gray-700">
-                        {formatCurrency(Number(m.overheadCost) || 0)}
-                      </td>
-                      <td className="px-3 py-2 text-right font-mono text-gray-700">
-                        {formatCurrency(m.unitManufacturingCost || 0)}
-                      </td>
-                      <td className="px-3 py-2">
-                        <ManufactureStatusBadge status={m.status} />
-                      </td>
-                      <td className="px-3 py-2 text-gray-600 text-xs">
-                        {formatDateTime(m.createdAt)}
-                      </td>
-                      <td className="px-3 py-2 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setViewing(m)}
-                            title="View details"
-                          >
-                            <Eye className="h-4 w-4" />
-                          </Button>
-                          {canWrite && m.status === "DRAFT" && (
-                            <>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="text-green-700"
-                                onClick={() => setApproving(m)}
-                                title="Approve"
-                              >
-                                <CheckCircle2 className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="text-red-600"
-                                onClick={() => setRejecting(m)}
-                                title="Reject"
-                              >
-                                <XCircle className="h-4 w-4" />
-                              </Button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
+                  <option value="">All statuses</option>
+                  <option value="DRAFT">Draft</option>
+                  <option value="APPROVED">Approved</option>
+                  <option value="REJECTED">Rejected</option>
+                </select>
+              </div>
+
+              {loading ? (
+                <div className="space-y-2">
+                  {[...Array(4)].map((_, i) => (
+                    <Skeleton key={i} className="h-12 w-full" />
                   ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                </div>
+              ) : filtered.length === 0 ? (
+                <div className="py-12 text-center text-gray-500">
+                  <Factory className="h-10 w-10 mx-auto text-gray-300 mb-3" />
+                  <p className="text-sm">No blending documents found</p>
+                  {canWrite && (
+                    <Button
+                      className="mt-4"
+                      onClick={() => router.push("/manufacturing/manufactures/new")}
+                    >
+                      <Plus className="h-4 w-4 mr-2" />
+                      Create Blending
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <div className="border border-gray-200 rounded-lg overflow-hidden">
+                  <table className="w-full text-sm">
+                    <thead className="bg-gray-50 text-gray-600">
+                      <tr>
+                        <th className="text-left px-3 py-2 font-medium">Batch</th>
+                        <th className="text-left px-3 py-2 font-medium">Output</th>
+                        <th className="text-left px-3 py-2 font-medium">Branch</th>
+                        <th className="text-right px-3 py-2 font-medium">Qty</th>
+                        <th className="text-right px-3 py-2 font-medium">Overhead</th>
+                        <th className="text-right px-3 py-2 font-medium">Unit cost</th>
+                        <th className="text-left px-3 py-2 font-medium">Status</th>
+                        <th className="text-left px-3 py-2 font-medium">Created</th>
+                        <th className="text-right px-3 py-2 font-medium">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filtered.map((m) => (
+                        <tr key={m.id} className="border-t border-gray-100 hover:bg-gray-50">
+                          <td className="px-3 py-2 font-mono text-gray-900">
+                            {m.outputBatchNo || "—"}
+                          </td>
+                          <td className="px-3 py-2">
+                            <p className="font-medium text-gray-900">
+                              {m.outputProduct?.name || "—"}
+                            </p>
+                          </td>
+                          <td className="px-3 py-2 text-gray-700">{branchName(m.branchId, m)}</td>
+                          <td className="px-3 py-2 text-right font-mono text-gray-700">
+                            {formatManufactureQty(m.outputQuantity)} {m.outputUnit}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono text-gray-700">
+                            {formatCurrency(Number(m.overheadCost) || 0)}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono text-gray-700">
+                            {formatCurrency(m.unitManufacturingCost || 0)}
+                          </td>
+                          <td className="px-3 py-2">
+                            <ManufactureStatusBadge status={m.status} />
+                          </td>
+                          <td className="px-3 py-2 text-gray-600 text-xs">
+                            {formatDateTime(m.createdAt)}
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setViewing(m)}
+                                title="View details"
+                              >
+                                <Eye className="h-4 w-4" />
+                              </Button>
+                              {canWrite && m.status === "DRAFT" && (
+                                <>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() =>
+                                      router.push(`/manufacturing/manufactures/${m.id}/edit`)
+                                    }
+                                    title="Edit draft"
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="text-green-700"
+                                    onClick={() => setApproving(m)}
+                                    title="Approve"
+                                  >
+                                    <CheckCircle2 className="h-4 w-4" />
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    className="text-red-600"
+                                    onClick={() => setRejecting(m)}
+                                    title="Reject"
+                                  >
+                                    <XCircle className="h-4 w-4" />
+                                  </Button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="distillation">
+          <DistillationPanel canWrite={!!canWrite} onToast={addToast} />
+        </TabsContent>
+      </Tabs>
 
       <ManufactureDetailModal
         open={!!viewing}

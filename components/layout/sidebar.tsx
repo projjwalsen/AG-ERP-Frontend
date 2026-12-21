@@ -7,9 +7,10 @@ import { cn } from "@/lib/utils";
 import {
   LayoutDashboard, Users, Building2, Briefcase, Package,
   ShoppingCart, FileText, History, Settings, ChevronLeft, Shield,
-  ChevronDown, LogOut, User, Moon, Sun, CreditCard,
+  ChevronDown, LogOut, User, CreditCard,
   ChevronRight, BookOpen, Wallet, BarChart3, AlertTriangle, Receipt,
   Calculator, Factory, ClipboardList, ArrowLeftRight, Scale, Upload,
+  Layers, FolderPlus, Moon, Sun,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -181,9 +182,9 @@ export function SidebarWrapper({ children }: { children: React.ReactNode }) {
 
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className="flex items-center gap-2 px-2 hover:bg-gray-50">
-                  <Avatar className="h-8 w-8">
-                    <AvatarFallback>{userInitials}</AvatarFallback>
+                <Button variant="ghost" className="flex h-10 items-center gap-2 px-2 py-0 hover:bg-gray-50">
+                  <Avatar className="h-10 w-10 rounded-full">
+                    <AvatarFallback className="text-sm">{userInitials}</AvatarFallback>
                   </Avatar>
                   <div className="hidden md:flex flex-col items-start">
                     <span className="text-sm font-medium text-gray-900">{user?.name || "User"}</span>
@@ -253,6 +254,12 @@ const buildSidebarItems = (): SidebarItem[] => [
   },
   { title: "Inventory Management", href: "/inventory-management", icon: Package, module: "PRODUCT" },
   {
+    title: "Group",
+    href: "/journal/groups",
+    icon: Layers,
+    module: "JOURNAL",
+  },
+  {
     title: "Ledger",
     href: "/ledger",
     icon: BookOpen,
@@ -260,6 +267,7 @@ const buildSidebarItems = (): SidebarItem[] => [
     children: [
       { title: "Product Ledger", href: "/ledger", icon: BookOpen },
       { title: "Financial Ledger", href: "/ledger/financial", icon: Wallet },
+      { title: "Ledger Creation", href: "/ledger/creation", icon: FolderPlus },
     ],
   },
   { title: "Journal", href: "/journal", icon: FileText, module: "JOURNAL" },

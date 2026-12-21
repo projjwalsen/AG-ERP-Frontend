@@ -17,6 +17,7 @@ import { Purchase } from "@/app/types/purchase";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { hasModulePermission } from "@/lib/usePermissions";
 import { openBlobInNewTab } from "@/lib/openAttachment";
+import { InvoiceAdvanceNote } from "@/app/transactions/components/InvoiceAdvanceNote";
 import { useRouter } from "next/navigation";
 
 export default function PendingPurchasesPage() {
@@ -156,7 +157,9 @@ function PendingPurchasesContent() {
       (p) =>
         p.invoiceNo?.toLowerCase().includes(term) ||
         p.agency?.name?.toLowerCase().includes(term) ||
-        p.items.some((item) => item.product?.name?.toLowerCase().includes(term))
+        p.items.some((item) =>
+          (item.assetName || item.product?.name || "").toLowerCase().includes(term)
+        )
     );
   }, [purchases, searchTerm]);
 
@@ -587,14 +590,15 @@ function PendingPurchasesContent() {
                   <div key={idx} className="bg-gray-50 rounded-lg p-4 mb-3 last:mb-0">
                     <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
                       <div>
-                        <p className="text-xs text-gray-500 uppercase">Product</p>
-                        <p className="font-medium">{item.product?.name || "-"}</p>
-                        <p className="text-xs text-gray-500">{item.product?.sku || "-"}</p>
+                        <p className="text-xs text-gray-500 uppercase">{item.assetName ? "Asset" : "Product"}</p>
+                        <p className="font-medium">{item.assetName || item.product?.name || "-"}</p>
                       </div>
+                      {!item.assetName && (
                       <div>
                         <p className="text-xs text-gray-500 uppercase">Batch No</p>
                         <p className="font-mono font-medium">{item.batchNo || "-"}</p>
                       </div>
+                      )}
                       <div>
                         <p className="text-xs text-gray-500 uppercase">Quantity</p>
                         <p className="font-medium">{item.quantity} {item.unit}</p>
@@ -608,6 +612,22 @@ function PendingPurchasesContent() {
                         <p className="font-semibold text-gray-900">{formatCurrency(Number(item.taxableAmount) || 0)}</p>
                       </div>
                     </div>
+                    {item.assetName && (
+                      <div className="mt-3 pt-3 border-t grid grid-cols-2 md:grid-cols-3 gap-4">
+                        <div>
+                          <p className="text-xs text-gray-500">GST %</p>
+                          <p className="text-sm font-medium">{Number(item.gstPercent || 0)}%</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-gray-500">GST Amount</p>
+                          <p className="text-sm font-medium text-blue-600">{formatCurrency(Number(item.gstAmount) || 0)}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-gray-500">Total w/ GST</p>
+                          <p className="font-semibold text-green-600">{formatCurrency(Number(item.totalAmount) || 0)}</p>
+                        </div>
+                      </div>
+                    )}
                     {item.product && (
                       <div className="mt-3 pt-3 border-t grid grid-cols-2 md:grid-cols-5 gap-4">
                         <div>
@@ -653,6 +673,13 @@ function PendingPurchasesContent() {
                   </div>
                 </div>
               </div>
+
+              <InvoiceAdvanceNote
+                adjustment={viewModal.purchase.advanceAdjustment}
+                kind="purchase"
+                tdsAmount={Number(viewModal.purchase.tdsAmount) || 0}
+                tcsAmount={Number(viewModal.purchase.tcsAmount) || 0}
+              />
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="border rounded-lg p-4">

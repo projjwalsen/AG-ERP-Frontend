@@ -89,7 +89,7 @@ function LedgerContent() {
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
           <Input
-            placeholder="Search by product name, SKU or ledger code..."
+            placeholder="Search by product name or ledger code..."
             value={searchTerm}
             onChange={(e) => {
               setSearchTerm(e.target.value);
@@ -220,7 +220,6 @@ function LedgerRow({
           </div>
           <div>
             <span className="text-sm font-medium">{ledger.productName || "-"}</span>
-            <p className="text-xs text-gray-400 font-mono">{ledger.productSKU || "-"}</p>
           </div>
         </div>
       </td>

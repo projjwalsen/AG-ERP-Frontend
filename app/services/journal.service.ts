@@ -5,6 +5,7 @@ import {
   JournalHead,
   JournalHeadType,
   JournalDirection,
+  JournalGroupType,
   JournalHeadLevel,
   JournalStatus,
   JournalHeadResponse,
@@ -30,14 +31,16 @@ export interface GetJournalsParams {
 
 export interface CreateJournalHeadPayload {
   name: string;
-  type: JournalDirection;
+  type?: JournalDirection | null;
+  groupType?: JournalGroupType | null;
   headType?: JournalHeadLevel;
   parentId?: string | null;
 }
 
 export interface UpdateJournalHeadPayload {
   name?: string;
-  type?: JournalDirection;
+  type?: JournalDirection | null;
+  groupType?: JournalGroupType | null;
   headType?: JournalHeadLevel;
   parentId?: string | null;
   isActive?: boolean;
@@ -55,6 +58,14 @@ export interface CreateJournalPayload {
   paymentThrough?: PaymentType;
   remarks?: string;
   journalDate?: string;
+  isTdsApplicable?: boolean | null;
+  tdsPercent?: number | null;
+  tdsAmount?: number | null;
+  tdsCategoryId?: string | null;
+  isTcsApplicable?: boolean | null;
+  tcsPercent?: number | null;
+  tcsAmount?: number | null;
+  tcsCategoryId?: string | null;
 }
 
 export interface UpdateJournalPayload {
@@ -68,6 +79,14 @@ export interface UpdateJournalPayload {
   paymentThrough?: PaymentType;
   remarks?: string;
   journalDate?: string;
+  isTdsApplicable?: boolean | null;
+  tdsPercent?: number | null;
+  tdsAmount?: number | null;
+  tdsCategoryId?: string | null;
+  isTcsApplicable?: boolean | null;
+  tcsPercent?: number | null;
+  tcsAmount?: number | null;
+  tcsCategoryId?: string | null;
 }
 
 export const journalHeadApi = {
@@ -122,6 +141,8 @@ export interface JournalCategoryPayload {
   name: string;
   isActive?: boolean;
   journalHeadId?: string | null;
+  isTdsApplicable?: boolean | null;
+  isTcsApplicable?: boolean | null;
 }
 
 export const journalCategoryApi = {
@@ -132,6 +153,18 @@ export const journalCategoryApi = {
     if (params?.journalHeadId) query.set("journalHeadId", params.journalHeadId);
     const suffix = query.toString() ? `?${query}` : "";
     return apiFetch<{ categories: JournalCategory[] }>(`/api/journal/categories${suffix}`);
+  },
+  async listTax(kind: "TDS" | "TCS") {
+    return apiFetch<{ categories: JournalCategory[] }>(`/api/journal/tax-categories?kind=${kind}`);
+  },
+  async listExpense() {
+    return apiFetch<{ categories: JournalCategory[] }>("/api/journal/expense-categories");
+  },
+  async createExpenseLedger(name: string) {
+    return apiFetch<{ category: JournalCategory }>("/api/journal/expense-ledgers", {
+      method: "POST",
+      body: { name },
+    });
   },
   async create(payload: JournalCategoryPayload) {
     return apiFetch<{ category: JournalCategory }>("/api/journal/category/create", { method: "POST", body: payload });

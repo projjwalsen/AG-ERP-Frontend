@@ -38,7 +38,7 @@ function Breadcrumbs({ items }: { items?: BreadcrumbItem[] }) {
 
 interface PageHeaderProps {
   title: string;
-  description?: string;
+  description?: React.ReactNode;
   breadcrumbs?: BreadcrumbItem[];
   actions?: React.ReactNode;
 }

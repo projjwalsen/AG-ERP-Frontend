@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { productApi, CreateProductPayload } from "@/app/services/product.service";
-import { ProductType } from "@/app/types/product";
+import { ProductType, ProductUsage } from "@/app/types/product";
 import { DataSelect, DataSelectOption } from "@/components/ui/data-select";
 import { useRouter } from "next/navigation";
 
@@ -31,6 +31,11 @@ const PRODUCT_TYPE_OPTIONS: { value: ProductType; label: string }[] = [
   // { value: "BOTH", label: "Both" },
 ];
 
+const USAGE_TYPE_OPTIONS: { value: ProductUsage; label: string }[] = [
+  { value: "NORMAL", label: "Normal" },
+  { value: "WASTAGE", label: "Wastage" },
+];
+
 export default function NewProductPage() {
   const router = useRouter();
   const { addToast } = useToast();
@@ -40,7 +45,6 @@ export default function NewProductPage() {
 
   const [form, setForm] = React.useState<CreateProductPayload>({
     name: "",
-    sku: "",
     category: DEFAULT_CATEGORY,
     description: "",
     disclaimer: "",
@@ -52,12 +56,13 @@ export default function NewProductPage() {
     minimumStockKG: undefined,
     sellPricePerUnit: 0,
     productType: DEFAULT_PRODUCT_TYPE,
+    usageType: "NORMAL",
   });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name || !form.sku || !form.category) {
-      addToast("Name, SKU, and category are required", "error");
+    if (!form.name || !form.category) {
+      addToast("Name and category are required", "error");
       return;
     }
     if (!form.sellPricePerUnit || form.sellPricePerUnit <= 0) {
@@ -131,28 +136,15 @@ export default function NewProductPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="name">Product Name *</Label>
-                <Input
-                  id="name"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g., Motor Oil 4T"
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="sku">SKU *</Label>
-                <Input
-                  id="sku"
-                  value={form.sku}
-                  onChange={(e) => setForm({ ...form, sku: e.target.value.toUpperCase() })}
-                  className="font-mono uppercase"
-                  placeholder="MOTOR_OIL_4T"
-                  required
-                />
-              </div>
+            <div className="space-y-2">
+              <Label htmlFor="name">Product Name *</Label>
+              <Input
+                id="name"
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                placeholder="e.g., Motor Oil 4T"
+                required
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-4">
@@ -196,6 +188,27 @@ export default function NewProductPage() {
                 <span className="font-medium">Manufactured</span> products are blended under
                 Manufacturing. <span className="font-medium">Purchased</span> products are
                 bought from vendors only.
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="usageType">Usage *</Label>
+              <DataSelect
+                id="usageType"
+                value={form.usageType || "NORMAL"}
+                onChange={(value) =>
+                  setForm({ ...form, usageType: value as ProductUsage })
+                }
+                options={USAGE_TYPE_OPTIONS.map((opt) => ({
+                  value: opt.value,
+                  label: opt.label,
+                }))}
+                placeholder="Select usage"
+                required
+                disablePortal
+              />
+              <p className="text-xs text-gray-500">
+                Wastage products appear in the distillation wastage list.
               </p>
             </div>
 

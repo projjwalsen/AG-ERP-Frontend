@@ -2,10 +2,12 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Clock,
   CheckCircle2,
+  Pencil,
   XCircle,
   IndianRupee,
   Calendar,
@@ -35,8 +37,10 @@ import { branchApi } from "@/app/services/branch.service";
 import { manufacturingApi } from "@/app/services/manufacturing.service";
 import {
   ProductManufacture,
+  formatManufactureQty,
   toFiniteNumber,
 } from "@/app/types/manufacturing";
+import { CompositionBreakdown, OutputProductTable } from "../composition-breakdown";
 import { Branch } from "@/app/types/branch";
 
 // ============== STAT CARD ==============
@@ -92,7 +96,7 @@ function ViewModal({
   if (!open || !manufacture) return null;
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-      <Card className="max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+      <Card className="max-w-3xl w-full max-h-[90vh] overflow-y-auto">
         <CardContent className="pt-6 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -112,26 +116,14 @@ function ViewModal({
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
             <div>
               <p className="text-xs text-gray-500 uppercase">Output Qty</p>
-              <p className="font-medium text-gray-900">
-                {toFiniteNumber(manufacture.outputQuantity)} {manufacture.outputUnit}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500 uppercase">Overhead</p>
-              <p className="font-medium text-gray-900">
-                {formatCurrency(Number(manufacture.overheadCost) || 0)}
+              <p className="font-medium text-gray-900 font-mono">
+                {formatManufactureQty(manufacture.outputQuantity)} {manufacture.outputUnit}
               </p>
             </div>
             <div>
               <p className="text-xs text-gray-500 uppercase">Total Cost</p>
               <p className="font-medium text-gray-900">
                 {formatCurrency(manufacture.totalManufacturingCost || 0)}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500 uppercase">Unit Cost</p>
-              <p className="font-medium text-gray-900">
-                {formatCurrency(manufacture.unitManufacturingCost || 0)} / {manufacture.outputUnit}
               </p>
             </div>
             <div>
@@ -148,69 +140,31 @@ function ViewModal({
             </div>
           </div>
 
-          {manufacture.remarks && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
+            <div>
+              <p className="text-xs text-gray-500 uppercase">Overhead</p>
+              <p className="font-medium text-gray-900">
+                {formatCurrency(Number(manufacture.overheadCost) || 0)}
+              </p>
+            </div>
             <div>
               <p className="text-xs text-gray-500 uppercase">Remarks</p>
               <p className="text-sm text-gray-900 whitespace-pre-line">
-                {manufacture.remarks}
+                {manufacture.remarks || "—"}
               </p>
             </div>
-          )}
+          </div>
 
-          {(manufacture.items?.length || manufacture.consumptions?.length) ? (
-            <div>
-              <p className="text-sm font-medium text-gray-900 mb-2">Composition</p>
-              <div className="border border-gray-200 rounded-md overflow-hidden">
-                <table className="w-full text-xs">
-                  <thead className="bg-gray-50 text-gray-600">
-                    <tr>
-                      <th className="text-left px-2 py-1.5 font-medium">Product</th>
-                      <th className="text-left px-2 py-1.5 font-medium">Batch</th>
-                      <th className="text-right px-2 py-1.5 font-medium">Qty</th>
-                      <th className="text-right px-2 py-1.5 font-medium">Density</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(manufacture.items?.length
-                      ? manufacture.items
-                      : (manufacture.consumptions || []).map((c) => ({
-                          id: c.id,
-                          productId: c.productId,
-                          batchId: c.batchId,
-                          quantity: c.quantity,
-                          unit: c.unit,
-                          density: c.density,
-                          productName: c.productName || c.product?.name,
-                          batchNo: c.batchNo || c.batch?.batchNo,
-                        }))
-                    ).map((line, idx) => (
-                      <tr
-                        key={line.id || `${line.productId}-${line.batchId}-${idx}`}
-                        className="border-t border-gray-100"
-                      >
-                        <td className="px-2 py-1.5">
-                          {line.productName ||
-                            ("product" in line && line.product?.name) ||
-                            line.productId}
-                        </td>
-                        <td className="px-2 py-1.5 font-mono">
-                          {line.batchNo ||
-                            ("batch" in line && line.batch?.batchNo) ||
-                            line.batchId}
-                        </td>
-                        <td className="px-2 py-1.5 text-right font-mono">
-                          {toFiniteNumber(line.quantity)} {line.unit}
-                        </td>
-                        <td className="px-2 py-1.5 text-right font-mono">
-                          {line.density != null ? toFiniteNumber(line.density) : "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          ) : null}
+          <div className="rounded-md bg-gray-50 p-3 text-sm max-w-xs">
+            <p className="text-xs text-gray-500 uppercase">Unit Cost</p>
+            <p className="font-medium text-gray-900">
+              {formatCurrency(manufacture.unitManufacturingCost || 0)} / {manufacture.outputUnit}
+            </p>
+          </div>
+
+          <CompositionBreakdown manufacture={manufacture} />
+
+          <OutputProductTable manufacture={manufacture} />
 
           <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded p-2">
             <AlertTriangle className="h-3.5 w-3.5 inline -mt-0.5 mr-1" />
@@ -248,7 +202,7 @@ function ApproveModal({
   if (!open || !manufacture) return null;
   const totalCost = manufacture.totalManufacturingCost || 0;
   const unitCost = manufacture.unitManufacturingCost || 0;
-  const outQty = toFiniteNumber(manufacture.outputQuantity);
+  const outQty = formatManufactureQty(manufacture.outputQuantity);
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
       <Card className="max-w-lg w-full max-h-[90vh] overflow-y-auto">
@@ -391,6 +345,7 @@ function RejectModal({
 
 // ============== MAIN PAGE ==============
 export default function PendingManufacturesPage() {
+  const router = useRouter();
   const { addToast } = useToast();
   const { permissions } = useAppSelector((state) => state.auth);
 
@@ -488,7 +443,6 @@ export default function PendingManufacturesPage() {
       (m) =>
         m.outputBatchNo?.toLowerCase().includes(q) ||
         m.outputProduct?.name?.toLowerCase().includes(q) ||
-        m.outputProduct?.sku?.toLowerCase().includes(q) ||
         m.remarks?.toLowerCase().includes(q)
     );
   }, [manufactures, search]);
@@ -610,7 +564,7 @@ export default function PendingManufacturesPage() {
             <div className="relative flex-1 min-w-[240px]">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
               <Input
-                placeholder="Search by batch, product, SKU, or remarks…"
+                placeholder="Search by batch, product, or remarks…"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-9"
@@ -664,15 +618,12 @@ export default function PendingManufacturesPage() {
                         <p className="font-medium text-gray-900">
                           {m.outputProduct?.name || "—"}
                         </p>
-                        <p className="text-xs text-gray-500 font-mono">
-                          {m.outputProduct?.sku || "—"}
-                        </p>
                       </td>
                       <td className="px-4 py-3 text-gray-700">
                         {branchName(m.branchId)}
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-gray-700">
-                        {toFiniteNumber(m.outputQuantity)} {m.outputUnit}
+                        {formatManufactureQty(m.outputQuantity)} {m.outputUnit}
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-gray-700">
                         {formatCurrency(m.totalManufacturingCost || 0)}
@@ -696,8 +647,18 @@ export default function PendingManufacturesPage() {
                           >
                             <Eye className="h-4 w-4" />
                           </Button>
-                          {canWrite && (
+                          {canWrite && m.status === "DRAFT" && (
                             <>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() =>
+                                  router.push(`/manufacturing/manufactures/${m.id}/edit`)
+                                }
+                                title="Edit draft"
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </Button>
                               <Button
                                 variant="ghost"
                                 size="sm"

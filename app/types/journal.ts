@@ -3,6 +3,7 @@
 export type JournalHeadType = "INWARD" | "OUTWARD" | "BOTH";
 export type JournalDirection = JournalHeadType;
 export type JournalHeadLevel = "PARENT" | "SUBHEAD";
+export type JournalGroupType = "ASSET" | "LIABILITY" | "EXPENSES" | "INCOME";
 
 export type JournalStatus = "PENDING" | "APPROVED" | "REJECTED";
 
@@ -46,8 +47,10 @@ export interface VoucherSummary {
 export interface JournalHead {
   id: string;
   name: string;
-  /** Required on create: INWARD, OUTWARD, or BOTH. */
-  type: JournalDirection;
+  /** Legacy direction (optional). */
+  type?: JournalDirection | null;
+  /** Primary group classification. */
+  groupType?: JournalGroupType | null;
   headType?: JournalHeadLevel;
   parentId?: string | null;
   parent?: Pick<JournalHead, "id" | "name" | "parentId"> | null;
@@ -80,6 +83,16 @@ export interface Journal {
   amount: number;
   /** Voucher money direction (INWARD / OUTWARD). */
   direction?: "INWARD" | "OUTWARD" | null;
+  isTdsApplicable?: boolean | null;
+  tdsPercent?: number | null;
+  tdsAmount?: number | null;
+  tdsCategoryId?: string | null;
+  tdsCategory?: Pick<JournalCategory, "id" | "name"> | null;
+  isTcsApplicable?: boolean | null;
+  tcsPercent?: number | null;
+  tcsAmount?: number | null;
+  tcsCategoryId?: string | null;
+  tcsCategory?: Pick<JournalCategory, "id" | "name"> | null;
   paymentMode: PaymentMode;
   paymentThrough?: PaymentType;
   remarks?: string | null;
@@ -125,6 +138,8 @@ export interface JournalCategory {
   id: string;
   name: string;
   isActive?: boolean;
+  isTdsApplicable?: boolean | null;
+  isTcsApplicable?: boolean | null;
   journalHeadId?: string | null;
   journalHead?: JournalHead | null;
 }

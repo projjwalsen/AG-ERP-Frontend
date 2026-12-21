@@ -4,6 +4,7 @@ import "./globals.css";
 import "./dark-theme.css";
 import { Providers } from "./store/Providers";
 import { SidebarWrapper } from "@/components/layout/sidebar";
+import { PageShortcuts } from "@/components/layout/page-shortcuts";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -34,6 +35,7 @@ export default function RootLayout({
     <html lang="en" className={`${inter.variable} ${spaceGrotesk.variable}`}>
       <body className="min-h-full antialiased font-sans" suppressHydrationWarning>
         <Providers>
+          <PageShortcuts />
           <SidebarWrapper>
             {children}
           </SidebarWrapper>

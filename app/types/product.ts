@@ -7,10 +7,11 @@ export type ProductUnit = "KG" | "LTR" | "MT" | "NOS";
 // - MANUFACTURED: produced in-house via Manufacturing (blending)
 // - BOTH       : can be purchased AND manufactured
 export type ProductType = "PURCHASED" | "MANUFACTURED" | "BOTH";
+export type ProductUsage = "NORMAL" | "WASTAGE";
 
 export interface Product {
   id: string;
-  sku: string;
+  sku?: string;
   name: string;
   category: string;
   description?: string;
@@ -25,6 +26,7 @@ export interface Product {
   sellPricePerUnit: number;
   sellPriceLTR: number;
   productType?: ProductType;
+  usageType?: ProductUsage;
   isActive: boolean;
   createdAt?: string;
   updatedAt?: string;

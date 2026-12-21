@@ -18,14 +18,301 @@ import {
 } from "@/app/store/ledgerSlice";
 import {
   AgencyVoucherEntry,
-  AgencyCashVoucherEntry,
-  AgencyCashEntry,
   AgencyPartyLedgerGroup,
+  BranchBookEntry,
+  BranchBookGroup,
+  BranchBookLedger,
+  BranchLedgerCategory,
   BranchLedgerEntry,
 } from "@/app/types/ledger";
 import { formatCurrency } from "@/lib/utils";
 import { downloadFile } from "@/lib/download";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+
+const BOOK_PAGE_SIZE = 200;
+
+function isBookCategory(value: string): value is "CASH" | "BANK" {
+  return value === "CASH" || value === "BANK";
+}
+
+function readBookRows(
+  detail: { entries?: unknown; data?: unknown } | null
+): BranchBookEntry[] {
+  if (!detail) return [];
+  if (Array.isArray(detail.entries)) {
+    return detail.entries as BranchBookEntry[];
+  }
+  // Party ledgers use `data` as ledger groups. A fund book may also place
+  // voucher rows there when `entries` is absent.
+  if (Array.isArray(detail.data)) {
+    const first = detail.data[0] as { ledger?: unknown } | undefined;
+    if (!first || !first.ledger) return detail.data as BranchBookEntry[];
+  }
+  return [];
+}
+
+function bookTitle(category: string): string {
+  return category === "BANK" ? "Bank Book" : "Cash Book";
+}
+
+function isOpeningBookRow(entry: BranchBookEntry): boolean {
+  return (
+    entry.serialNo === 0 ||
+    entry.voucherNo === "OB" ||
+    entry.voucherType === "OPENING_BALANCE"
+  );
+}
+
+function formatVoucherType(value: string | null | undefined): string {
+  if (!value) return "—";
+  return value.replace(/_/g, " ");
+}
+
+function bookSide(balance: number, balanceType?: string | null): string {
+  if (balanceType === "Dr" || balanceType === "Cr") return balanceType;
+  return balance < 0 ? "Cr" : "Dr";
+}
+
+function formatBookAmount(value: number): string {
+  return formatCurrency(Math.abs(Number(value) || 0));
+}
+
+/** Display `date` as sent. Fall back to transactionDate in India time. */
+function displayBookDate(entry: BranchBookEntry): string {
+  const label = (entry.date || "").trim();
+  if (label) return label;
+  if (!entry.transactionDate) return "—";
+  const parsed = new Date(entry.transactionDate);
+  if (Number.isNaN(parsed.getTime())) return "—";
+  return parsed.toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function BookStat({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string;
+  tone?: "green" | "amber";
+}) {
+  const color =
+    tone === "green" ? "text-green-700" : tone === "amber" ? "text-amber-700" : "text-gray-900";
+  return (
+    <Card>
+      <CardContent className="p-4">
+        <p className="text-xs text-gray-500 uppercase">{label}</p>
+        <p className={`text-lg font-bold mt-1 tabular-nums ${color}`}>{value}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function closingSides(summary?: { closingBalance?: number; closingDebit?: number; closingCredit?: number }) {
+  const closing = Number(summary?.closingBalance) || 0;
+  const debit = summary?.closingDebit != null ? Number(summary.closingDebit) : closing > 0 ? closing : 0;
+  const credit = summary?.closingCredit != null ? Number(summary.closingCredit) : closing < 0 ? Math.abs(closing) : 0;
+  return { debit, credit };
+}
+
+function ClosingAmount({ value }: { value: number }) {
+  if (!value) return <span className="text-gray-400">—</span>;
+  return <span className="tabular-nums">{formatCurrency(value)}</span>;
+}
+
+function BookSummary({
+  groups,
+  onOpenLedger,
+}: {
+  groups: BranchBookGroup[];
+  onOpenLedger: (ledger: BranchBookLedger, groupName: string) => void;
+}) {
+  if (groups.length === 0) {
+    return (
+      <div className="px-4 py-12 text-center text-sm text-gray-500">
+        No cash or bank ledgers for this period
+      </div>
+    );
+  }
+
+  const grandDebit = groups.reduce((sum, group) => sum + closingSides(group.summary).debit, 0);
+  const grandCredit = groups.reduce((sum, group) => sum + closingSides(group.summary).credit, 0);
+
+  return (
+    <div className="overflow-auto">
+      <table className="w-full min-w-[720px]">
+        <thead className="sticky top-0 z-10 bg-gray-50">
+          <tr className="border-b border-gray-100">
+            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Particulars</th>
+            <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase" colSpan={2}>
+              Closing Balance
+            </th>
+          </tr>
+          <tr className="border-b border-gray-100">
+            <th className="bg-gray-50" />
+            <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 uppercase bg-gray-50">Debit</th>
+            <th className="text-right px-4 py-2 text-xs font-medium text-gray-500 uppercase bg-gray-50">Credit</th>
+          </tr>
+        </thead>
+        <tbody>
+          {groups.map((group) => {
+            const sides = closingSides(group.summary);
+            return (
+              <React.Fragment key={group.key}>
+                <tr className="bg-amber-50 border-b border-amber-100">
+                  <td className="px-4 py-2.5 text-sm font-semibold text-gray-900">{group.name}</td>
+                  <td className="px-4 py-2.5 text-right text-sm font-semibold text-gray-900">
+                    <ClosingAmount value={sides.debit} />
+                  </td>
+                  <td className="px-4 py-2.5 text-right text-sm font-semibold text-gray-900">
+                    <ClosingAmount value={sides.credit} />
+                  </td>
+                </tr>
+                {group.ledgers.map((ledger) => {
+                  const ledgerSides = closingSides(ledger.summary);
+                  return (
+                    <tr
+                      key={ledger.id}
+                      className="border-b border-gray-100 hover:bg-blue-50 cursor-pointer"
+                      onClick={() => onOpenLedger(ledger, group.name)}
+                    >
+                      <td className="px-4 py-2 pl-10 text-sm text-blue-700">{ledger.name}</td>
+                      <td className="px-4 py-2 text-right text-sm text-gray-800">
+                        <ClosingAmount value={ledgerSides.debit} />
+                      </td>
+                      <td className="px-4 py-2 text-right text-sm text-gray-800">
+                        <ClosingAmount value={ledgerSides.credit} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </React.Fragment>
+            );
+          })}
+          <tr className="bg-gray-50 border-t border-gray-200">
+            <td className="px-4 py-3 text-sm font-bold text-gray-900">Grand Total</td>
+            <td className="px-4 py-3 text-right text-sm font-bold text-gray-900">
+              <ClosingAmount value={grandDebit} />
+            </td>
+            <td className="px-4 py-3 text-right text-sm font-bold text-gray-900">
+              <ClosingAmount value={grandCredit} />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function BookTable({ entries }: { entries: BranchBookEntry[] }) {
+  const scrollerRef = React.useRef<HTMLDivElement>(null);
+  const [visibleCount, setVisibleCount] = React.useState(BOOK_PAGE_SIZE);
+
+  React.useEffect(() => {
+    setVisibleCount(BOOK_PAGE_SIZE);
+    if (scrollerRef.current) scrollerRef.current.scrollTop = 0;
+  }, [entries]);
+
+  const revealMore = React.useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el || visibleCount >= entries.length) return;
+    if (el.scrollTop + el.clientHeight < el.scrollHeight - 280) return;
+    setVisibleCount((current) => Math.min(entries.length, current + BOOK_PAGE_SIZE));
+  }, [entries.length, visibleCount]);
+
+  const visible = entries.slice(0, visibleCount);
+
+  return (
+    <div
+      ref={scrollerRef}
+      onScroll={revealMore}
+      className="max-h-[70vh] overflow-auto"
+    >
+      <table className="w-full min-w-[980px]">
+        <thead className="sticky top-0 z-10 bg-gray-50">
+          <tr className="border-b border-gray-100">
+            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase bg-gray-50">Date</th>
+            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase bg-gray-50">Voucher No</th>
+            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase bg-gray-50">Voucher Type</th>
+            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase bg-gray-50">Particulars</th>
+            <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase bg-gray-50">Income</th>
+            <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase bg-gray-50">Expense</th>
+            <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase bg-gray-50">Balance</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100">
+          {entries.length === 0 ? (
+            <tr>
+              <td colSpan={7} className="px-4 py-12 text-center text-sm text-gray-500">
+                No entries for this period
+              </td>
+            </tr>
+          ) : (
+            visible.map((entry, index) => {
+              const opening = isOpeningBookRow(entry);
+              const income = Number(entry.income) || 0;
+              const expense = Number(entry.expense) || 0;
+              const balance = Number(entry.balance) || 0;
+              const particulars =
+                entry.description ||
+                entry.narration ||
+                (entry as { particular?: string }).particular ||
+                "—";
+              return (
+                <tr
+                  key={`${entry.serialNo}-${entry.voucherNo || "row"}-${index}`}
+                  className={opening ? "bg-gray-50" : "hover:bg-gray-50"}
+                >
+                  <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">
+                    {displayBookDate(entry)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className={`font-mono text-sm ${opening ? "italic text-gray-600" : "font-medium text-gray-900"}`}>
+                      {entry.voucherNo || "—"}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">
+                    {formatVoucherType(entry.voucherType)}
+                  </td>
+                  <td className="px-4 py-3 text-sm text-gray-700 max-w-md">
+                    <span className={opening ? "italic" : ""}>{particulars}</span>
+                    {entry.paymentThrough ? (
+                      <span className="block text-[11px] text-gray-500">
+                        {entry.paymentThrough}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="px-4 py-3 text-right text-sm font-medium text-green-700 tabular-nums">
+                    {income ? formatCurrency(income) : <span className="text-gray-400">—</span>}
+                  </td>
+                  <td className="px-4 py-3 text-right text-sm font-medium text-amber-700 tabular-nums">
+                    {expense ? formatCurrency(expense) : <span className="text-gray-400">—</span>}
+                  </td>
+                  <td className="px-4 py-3 text-right text-sm font-semibold text-gray-900 whitespace-nowrap tabular-nums">
+                    {formatBookAmount(balance)}{" "}
+                    <span className="text-[11px] font-medium text-gray-500">
+                      {bookSide(balance, entry.balanceType)}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </table>
+      {visibleCount < entries.length && (
+        <div className="px-4 py-3 text-center text-xs text-gray-500 border-t border-gray-100">
+          Showing {visibleCount} of {entries.length}. Scroll to load more.
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function BranchLedgerDetailPage() {
   return (
@@ -45,13 +332,34 @@ function BranchLedgerDetailContent() {
   const branchId = params?.branchId;
   const category = searchParams?.get("category") || "ACCOUNTING_LEDGER";
   const entityName = searchParams?.get("name") || "Branch";
+  const isBook = isBookCategory(category);
 
   // Date filter state — what the user is editing (draft) vs what is sent
-  // to the API (applied). Apply commits drafts → applied, then refetches.
-  const [draftStartDate, setDraftStartDate] = React.useState<string>("");
-  const [draftEndDate, setDraftEndDate] = React.useState<string>("");
-  const [startDate, setStartDate] = React.useState<string>("");
-  const [endDate, setEndDate] = React.useState<string>("");
+  // to the API (applied). Seeded from the URL so Cash Book and Bank Book
+  // keep the same YYYY-MM-DD range.
+  const initialStartDate = searchParams?.get("startDate") || "";
+  const initialEndDate = searchParams?.get("endDate") || "";
+  const [draftStartDate, setDraftStartDate] = React.useState<string>(initialStartDate);
+  const [draftEndDate, setDraftEndDate] = React.useState<string>(initialEndDate);
+  const [startDate, setStartDate] = React.useState<string>(initialStartDate);
+  const [endDate, setEndDate] = React.useState<string>(initialEndDate);
+  const [openLedger, setOpenLedger] = React.useState<{ ledger: BranchBookLedger; groupName: string } | null>(null);
+
+  const replaceQuery = React.useCallback(
+    (next: { category?: string; startDate?: string; endDate?: string }) => {
+      if (!branchId) return;
+      const query = new URLSearchParams(searchParams?.toString() || "");
+      if (next.category) query.set("category", next.category);
+      const start = next.startDate !== undefined ? next.startDate : startDate;
+      const end = next.endDate !== undefined ? next.endDate : endDate;
+      if (start) query.set("startDate", start);
+      else query.delete("startDate");
+      if (end) query.set("endDate", end);
+      else query.delete("endDate");
+      router.replace(`/ledger/financial/branch/${branchId}?${query.toString()}`);
+    },
+    [branchId, endDate, router, searchParams, startDate]
+  );
 
   const {
     currentBranchDetail,
@@ -65,7 +373,7 @@ function BranchLedgerDetailContent() {
       await dispatch(
         fetchLedgerByBranchId({
           branchId,
-          category: category as any,
+          category: category as BranchLedgerCategory,
           startDate: startDate || undefined,
           endDate: endDate || undefined,
         })
@@ -98,7 +406,7 @@ function BranchLedgerDetailContent() {
       if (endDate) params.append("endDate", endDate);
       await downloadFile(
         `api/ledgers/branch/${branchId}?${params.toString()}`,
-        `ledger_branch_${(currentBranchDetail?.branch?.name || branchId)}.xlsx`
+        `${isBook ? (category === "BANK" ? "bank_book" : "cash_book") : "ledger_branch"}_${currentBranchDetail?.branch?.name || branchId}.xlsx`
       );
       addToast("Branch ledger exported successfully", "success");
     } catch (err: any) {
@@ -109,10 +417,12 @@ function BranchLedgerDetailContent() {
   };
 
   // Apply button: commit the draft dates to the applied state, triggering
-  // a refetch via the useEffect on `fetchData`.
+  // a refetch via the useEffect on `fetchData`. The same range stays in
+  // the URL when switching between Cash Book and Bank Book.
   const applyFilters = () => {
     setStartDate(draftStartDate);
     setEndDate(draftEndDate);
+    replaceQuery({ startDate: draftStartDate, endDate: draftEndDate });
   };
 
   // Reset button: clear both draft and applied state.
@@ -121,23 +431,43 @@ function BranchLedgerDetailContent() {
     setDraftEndDate("");
     setStartDate("");
     setEndDate("");
+    replaceQuery({ startDate: "", endDate: "" });
+  };
+
+  const selectBook = (next: "CASH" | "BANK") => {
+    if (next === category) return;
+    replaceQuery({ category: next, startDate, endDate });
   };
 
   const detail = currentBranchDetail;
-  const summary = detail?.summary || {};
-  const branch = detail?.branch;
-  const isCash = category === "CASH";
+  const branchMatches = !detail?.branch?.id || detail.branch.id === branchId;
+  const branch = branchMatches ? detail?.branch : undefined;
+  const responseCategory = String(detail?.category || "").toUpperCase();
+  // A cash/bank payload is usable when it belongs to this branch and is
+  // not a different category. Missing category still counts: some
+  // responses only send branch, summary, and entries.
+  const bookLoaded =
+    isBook &&
+    branchMatches &&
+    !!detail &&
+    (!responseCategory || responseCategory === category);
+  const summary = bookLoaded || !isBook ? detail?.summary || {} : {};
   const isParty = category === "CREDITORS" || category === "DEBTORS";
   const isGst = category === "GST";
 
   // ===== Pick the right entries for this category =====
   let voucherEntries: AgencyVoucherEntry[] = [];
-  let cashVoucherEntries: AgencyCashVoucherEntry[] = [];
-  let cashTxnEntries: AgencyCashEntry[] = [];
-  let cashIncomeExpenseEntries: BranchLedgerEntry[] = [];
   let partyGroups: AgencyPartyLedgerGroup[] = [];
   let incomeExpenseEntries: BranchLedgerEntry[] = [];
   let gstLedgers: import("@/app/types/ledger").FinancialLedgerListItem[] = [];
+  // Keep every returned row, including the opening row. Do not drop rows
+  // because paymentMode is null or because of voucher type.
+  const bookEntries: BranchBookEntry[] = bookLoaded ? readBookRows(detail) : [];
+  const bookGroups: BranchBookGroup[] = bookLoaded && Array.isArray(detail?.groups) ? detail.groups : [];
+
+  React.useEffect(() => {
+    setOpenLedger(null);
+  }, [category, startDate, endDate, branchId]);
 
   if (isGst) {
     // GST: backend returns the list of GST ledgers (CGST/SGST/IGST)
@@ -146,27 +476,7 @@ function BranchLedgerDetailContent() {
     gstLedgers = (detail?.ledgers as import("@/app/types/ledger").FinancialLedgerListItem[] | undefined) || [];
   } else if (isParty) {
     partyGroups = detail?.data || [];
-  } else if (isCash) {
-    // CASH responses come in several flavors:
-    //   1. Income/expense shape (current backend for branches):
-    //      { serialNo, date, description, income, expense, balance }
-    //   2. Voucher shape: { date, voucherNo, particular, debit, credit, balance }
-    //   3. Older transactional shape: { date, transactionNo, branch, relatedParty,
-    //      direction, receipt, payment, narration }
-    const raw = (detail?.entries || []) as unknown as Array<Record<string, any>>;
-    const isIncomeExpenseShape =
-      raw.length > 0 && raw[0] && "description" in raw[0] && "income" in raw[0];
-
-    if (isIncomeExpenseShape) {
-      cashIncomeExpenseEntries = raw as unknown as BranchLedgerEntry[];
-    } else {
-      cashVoucherEntries =
-        (detail?.cashEntries as unknown as AgencyCashVoucherEntry[] | undefined) ||
-        (detail?.entries as unknown as AgencyCashVoucherEntry[] | undefined) ||
-        [];
-      cashTxnEntries = detail?.cashTransactionEntries || [];
-    }
-  } else {
+  } else if (!isBook) {
     // ACCOUNTING_LEDGER for branches uses the income/expense shape
     // (serialNo, date, description, income, expense, balance). Fall back
     // to the voucher shape for older payloads.
@@ -187,10 +497,6 @@ function BranchLedgerDetailContent() {
   const totalPurchases = Number(summary.totalPurchases ?? 0);
   const totalPayments = Number(summary.totalPayments ?? 0);
   const closingBalance = Number(summary.closingBalance ?? 0);
-  const totalReceipt = Number(summary.totalReceipt ?? 0);
-  const totalPayment = Number(summary.totalPayment ?? 0);
-  const totalInward = Number(summary.totalInward ?? 0);
-  const totalOutward = Number(summary.totalOutward ?? 0);
   // Branch ACCOUNTING_LEDGER may use the income/expense summary keys.
   const totalIncome = Number(summary.totalIncome ?? 0);
   const totalExpense = Number(summary.totalExpense ?? 0);
@@ -200,21 +506,17 @@ function BranchLedgerDetailContent() {
   const totalGstDebit = Number(summary.totalDebit ?? 0);
   const totalGstCredit = Number(summary.totalCredit ?? 0);
   const totalGstBalance = Number(summary.totalBalance ?? 0);
-  const isIncomeExpense = !isCash && !isParty && !isGst && incomeExpenseEntries.length > 0;
-  const isCashIncomeExpense = isCash && cashIncomeExpenseEntries.length > 0;
-  const totalTransactions =
-    (summary.totalTransactions as number) ??
-    (isParty
-      ? partyGroups.reduce((acc, g) => acc + (g.entries?.length || 0), 0)
-      : isCash
-      ? isCashIncomeExpense
-        ? cashIncomeExpenseEntries.length
-        : cashVoucherEntries.length || cashTxnEntries.length
-      : isGst
-      ? gstLedgers.length
-      : isIncomeExpense
-      ? incomeExpenseEntries.length
-      : voucherEntries.length);
+  const isIncomeExpense = !isBook && !isParty && !isGst && incomeExpenseEntries.length > 0;
+  const totalTransactions = isBook
+    ? Number(summary.totalTransactions ?? 0)
+    : ((summary.totalTransactions as number) ??
+      (isParty
+        ? partyGroups.reduce((acc, g) => acc + (g.entries?.length || 0), 0)
+        : isGst
+        ? gstLedgers.length
+        : isIncomeExpense
+        ? incomeExpenseEntries.length
+        : voucherEntries.length));
 
   const amountReceivable = Number((branch as any)?.amountReceivable ?? 0);
   const amountPayable = Number((branch as any)?.amountPayable ?? 0);
@@ -238,15 +540,33 @@ function BranchLedgerDetailContent() {
           </div>
           <div>
             <h1 className="text-2xl font-bold text-gray-900">
-              {branch?.name || entityName}
+              {isBook ? bookTitle(category) : branch?.name || entityName}
             </h1>
-            <p className="text-gray-500 mt-1 flex items-center gap-2 flex-wrap">
-              <span>Branch-wise Ledgers</span>
-              <Badge variant="outline">{category}</Badge>
+            <div className="text-gray-500 mt-1 flex items-center gap-2 flex-wrap">
+              <span>{isBook ? branch?.name || entityName : "Branch-wise Ledgers"}</span>
+              {!isBook && <Badge variant="outline">{category}</Badge>}
               {branch?.code && (
                 <span className="font-mono text-xs">Code: {branch.code}</span>
               )}
-            </p>
+            </div>
+            {isBook && (
+              <div className="mt-2 inline-flex rounded-md border border-gray-200 bg-white p-0.5">
+                {(["CASH", "BANK"] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => selectBook(value)}
+                    className={`px-3 py-1 text-sm rounded ${
+                      category === value
+                        ? "bg-blue-600 text-white"
+                        : "text-gray-600 hover:bg-gray-50"
+                    }`}
+                  >
+                    {bookTitle(value)}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -268,6 +588,23 @@ function BranchLedgerDetailContent() {
       </div>
 
       {/* Summary cards */}
+      {isBook ? (
+        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3 mb-4">
+          <BookStat label="Amount Receivable" value={branch ? formatCurrency(amountReceivable) : "—"} tone="green" />
+          <BookStat label="Amount Payable" value={branch ? formatCurrency(amountPayable) : "—"} tone="amber" />
+          <BookStat
+            label="Opening Balance"
+            value={bookLoaded ? `${formatBookAmount(openingBalance)} ${bookSide(openingBalance)}` : "—"}
+          />
+          <BookStat label="Total Income" value={bookLoaded ? formatCurrency(totalIncome) : "—"} tone="green" />
+          <BookStat label="Total Expense" value={bookLoaded ? formatCurrency(totalExpense) : "—"} tone="amber" />
+          <BookStat
+            label="Closing Balance"
+            value={bookLoaded ? `${formatBookAmount(closingBalance)} ${bookSide(closingBalance)}` : "—"}
+          />
+          <BookStat label="Transactions" value={bookLoaded ? String(totalTransactions) : "—"} />
+        </div>
+      ) : (
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
         <Card>
           <CardContent className="p-4">
@@ -341,62 +678,6 @@ function BranchLedgerDetailContent() {
               </CardContent>
             </Card>
           </>
-        ) : isCash ? (
-          isCashIncomeExpense ? (
-            <>
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-xs text-gray-500 uppercase">Total Income</p>
-                  <p className="text-xl font-bold text-green-700 mt-1">
-                    {formatCurrency(totalIncome)}
-                  </p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-xs text-gray-500 uppercase">Total Expense</p>
-                  <p className="text-xl font-bold text-amber-700 mt-1">
-                    {formatCurrency(totalExpense)}
-                  </p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-xs text-gray-500 uppercase">Closing Balance</p>
-                  <p className="text-xl font-bold text-gray-900 mt-1">
-                    {formatCurrency(closingBalance)}
-                  </p>
-                </CardContent>
-              </Card>
-            </>
-          ) : (
-            <>
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-xs text-gray-500 uppercase">Total Receipt</p>
-                  <p className="text-xl font-bold text-green-700 mt-1">
-                    {formatCurrency(totalReceipt)}
-                  </p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-xs text-gray-500 uppercase">Amount Receivable</p>
-                  <p className="text-xl font-bold text-green-700 mt-1">
-                    {formatCurrency(amountReceivable)}
-                  </p>
-                </CardContent>
-              </Card>
-              <Card>
-                <CardContent className="p-4">
-                  <p className="text-xs text-gray-500 uppercase">Amount Payable</p>
-                  <p className="text-xl font-bold text-amber-700 mt-1">
-                    {formatCurrency(amountPayable)}
-                  </p>
-                </CardContent>
-              </Card>
-            </>
-          )
         ) : isIncomeExpense ? (
           <>
             <Card>
@@ -453,6 +734,7 @@ function BranchLedgerDetailContent() {
           </>
         )}
       </div>
+      )}
 
       {/* Date filter — Start Date / End Date fed to the backend on Apply. */}
       <div className="bg-white p-3 rounded-lg border border-gray-200 mb-4">
@@ -464,6 +746,8 @@ function BranchLedgerDetailContent() {
               value={draftStartDate}
               max={draftEndDate || undefined}
               onChange={(e) => setDraftStartDate(e.target.value)}
+              aria-label="Start date"
+              data-date-range="start"
             />
           </div>
           <div>
@@ -473,6 +757,8 @@ function BranchLedgerDetailContent() {
               value={draftEndDate}
               min={draftStartDate || undefined}
               onChange={(e) => setDraftEndDate(e.target.value)}
+              aria-label="End date"
+              data-date-range="end"
             />
           </div>
           <div className="flex items-end gap-2">
@@ -499,7 +785,7 @@ function BranchLedgerDetailContent() {
       {/* Ledger table */}
       <Card>
         <CardContent className="p-0">
-          {isBranchDetailLoading ? (
+          {isBranchDetailLoading && (!isBook || !bookLoaded) ? (
             <div className="space-y-3 p-4">
               {[1, 2, 3, 4].map((i) => (
                 <Skeleton key={i} className="h-12 w-full" />
@@ -514,19 +800,27 @@ function BranchLedgerDetailContent() {
             <PartyLedgerTable groups={partyGroups} category={category} emptyFor="branch" />
           ) : isGst ? (
             <GSTLedgerTable ledgers={gstLedgers} />
-          ) : isCash ? (
-            isCashIncomeExpense ? (
-              <IncomeExpenseTable
-                entries={cashIncomeExpenseEntries}
-                openingBalance={0}
-                hideOpeningRow
+          ) : isBook ? (
+            openLedger ? (
+              <div>
+                <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-100">
+                  <div>
+                    <p className="text-xs text-gray-500 uppercase">{openLedger.groupName}</p>
+                    <p className="text-sm font-semibold text-gray-900">{openLedger.ledger.name}</p>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => setOpenLedger(null)}>
+                    Back to summary
+                  </Button>
+                </div>
+                <BookTable entries={openLedger.ledger.entries || []} />
+              </div>
+            ) : bookGroups.length > 0 ? (
+              <BookSummary
+                groups={bookGroups}
+                onOpenLedger={(ledger, groupName) => setOpenLedger({ ledger, groupName })}
               />
-            ) : cashVoucherEntries.length > 0 ? (
-              <CashVoucherTable entries={cashVoucherEntries} />
-            ) : cashTxnEntries.length > 0 ? (
-              <CashTransactionTable entries={cashTxnEntries} />
             ) : (
-              <EmptyState message="No cash transactions found for this branch" />
+              <BookTable entries={bookEntries} />
             )
           ) : isIncomeExpense ? (
             incomeExpenseEntries.length === 0 ? (
@@ -701,102 +995,6 @@ function IncomeExpenseTable({
               </td>
               <td className="px-4 py-3 text-right text-sm font-semibold text-gray-900">
                 {formatCurrency(e.balance)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-// ============== Cash voucher table (CASH, voucher-style) ==============
-function CashVoucherTable({ entries }: { entries: AgencyCashVoucherEntry[] }) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full">
-        <thead>
-          <tr className="border-b border-gray-100 bg-gray-50">
-            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Date</th>
-            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Voucher No</th>
-            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Particular</th>
-            <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase">Debit</th>
-            <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase">Credit</th>
-            <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase">Balance</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-gray-100">
-          {entries.map((e, idx) => (
-            <tr key={`${e.voucherNo}-${idx}`} className="hover:bg-gray-50">
-              <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">
-                {e.date ? new Date(e.date).toLocaleDateString() : <span className="text-gray-400">—</span>}
-              </td>
-              <td className="px-4 py-3">
-                <span className="font-mono text-sm font-medium">{e.voucherNo}</span>
-              </td>
-              <td className="px-4 py-3 text-sm text-gray-700">{e.particular}</td>
-              <td className="px-4 py-3 text-right text-sm font-medium text-green-700">
-                {e.debit ? formatCurrency(e.debit) : <span className="text-gray-400">—</span>}
-              </td>
-              <td className="px-4 py-3 text-right text-sm font-medium text-amber-700">
-                {e.credit ? formatCurrency(e.credit) : <span className="text-gray-400">—</span>}
-              </td>
-              <td className="px-4 py-3 text-right text-sm font-semibold text-gray-900">
-                {formatCurrency(e.balance)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-// ============== Cash transactional table (CASH, older shape) ==============
-function CashTransactionTable({ entries }: { entries: AgencyCashEntry[] }) {
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full">
-        <thead>
-          <tr className="border-b border-gray-100 bg-gray-50">
-            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Date</th>
-            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Transaction No</th>
-            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Ref No</th>
-            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Agency</th>
-            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Related Party</th>
-            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Direction</th>
-            <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase">Receipt</th>
-            <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Narration</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-gray-100">
-          {entries.map((e, idx) => (
-            <tr key={`${e.transactionNo}-${idx}`} className="hover:bg-gray-50">
-              <td className="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">
-                {e.date ? new Date(e.date).toLocaleString() : <span className="text-gray-400">—</span>}
-              </td>
-              <td className="px-4 py-3">
-                <span className="font-mono text-sm font-medium">{e.transactionNo}</span>
-              </td>
-              <td className="px-4 py-3 text-sm text-gray-600">
-                {e.transactionRefNo || <span className="text-gray-400">—</span>}
-              </td>
-              <td className="px-4 py-3 text-sm text-gray-600">
-                {e.agency || <span className="text-gray-400">—</span>}
-              </td>
-              <td className="px-4 py-3 text-sm text-gray-600">
-                {e.relatedParty || <span className="text-gray-400">—</span>}
-              </td>
-              <td className="px-4 py-3">
-                <Badge variant={e.direction === "INWARD" ? "success" : "warning"}>
-                  {e.direction}
-                </Badge>
-              </td>
-              <td className="px-4 py-3 text-right text-sm font-medium text-green-700">
-                {formatCurrency(e.receipt ?? 0)}
-              </td>
-              <td className="px-4 py-3 text-sm text-gray-600">
-                {e.narration || <span className="text-gray-400">—</span>}
               </td>
             </tr>
           ))}

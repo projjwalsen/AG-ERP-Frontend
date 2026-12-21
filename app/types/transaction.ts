@@ -98,26 +98,52 @@ export type PaymentMode = "ONLINE" | "OFFLINE";
  *   - CASH                     → neither is required
  *   - 3rd Party agency         → no paymentThrough at all (treated as CASH)
  *
- * Note: this list mirrors the OpenAPI scalar (`CASH / CHEQUE / DD / NEFT /
- * RTGS / UPI`). The backend's Prisma enum also includes `BANK_DEPOSIT`,
- * which the documented `/create` schema accepts but the form dropdown
- * doesn't surface — extend `PAYMENT_THROUGH_OPTIONS` when you need it.
+ * Bank methods (everything except Cash) require a bank account. The
+ * amount is posted to that account in the trial balance.
  */
-export type PaymentThrough = "CASH" | "CHEQUE" | "DD" | "NEFT" | "RTGS" | "UPI";
+export type PaymentThrough =
+  | "CASH"
+  | "CHEQUE"
+  | "DD"
+  | "NEFT"
+  | "RTGS"
+  | "UPI"
+  | "BANK_DEPOSIT";
 
 export const PAYMENT_THROUGH_OPTIONS: { value: PaymentThrough; label: string }[] = [
+  { value: "CASH", label: "Cash" },
   { value: "CHEQUE", label: "Cheque" },
   { value: "DD", label: "DD (Demand Draft)" },
   { value: "NEFT", label: "NEFT" },
   { value: "RTGS", label: "RTGS" },
   { value: "UPI", label: "UPI" },
+  { value: "BANK_DEPOSIT", label: "Bank Deposit" },
 ];
+
+/** Cash and bank deposit are collected in person, so the mode is offline. */
+export function forcesOfflinePaymentMode(paymentThrough?: string | null) {
+  return paymentThrough === "CASH" || paymentThrough === "BANK_DEPOSIT";
+}
+
+export function paymentModeForThrough(
+  paymentThrough: string | null | undefined,
+  paymentMode: PaymentMode
+): PaymentMode {
+  return forcesOfflinePaymentMode(paymentThrough) ? "OFFLINE" : paymentMode;
+}
+
+/** Online, RTGS, cheque, and every other non-cash instrument. */
+export function requiresBankAccount(pt?: string | null): boolean {
+  return Boolean(pt && pt !== "CASH");
+}
 
 /** Which reference field is required for a given payment-through value. */
 export function requiredReferenceField(
   pt: PaymentThrough
 ): "transactionRefNo" | "referenceNo" | null {
-  if (pt === "NEFT" || pt === "RTGS" || pt === "UPI") return "transactionRefNo";
+  if (pt === "NEFT" || pt === "RTGS" || pt === "UPI" || pt === "BANK_DEPOSIT") {
+    return "transactionRefNo";
+  }
   if (pt === "CHEQUE" || pt === "DD") return "referenceNo";
   return null; // CASH — neither
 }
@@ -134,7 +160,7 @@ export interface Agency {
   id: string;
   name: string;
   type: "CLIENT" | "VENDOR" | "BOTH";
-  gstin?: string;
+  gstin?: string | null;
   contactPerson?: string;
   mobileNumber?: string;
   email?: string;
@@ -189,11 +215,18 @@ export interface Transaction {
   paymentMode: PaymentMode;
   /**
    * New field — instrument-level payment (CASH / CHEQUE / DD / NEFT /
-   * RTGS / UPI). May be absent on rows that predate the migration;
-   * consumers should fall back to `paymentMode` (ONLINE / OFFLINE) for
-   * display.
+   * RTGS / UPI / BANK_DEPOSIT). May be absent on rows that predate the
+   * migration; consumers should fall back to `paymentMode` (ONLINE /
+   * OFFLINE) for display.
    */
   paymentThrough?: PaymentThrough | null;
+  bankAccountId?: string | null;
+  bankAccount?: {
+    id: string;
+    bankName: string;
+    accountNumber: string;
+    ifscCode?: string;
+  } | null;
   /**
    * Bank UTR/IMPS for NEFT / RTGS / UPI. Populated by the create form
    * only when `paymentThrough` is in that set.
@@ -201,9 +234,16 @@ export interface Transaction {
   transactionRefNo: string | null;
   /**
    * Cheque or DD instrument number. Populated by the create form only
-   * when `paymentThrough` is CHEQUE or DD.
+   * when `paymentThrough` is CHEQUE or DD. This is not the advance
+   * reference (see `advanceRefNo`).
    */
   referenceNo?: string | null;
+  /**
+   * Server-generated advance reference (ADV-P-… for payment, ADV-R-…
+   * for receipt). Returned by POST /api/transactions/advance. Never
+   * sent on create, and never stored in `referenceNo`.
+   */
+  advanceRefNo?: string | null;
   remarks: string | null;
   createdById: string;
   approvedById?: string | null;
@@ -329,10 +369,8 @@ export interface CreateTransactionPayload {
    */
   referenceNo?: string;
   /**
-   * Bank account the transaction posts against. Populated when the
-   * user picks a non-cash Payment Through and an account under the
-   * selected branch. Optional — backend accepts transactions
-   * without it.
+   * Bank account the receipt or payment posts against. Required when
+   * Payment Through is online, RTGS, cheque, or any other bank method.
    */
   bankAccountId?: string;
   remarks?: string;
@@ -351,6 +389,7 @@ export interface UpdateTransactionPayload {
   amount?: number;
   paymentThrough?: PaymentThrough;
   paymentMode?: PaymentMode;
+  bankAccountId?: string | null;
   transactionRefNo?: string;
   referenceNo?: string;
   remarks?: string;
@@ -422,10 +461,33 @@ export interface OrderAdvanceSummary {
   advances: OrderAdvanceSummaryItem[];
 }
 
+export interface ApplicableAdvanceLine {
+  id: string;
+  transactionNo: string;
+  advanceRefNo?: string | null;
+  amount: number;
+  unappliedAmount: number;
+  applyAmount: number;
+  purchaseOrderId?: string | null;
+  salesOrderId?: string | null;
+  transactionDate?: string | null;
+}
+
+export interface ApplicableAdvancePreview {
+  applyAdvance: boolean;
+  invoiceTotal: number;
+  availableAmount: number;
+  adjustedAmount: number;
+  payableByOtherMode: number;
+  advances: ApplicableAdvanceLine[];
+}
+
 /**
  * Body for POST /api/transactions/advance.
- * OUTWARD + purchaseOrderId → Advance Payment (APAY-…)
- * INWARD  + salesOrderId    → Advance Receipt (ARCPT-…)
+ * The server assigns `advanceRefNo` and `remarks`. Do not send either.
+ * `referenceNo` is only the cheque or DD number.
+ * Advance Payment may omit `purchaseOrderId`. Advance Receipt requires
+ * `salesOrderId`.
  */
 export interface CreateAdvancePayload {
   branchId: string;
@@ -433,7 +495,7 @@ export interface CreateAdvancePayload {
   settlementType: AdvanceSettlementType;
   agencyId: string;
   thirdPartyAgencyId?: string;
-  purchaseOrderId?: string;
+  purchaseOrderId?: string | null;
   salesOrderId?: string;
   amount: number;
   paymentMode?: PaymentMode;
@@ -441,7 +503,6 @@ export interface CreateAdvancePayload {
   bankAccountId?: string;
   transactionRefNo?: string;
   referenceNo?: string;
-  remarks?: string;
   transactionDate?: string;
 }
 
@@ -450,8 +511,10 @@ export function isAdvanceTransaction(txn: {
   salesOrderId?: string | null;
   purchaseOrder?: unknown;
   salesOrder?: unknown;
+  advanceRefNo?: string | null;
   transactionNo?: string;
 }): boolean {
+  if (txn.advanceRefNo) return true;
   if (txn.purchaseOrderId || txn.salesOrderId) return true;
   if (txn.purchaseOrder || txn.salesOrder) return true;
   const no = txn.transactionNo?.toUpperCase() ?? "";

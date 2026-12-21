@@ -10,6 +10,7 @@ import {
   GetTransactionsParams,
   CreateTransactionPayload,
   CreateAdvancePayload,
+  ApplicableAdvancePreview,
   UpdateTransactionPayload,
   OutstandingInvoice,
   FifoPreviewResponse,
@@ -108,6 +109,29 @@ export const transactionApi = {
    * PATCH /api/transactions/update/:transactionId
    * Returns { success, message, data: Transaction }
    */
+  async applicableAdvances(params: {
+    agencyId: string;
+    branchId: string;
+    direction: TransactionDirection;
+    purchaseOrderId?: string;
+    salesOrderId?: string;
+    invoiceTotal?: number;
+    applyAdvance?: boolean;
+  }): Promise<{ success: boolean; message: string; data?: ApplicableAdvancePreview }> {
+    const query = new URLSearchParams({
+      agencyId: params.agencyId,
+      branchId: params.branchId,
+      direction: params.direction,
+      applyAdvance: params.applyAdvance ? "true" : "false",
+    });
+    if (params.purchaseOrderId) query.set("purchaseOrderId", params.purchaseOrderId);
+    if (params.salesOrderId) query.set("salesOrderId", params.salesOrderId);
+    if (params.invoiceTotal != null) query.set("invoiceTotal", String(params.invoiceTotal));
+    return apiFetch<ApplicableAdvancePreview>(
+      `api/transactions/advances/applicable?${query.toString()}`
+    );
+  },
+
   async update(
     transactionId: string,
     payload: UpdateTransactionPayload

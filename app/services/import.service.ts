@@ -273,7 +273,6 @@ export interface ProductImportProgress {
   errors: Array<{
     row?: number;
     name?: string;
-    sku?: string;
     message: string;
   }>;
 }

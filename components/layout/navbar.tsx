@@ -43,6 +43,12 @@ function Navbar({ sidebarCollapsed, onMenuClick }: NavbarProps) {
     applyDocumentTheme(dark);
   }, []);
 
+  const toggleTheme = () => {
+    const next = !isDark;
+    setIsDark(next);
+    toggleThemeWithTransition(next);
+  };
+
   const handleLogout = async () => {
     try {
       await dispatch(logout()).unwrap();
@@ -50,12 +56,6 @@ function Navbar({ sidebarCollapsed, onMenuClick }: NavbarProps) {
       // Continue with redirect even if API call fails
     }
     router.push("/login");
-  };
-
-  const toggleTheme = () => {
-    const next = !isDark;
-    setIsDark(next);
-    toggleThemeWithTransition(next);
   };
 
   const userInitials = user?.name
@@ -77,8 +77,19 @@ function Navbar({ sidebarCollapsed, onMenuClick }: NavbarProps) {
 
       {/* Right Actions */}
       <div className="flex items-center gap-1">
-        <Button variant="ghost" size="icon" onClick={toggleTheme} className="text-gray-500">
-          {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={toggleTheme}
+          aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+          title={isDark ? "Switch to light theme" : "Switch to dark theme"}
+          className="gap-2 rounded-full border-gray-200 text-gray-600 hover:text-gray-900"
+        >
+          {isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
+          <span className="hidden sm:inline text-xs font-medium">
+            {isDark ? "Light" : "Dark"}
+          </span>
         </Button>
 
         <DropdownMenu>
@@ -118,9 +129,9 @@ function Navbar({ sidebarCollapsed, onMenuClick }: NavbarProps) {
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="flex items-center gap-2 px-2 hover:bg-gray-50">
-              <Avatar className="h-8 w-8">
-                <AvatarFallback>{userInitials}</AvatarFallback>
+            <Button variant="ghost" className="flex h-10 items-center gap-2 px-2 py-0 hover:bg-gray-50">
+              <Avatar className="h-10 w-10 rounded-full">
+                <AvatarFallback className="text-sm">{userInitials}</AvatarFallback>
               </Avatar>
               <div className="hidden md:flex flex-col items-start">
                 <span className="text-sm font-medium text-gray-900">{user?.name || "User"}</span>

@@ -15,9 +15,19 @@ import { createSalesOrder } from "@/app/store/salesOrdersSlice";
 import { agencyApi } from "@/app/services/agency.service";
 import { branchApi } from "@/app/services/branch.service";
 import { productApi } from "@/app/services/product.service";
+import { ledgerApi } from "@/app/services/ledger.service";
+import { AssetOrderLines } from "@/components/orders/asset-order-lines";
 import type { Agency } from "@/app/types/agency";
 import type { Branch } from "@/app/types/branch";
 import type { Product, ProductUnit } from "@/app/types/product";
+import {
+  childGroupOptions,
+  emptyAssetLine,
+  parseGstPercent,
+  readApplicableGst,
+  type AssetOrderLine,
+  type SubGroupOption,
+} from "@/lib/asset-order";
 import { formatCurrency } from "@/lib/utils";
 
 interface SalesOrderFormItem {
@@ -26,6 +36,13 @@ interface SalesOrderFormItem {
   quantity: number;
   unit: ProductUnit;
   sellingPrice: number;
+  gstPercent: number;
+}
+
+function branchStateCode(branch?: { gstin?: string | null; stateCode?: string | null } | null) {
+  const fromGstin = branch?.gstin?.trim().slice(0, 2);
+  if (fromGstin && /^\d{2}$/.test(fromGstin)) return fromGstin;
+  return branch?.stateCode?.trim() || "";
 }
 
 export default function CreateSalesOrderPage() {
@@ -38,14 +55,19 @@ export default function CreateSalesOrderPage() {
   const [products, setProducts] = React.useState<Product[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
+  const [orderType, setOrderType] = React.useState<"INVENTORY" | "ASSET">("INVENTORY");
+  const [subGroups, setSubGroups] = React.useState<SubGroupOption[]>([]);
+  const [groupsLoading, setGroupsLoading] = React.useState(false);
   const [formData, setFormData] = React.useState({
     agencyId: "",
     branchId: "",
     remarks: "",
   });
   const [items, setItems] = React.useState<SalesOrderFormItem[]>([
-    { id: "1", productId: "", quantity: 0, unit: "KG", sellingPrice: 0 },
+    { id: "1", productId: "", quantity: 0, unit: "KG", sellingPrice: 0, gstPercent: 0 },
   ]);
+  const [assetLines, setAssetLines] = React.useState<AssetOrderLine[]>([emptyAssetLine("1")]);
+  const isAsset = orderType === "ASSET";
 
   React.useEffect(() => {
     const fetchFormData = async () => {
@@ -83,10 +105,34 @@ export default function CreateSalesOrderPage() {
     fetchFormData();
   }, [addToast]);
 
+  React.useEffect(() => {
+    if (!isAsset) return;
+    let cancelled = false;
+    const loadGroups = async () => {
+      setGroupsLoading(true);
+      try {
+        const groupsRes = await ledgerApi.getGroups();
+        if (cancelled) return;
+        if (groupsRes.success && groupsRes.data) setSubGroups(childGroupOptions(groupsRes.data));
+        else addToast(groupsRes.message || "Failed to load ledger groups", "error");
+      } catch (error: unknown) {
+        if (!cancelled) {
+          addToast(error instanceof Error ? error.message : "Failed to load ledger groups", "error");
+        }
+      } finally {
+        if (!cancelled) setGroupsLoading(false);
+      }
+    };
+    loadGroups();
+    return () => {
+      cancelled = true;
+    };
+  }, [addToast, isAsset]);
+
   const handleAddItem = () => {
     setItems((prev) => {
       const nextId = String(Math.max(0, ...prev.map((item) => Number(item.id) || 0)) + 1);
-      return [...prev, { id: nextId, productId: "", quantity: 0, unit: "KG", sellingPrice: 0 }];
+      return [...prev, { id: nextId, productId: "", quantity: 0, unit: "KG", sellingPrice: 0, gstPercent: 0 }];
     });
   };
 
@@ -116,23 +162,107 @@ export default function CreateSalesOrderPage() {
           ? {
               ...item,
               productId,
-              unit: product?.baseUnit || item.unit,
+              unit:
+                product?.baseUnit === "KG" || product?.baseUnit === "LTR" || product?.baseUnit === "NOS"
+                  ? product.baseUnit
+                  : item.unit,
               sellingPrice: defaultPrice > 0 ? defaultPrice : item.sellingPrice,
+              gstPercent: readApplicableGst(product?.applicableGST),
             }
           : item
       )
     );
   };
 
-  const subtotal = React.useMemo(
-    () => items.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.sellingPrice || 0), 0),
-    [items]
+  const selectedAgency = agencies.find((agency) => agency.id === formData.agencyId);
+  const selectedBranch = branches.find((branch) => branch.id === formData.branchId);
+  const sameState = Boolean(
+    branchStateCode(selectedBranch) &&
+      selectedAgency?.stateCode?.trim() &&
+      branchStateCode(selectedBranch) === selectedAgency.stateCode.trim()
   );
+  const gstSummary = React.useMemo(() => {
+    let taxable = 0;
+    let cgst = 0;
+    let sgst = 0;
+    let igst = 0;
+    const rows = isAsset
+      ? assetLines.map((line) => ({
+          quantity: line.quantity,
+          sellingPrice: line.price,
+          gstPercent: parseGstPercent(line.gstPercent),
+        }))
+      : items;
+    for (const item of rows) {
+      const amount = Number(item.quantity || 0) * Number(item.sellingPrice || 0);
+      const gst = (amount * Number(item.gstPercent || 0)) / 100;
+      taxable += amount;
+      if (sameState) {
+        cgst += gst / 2;
+        sgst += gst / 2;
+      } else {
+        igst += gst;
+      }
+    }
+    return { taxable, cgst, sgst, igst, grand: taxable + cgst + sgst + igst };
+  }, [assetLines, isAsset, items, sameState]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!formData.agencyId || !formData.branchId) {
       addToast("Please select customer and branch", "error");
+      return;
+    }
+
+    if (isAsset) {
+      const prepared = assetLines.filter((line) => line.assetName.trim());
+      if (!prepared.length) {
+        addToast("Please add at least one asset", "error");
+        return;
+      }
+      for (const line of prepared) {
+        if (line.quantity <= 0) {
+          addToast(`Quantity must be greater than zero for ${line.assetName.trim()}`, "error");
+          return;
+        }
+        if (!line.subGroupId) {
+          addToast(`Select a sub group for ${line.assetName.trim()}`, "error");
+          return;
+        }
+      }
+      const names = prepared.map((line) => line.assetName.trim().toLowerCase());
+      if (new Set(names).size !== names.length) {
+        addToast("The same asset cannot be added twice in one sales order", "error");
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        await dispatch(
+          createSalesOrder({
+            orderType: "ASSET",
+            agencyId: formData.agencyId,
+            branchId: formData.branchId,
+            remarks: formData.remarks.trim() || undefined,
+            items: prepared.map((line) => ({
+              assetName: line.assetName.trim(),
+              quantity: Number(line.quantity),
+              unit: line.unit || "NOS",
+              sellingPrice: Number(line.price),
+              ...(parseGstPercent(line.gstPercent) > 0
+                ? { gstPercent: parseGstPercent(line.gstPercent) }
+                : {}),
+              subGroupId: line.subGroupId,
+            })),
+          })
+        ).unwrap();
+        addToast("Sales order created successfully", "success");
+        router.push("/sales-order");
+      } catch (error: unknown) {
+        addToast(error instanceof Error ? error.message : String(error || "Failed to create sales order"), "error");
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
 
@@ -160,6 +290,7 @@ export default function CreateSalesOrderPage() {
             quantity: Number(item.quantity),
             unit: item.unit,
             sellingPrice: Number(item.sellingPrice),
+            gstPercent: Number(item.gstPercent || 0),
           })),
         })
       ).unwrap();
@@ -231,6 +362,35 @@ export default function CreateSalesOrderPage() {
               </div>
             </div>
 
+            <div className="space-y-2">
+              <Label>Order type</Label>
+              <div className="flex w-fit rounded-lg bg-gray-100 p-1">
+                <button
+                  type="button"
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${!isAsset ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-800"}`}
+                  onClick={() => setOrderType("INVENTORY")}
+                >
+                  Inventory
+                </button>
+                <button
+                  type="button"
+                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${isAsset ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-800"}`}
+                  onClick={() => setOrderType("ASSET")}
+                >
+                  Asset
+                </button>
+              </div>
+            </div>
+
+            {isAsset ? (
+              <AssetOrderLines
+                lines={assetLines}
+                onChange={setAssetLines}
+                subGroups={subGroups}
+                priceLabel="Selling price"
+                groupsLoading={groupsLoading}
+              />
+            ) : (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <h2 className="text-lg font-semibold text-gray-900">Order Items</h2>
@@ -248,6 +408,7 @@ export default function CreateSalesOrderPage() {
                       <th className="px-4 py-3 text-right font-semibold">Qty</th>
                       <th className="px-4 py-3 text-left font-semibold">Unit</th>
                       <th className="px-4 py-3 text-right font-semibold">Selling Price</th>
+                      <th className="px-4 py-3 text-right font-semibold">GST %</th>
                       <th className="px-4 py-3 text-right font-semibold">Amount</th>
                       <th className="px-4 py-3 text-center font-semibold">Action</th>
                     </tr>
@@ -269,16 +430,15 @@ export default function CreateSalesOrderPage() {
                               panelClassName="w-[640px]"
                               options={products.map<DataSelectOption>((product) => ({
                                 value: product.id,
-                                label: product.name || product.sku || product.id,
-                                description:
-                                  [
-                                    product.sku ? `SKU: ${product.sku}` : null,
-                                    product.availableStockKG != null
-                                      ? `Available Stock: ${product.availableStockKG}`
-                                      : null,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" • ") || undefined,
+                                label: product.name || product.id,
+                                description: [
+                                  product.availableStockKG != null
+                                    ? `Available Stock: ${product.availableStockKG}`
+                                    : "",
+                                  `GST ${readApplicableGst(product.applicableGST)}%`,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · "),
                                 badge: product.baseUnit,
                               }))}
                             />
@@ -306,7 +466,6 @@ export default function CreateSalesOrderPage() {
                               options={[
                                 { value: "KG", label: "KG" },
                                 { value: "LTR", label: "LTR" },
-                                { value: "MT", label: "MT" },
                                 { value: "NOS", label: "NOS" },
                               ]}
                             />
@@ -322,6 +481,18 @@ export default function CreateSalesOrderPage() {
                               }
                               className="text-right"
                               required
+                            />
+                          </td>
+                          <td className="px-4 py-3">
+                            <Input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={item.productId ? String(item.gstPercent) : item.gstPercent || ""}
+                              onChange={(event) =>
+                                handleItemChange(item.id, "gstPercent", Number(event.target.value) || 0)
+                              }
+                              className="text-right"
                             />
                           </td>
                           <td className="px-4 py-3 text-right font-semibold text-green-700">
@@ -345,10 +516,34 @@ export default function CreateSalesOrderPage() {
                 </table>
               </div>
             </div>
+            )}
 
-            <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
-              <p className="text-sm text-gray-600">Subtotal Amount</p>
-              <p className="text-2xl font-semibold text-green-700">{formatCurrency(subtotal)}</p>
+            <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 grid grid-cols-2 md:grid-cols-3 gap-3 text-sm">
+              <div>
+                <p className="text-gray-600">Taxable amount</p>
+                <p className="text-lg font-semibold">{formatCurrency(gstSummary.taxable)}</p>
+              </div>
+              {sameState ? (
+                <>
+                  <div>
+                    <p className="text-gray-600">CGST</p>
+                    <p className="text-lg font-semibold">{formatCurrency(gstSummary.cgst)}</p>
+                  </div>
+                  <div>
+                    <p className="text-gray-600">SGST</p>
+                    <p className="text-lg font-semibold">{formatCurrency(gstSummary.sgst)}</p>
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <p className="text-gray-600">IGST</p>
+                  <p className="text-lg font-semibold">{formatCurrency(gstSummary.igst)}</p>
+                </div>
+              )}
+              <div>
+                <p className="text-gray-600">Grand total</p>
+                <p className="text-2xl font-semibold text-green-700">{formatCurrency(gstSummary.grand)}</p>
+              </div>
             </div>
 
             <div className="space-y-2">

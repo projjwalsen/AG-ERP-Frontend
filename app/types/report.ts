@@ -211,6 +211,8 @@ export interface OutstandingReportResponse {
 export interface GetOutstandingReportParams {
   branchId?: string;
   type?: OutstandingBackendType;
+  startDate?: string;
+  endDate?: string;
 }
 
 // =====================================================================

@@ -21,7 +21,6 @@ export interface AvailableBatch {
   product?: {
     id: string;
     name: string;
-    sku: string;
     baseUnit?: ProductUnit;
     minimumStockKG?: number;
     density?: number;
@@ -36,7 +35,6 @@ export interface InventoryBatch {
   product?: {
     id: string;
     name: string;
-    sku: string;
     category?: string;
     baseUnit?: ProductUnit;
     minimumStockKG?: number;
@@ -63,7 +61,6 @@ export interface InventoryBatch {
 export interface InventorySummaryRecord {
   productId: string;
   name: string;
-  sku: string;
   baseUnit?: string;
   density?: string;
   totalStockKG: number;
@@ -105,7 +102,6 @@ export interface ProductBatchHistoryBranch {
 export interface ProductBatchHistoryProduct {
   id: string;
   name: string;
-  sku: string;
   baseUnit?: string;
   density?: string;
   hsnNo?: string;

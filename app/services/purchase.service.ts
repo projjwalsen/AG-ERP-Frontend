@@ -66,12 +66,23 @@ export interface CreatePurchasePayload {
   roundOffAmount?: number;
   remarks?: string;
   path?: string;
+  isTdsApplicable?: boolean | null;
+  tdsPercent?: number | null;
+  tdsAmount?: number | null;
+  tdsCategoryId?: string | null;
+  isTcsApplicable?: boolean | null;
+  tcsPercent?: number | null;
+  tcsAmount?: number | null;
+  tcsCategoryId?: string | null;
+  applyAdvance?: boolean;
   transport?: PurchaseTransportDetails;
-  items: {
-    productId: string;
-    batchNo: string;
+  items?: {
+    productId?: string;
+    batchNo?: string;
+    purchaseOrderItemId?: string;
+    assetName?: string;
     quantity: number;
-    unit: "KG" | "LTR" | "MT";
+    unit: "KG" | "LTR" | "MT" | "NOS";
     purchasePrice: number;
   }[];
 }

@@ -16,7 +16,10 @@ import { fetchAllSalesOrders } from "@/app/store/salesOrdersSlice";
 import { salesOrderApi } from "@/app/services/sales-order.service";
 import type { SalesOrder } from "@/app/types/sales-order";
 import { downloadBlob } from "@/lib/download";
+import { SavedAssetLines } from "@/components/orders/saved-asset-lines";
+import { isAssetOrder, orderTypeLabel } from "@/lib/asset-order";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { AdvanceSummaryCard } from "@/app/transactions/components/AdvanceSummaryCard";
 import { hasModulePermission } from "@/lib/usePermissions";
 
 const statusStyles: Record<string, string> = {
@@ -148,6 +151,11 @@ export default function SalesOrderPage() {
         cell: ({ row }) => <span className="font-mono font-medium">{row.original.soNo}</span>,
       },
       {
+        id: "orderType",
+        header: "Type",
+        cell: ({ row }) => orderTypeLabel(row.original.orderType),
+      },
+      {
         accessorKey: "agency.name",
         header: "Customer",
         cell: ({ row }) => <span className="font-medium">{row.original.agency?.name || "-"}</span>,
@@ -155,7 +163,16 @@ export default function SalesOrderPage() {
       {
         id: "items",
         header: "Items",
-        cell: ({ row }) => `${row.original.items?.length || 0} item${row.original.items?.length === 1 ? "" : "s"}`,
+        cell: ({ row }) => {
+          if (isAssetOrder(row.original.orderType)) {
+            const names = (row.original.items || [])
+              .map((item) => item.assetName)
+              .filter(Boolean);
+            if (names.length) return names.join(", ");
+          }
+          const count = row.original.items?.length || 0;
+          return `${count} item${count === 1 ? "" : "s"}`;
+        },
       },
       {
         accessorKey: "subtotalAmount",
@@ -407,9 +424,17 @@ function SalesOrderDetails({ order }: { order: SalesOrder }) {
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-4 rounded-lg border border-gray-200 bg-gray-50 p-4 md:grid-cols-4">
         <Info label="SO No" value={order.soNo} mono />
+        <Info label="Type" value={orderTypeLabel(order.orderType)} />
         <Info label="Status" value={order.status} />
         <Info label="SO Date" value={formatDateTime(order.soDate)} />
-        <Info label="Order Value" value={formatCurrency(Number(order.subtotalAmount || 0))} />
+        <Info label="Taxable" value={formatCurrency(Number(order.subtotalAmount || 0))} />
+        <Info label="CGST" value={formatCurrency(Number(order.cgstAmount || 0))} />
+        <Info label="SGST" value={formatCurrency(Number(order.sgstAmount || 0))} />
+        <Info label="IGST" value={formatCurrency(Number(order.igstAmount || 0))} />
+        <Info
+          label="Grand Total"
+          value={formatCurrency(Number(order.grandTotal || order.subtotalAmount || 0))}
+        />
         <Info label="Customer" value={order.agency?.name || "-"} />
         <Info label="Branch" value={order.branch?.name || "-"} />
         <Info label="Created By" value={order.createdBy?.name || "-"} />
@@ -418,15 +443,22 @@ function SalesOrderDetails({ order }: { order: SalesOrder }) {
         <Info label="Approved At" value={order.approvedAt ? formatDateTime(order.approvedAt) : "-"} />
       </div>
 
+      {order.advanceSummary && (
+        <AdvanceSummaryCard summary={order.advanceSummary} kind="sale" />
+      )}
+
+      {isAssetOrder(order.orderType) ? (
+        <SavedAssetLines items={order.items} priceKey="sellingPrice" />
+      ) : (
       <div className="overflow-x-auto rounded-lg border border-gray-200">
         <table className="w-full text-sm">
           <thead className="bg-gray-50">
             <tr className="border-b border-gray-200">
               <th className="px-4 py-3 text-left text-xs font-semibold uppercase text-gray-500">Product</th>
-              <th className="px-4 py-3 text-left text-xs font-semibold uppercase text-gray-500">SKU</th>
               <th className="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">Qty</th>
               <th className="px-4 py-3 text-left text-xs font-semibold uppercase text-gray-500">Unit</th>
               <th className="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">Selling Price</th>
+              <th className="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">GST %</th>
               <th className="px-4 py-3 text-right text-xs font-semibold uppercase text-gray-500">Amount</th>
             </tr>
           </thead>
@@ -434,10 +466,10 @@ function SalesOrderDetails({ order }: { order: SalesOrder }) {
             {order.items.map((item) => (
               <tr key={item.id}>
                 <td className="px-4 py-3 font-medium">{item.product?.name || "-"}</td>
-                <td className="px-4 py-3 font-mono text-xs">{item.product?.sku || "-"}</td>
                 <td className="px-4 py-3 text-right">{Number(item.quantity || 0).toLocaleString("en-IN")}</td>
                 <td className="px-4 py-3">{item.unit}</td>
                 <td className="px-4 py-3 text-right">{formatCurrency(Number(item.sellingPrice || 0))}</td>
+                <td className="px-4 py-3 text-right">{Number(item.gstPercent || 0).toFixed(2)}</td>
                 <td className="px-4 py-3 text-right font-semibold text-green-700">
                   {formatCurrency(Number(item.totalAmount || Number(item.quantity || 0) * Number(item.sellingPrice || 0)))}
                 </td>
@@ -446,6 +478,7 @@ function SalesOrderDetails({ order }: { order: SalesOrder }) {
           </tbody>
         </table>
       </div>
+      )}
 
       {order.sales && order.sales.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-gray-200">
