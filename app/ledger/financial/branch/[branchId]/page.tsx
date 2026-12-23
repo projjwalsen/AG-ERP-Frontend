@@ -3,7 +3,7 @@
 import * as React from "react";
 import {
   ArrowLeft, Building2, RefreshCw, BookOpen, AlertTriangle, Download,
-  Filter as FilterIcon,
+  Filter as FilterIcon, ChevronDown, ChevronRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,6 +30,8 @@ import { downloadFile } from "@/lib/download";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 
 const BOOK_PAGE_SIZE = 200;
+const DEFAULT_BOOK_START_DATE = "2025-04-01";
+const DEFAULT_BOOK_END_DATE = "2026-03-31";
 
 function isBookCategory(value: string): value is "CASH" | "BANK" {
   return value === "CASH" || value === "BANK";
@@ -132,6 +134,8 @@ function BookSummary({
   groups: BranchBookGroup[];
   onOpenLedger: (ledger: BranchBookLedger, groupName: string) => void;
 }) {
+  const [expandedSubGroups, setExpandedSubGroups] = React.useState<Record<string, boolean>>({});
+
   if (groups.length === 0) {
     return (
       <div className="px-4 py-12 text-center text-sm text-gray-500">
@@ -139,6 +143,10 @@ function BookSummary({
       </div>
     );
   }
+
+  const toggleSubGroup = (key: string) => {
+    setExpandedSubGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   const grandDebit = groups.reduce((sum, group) => sum + closingSides(group.summary).debit, 0);
   const grandCredit = groups.reduce((sum, group) => sum + closingSides(group.summary).credit, 0);
@@ -162,6 +170,19 @@ function BookSummary({
         <tbody>
           {groups.map((group) => {
             const sides = closingSides(group.summary);
+            const subGroupMap = new Map<string, BranchBookLedger[]>();
+            const directLedgers: BranchBookLedger[] = [];
+            for (const ledger of group.ledgers) {
+              if (ledger.subGroupName) {
+                const list = subGroupMap.get(ledger.subGroupName) || [];
+                list.push(ledger);
+                subGroupMap.set(ledger.subGroupName, list);
+              } else {
+                directLedgers.push(ledger);
+              }
+            }
+            const subGroups = [...subGroupMap.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+
             return (
               <React.Fragment key={group.key}>
                 <tr className="bg-amber-50 border-b border-amber-100">
@@ -173,7 +194,57 @@ function BookSummary({
                     <ClosingAmount value={sides.credit} />
                   </td>
                 </tr>
-                {group.ledgers.map((ledger) => {
+                {subGroups.map(([subName, subLedgers]) => {
+                  const subKey = `${group.key}:${subName}`;
+                  const isExpanded = Boolean(expandedSubGroups[subKey]);
+                  const subDebit = subLedgers.reduce((sum, l) => sum + closingSides(l.summary).debit, 0);
+                  const subCredit = subLedgers.reduce((sum, l) => sum + closingSides(l.summary).credit, 0);
+                  return (
+                    <React.Fragment key={subKey}>
+                      <tr
+                        className="border-b border-gray-100 bg-gray-50/70 hover:bg-gray-100 cursor-pointer"
+                        onClick={() => toggleSubGroup(subKey)}
+                      >
+                        <td className="px-4 py-2 pl-8 text-sm font-medium text-gray-800">
+                          <span className="inline-flex items-center gap-1.5">
+                            {isExpanded ? (
+                              <ChevronDown className="h-3.5 w-3.5 text-gray-500" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5 text-gray-500" />
+                            )}
+                            {subName}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2 text-right text-sm font-medium text-gray-900">
+                          <ClosingAmount value={subDebit} />
+                        </td>
+                        <td className="px-4 py-2 text-right text-sm font-medium text-gray-900">
+                          <ClosingAmount value={subCredit} />
+                        </td>
+                      </tr>
+                      {isExpanded &&
+                        subLedgers.map((ledger) => {
+                          const ledgerSides = closingSides(ledger.summary);
+                          return (
+                            <tr
+                              key={ledger.id}
+                              className="border-b border-gray-100 hover:bg-blue-50 cursor-pointer"
+                              onClick={() => onOpenLedger(ledger, `${group.name} › ${subName}`)}
+                            >
+                              <td className="px-4 py-2 pl-14 text-sm text-blue-700">{ledger.name}</td>
+                              <td className="px-4 py-2 text-right text-sm text-gray-800">
+                                <ClosingAmount value={ledgerSides.debit} />
+                              </td>
+                              <td className="px-4 py-2 text-right text-sm text-gray-800">
+                                <ClosingAmount value={ledgerSides.credit} />
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </React.Fragment>
+                  );
+                })}
+                {directLedgers.map((ledger) => {
                   const ledgerSides = closingSides(ledger.summary);
                   return (
                     <tr
@@ -335,15 +406,16 @@ function BranchLedgerDetailContent() {
   const isBook = isBookCategory(category);
 
   // Date filter state — what the user is editing (draft) vs what is sent
-  // to the API (applied). Seeded from the URL so Cash Book and Bank Book
-  // keep the same YYYY-MM-DD range.
-  const initialStartDate = searchParams?.get("startDate") || "";
-  const initialEndDate = searchParams?.get("endDate") || "";
+  // to the API (applied). Seeded from the URL (defaulting to FY 2025-26
+  // for Cash Book & Bank Book) so Cash Book and Bank Book keep the same
+  // YYYY-MM-DD range.
+  const initialStartDate = searchParams?.get("startDate") || (isBook ? DEFAULT_BOOK_START_DATE : "");
+  const initialEndDate = searchParams?.get("endDate") || (isBook ? DEFAULT_BOOK_END_DATE : "");
   const [draftStartDate, setDraftStartDate] = React.useState<string>(initialStartDate);
   const [draftEndDate, setDraftEndDate] = React.useState<string>(initialEndDate);
   const [startDate, setStartDate] = React.useState<string>(initialStartDate);
   const [endDate, setEndDate] = React.useState<string>(initialEndDate);
-  const [openLedger, setOpenLedger] = React.useState<{ ledger: BranchBookLedger; groupName: string } | null>(null);
+  const [openLedgerRef, setOpenLedgerRef] = React.useState<{ id: string; name: string; groupName: string } | null>(null);
 
   const replaceQuery = React.useCallback(
     (next: { category?: string; startDate?: string; endDate?: string }) => {
@@ -425,13 +497,15 @@ function BranchLedgerDetailContent() {
     replaceQuery({ startDate: draftStartDate, endDate: draftEndDate });
   };
 
-  // Reset button: clear both draft and applied state.
+  // Reset button: restore default FY period for Cash/Bank Book, or clear for others.
   const resetFilters = () => {
-    setDraftStartDate("");
-    setDraftEndDate("");
-    setStartDate("");
-    setEndDate("");
-    replaceQuery({ startDate: "", endDate: "" });
+    const nextStart = isBook ? DEFAULT_BOOK_START_DATE : "";
+    const nextEnd = isBook ? DEFAULT_BOOK_END_DATE : "";
+    setDraftStartDate(nextStart);
+    setDraftEndDate(nextEnd);
+    setStartDate(nextStart);
+    setEndDate(nextEnd);
+    replaceQuery({ startDate: nextStart, endDate: nextEnd });
   };
 
   const selectBook = (next: "CASH" | "BANK") => {
@@ -465,9 +539,25 @@ function BranchLedgerDetailContent() {
   const bookEntries: BranchBookEntry[] = bookLoaded ? readBookRows(detail) : [];
   const bookGroups: BranchBookGroup[] = bookLoaded && Array.isArray(detail?.groups) ? detail.groups : [];
 
+  // Resolve the currently opened ledger from the latest fetched bookGroups so
+  // both the ledger statement and the top KPIs stay in sync when dates change.
+  const openLedger = React.useMemo(() => {
+    if (!openLedgerRef || !bookLoaded) return null;
+    for (const group of bookGroups) {
+      const found =
+        group.ledgers.find((l) => l.id === openLedgerRef.id) ||
+        group.ledgers.find((l) => l.name === openLedgerRef.name);
+      if (found) {
+        const groupLabel = found.subGroupName ? `${group.name} › ${found.subGroupName}` : group.name;
+        return { ledger: found, groupName: groupLabel };
+      }
+    }
+    return null;
+  }, [openLedgerRef, bookGroups, bookLoaded]);
+
   React.useEffect(() => {
-    setOpenLedger(null);
-  }, [category, startDate, endDate, branchId]);
+    setOpenLedgerRef(null);
+  }, [category, branchId]);
 
   if (isGst) {
     // GST: backend returns the list of GST ledgers (CGST/SGST/IGST)
@@ -493,13 +583,17 @@ function BranchLedgerDetailContent() {
   }
 
   // ===== Summary-card values per category =====
-  const openingBalance = Number(summary.openingBalance ?? 0);
+  // For Cash/Bank Book, when a specific ledger is opened, the top KPIs reflect
+  // that ledger's summary for the selected time period; otherwise they reflect
+  // the overall book summary for the selected time period.
+  const activeBookSummary = isBook && openLedger ? openLedger.ledger.summary : summary;
+  const openingBalance = Number(activeBookSummary.openingBalance ?? 0);
   const totalPurchases = Number(summary.totalPurchases ?? 0);
   const totalPayments = Number(summary.totalPayments ?? 0);
-  const closingBalance = Number(summary.closingBalance ?? 0);
+  const closingBalance = Number(activeBookSummary.closingBalance ?? 0);
   // Branch ACCOUNTING_LEDGER may use the income/expense summary keys.
-  const totalIncome = Number(summary.totalIncome ?? 0);
-  const totalExpense = Number(summary.totalExpense ?? 0);
+  const totalIncome = Number(activeBookSummary.totalIncome ?? 0);
+  const totalExpense = Number(activeBookSummary.totalExpense ?? 0);
   // GST uses its own summary keys: totalDebit / totalCredit / totalBalance
   // and totalGSTLedgers for the count.
   const totalGstLedgers = Number(summary.totalGSTLedgers ?? gstLedgers.length);
@@ -508,7 +602,7 @@ function BranchLedgerDetailContent() {
   const totalGstBalance = Number(summary.totalBalance ?? 0);
   const isIncomeExpense = !isBook && !isParty && !isGst && incomeExpenseEntries.length > 0;
   const totalTransactions = isBook
-    ? Number(summary.totalTransactions ?? 0)
+    ? Number(activeBookSummary.totalTransactions ?? 0)
     : ((summary.totalTransactions as number) ??
       (isParty
         ? partyGroups.reduce((acc, g) => acc + (g.entries?.length || 0), 0)
@@ -808,7 +902,7 @@ function BranchLedgerDetailContent() {
                     <p className="text-xs text-gray-500 uppercase">{openLedger.groupName}</p>
                     <p className="text-sm font-semibold text-gray-900">{openLedger.ledger.name}</p>
                   </div>
-                  <Button variant="outline" size="sm" onClick={() => setOpenLedger(null)}>
+                  <Button variant="outline" size="sm" onClick={() => setOpenLedgerRef(null)}>
                     Back to summary
                   </Button>
                 </div>
@@ -817,7 +911,9 @@ function BranchLedgerDetailContent() {
             ) : bookGroups.length > 0 ? (
               <BookSummary
                 groups={bookGroups}
-                onOpenLedger={(ledger, groupName) => setOpenLedger({ ledger, groupName })}
+                onOpenLedger={(ledger, groupName) =>
+                  setOpenLedgerRef({ id: ledger.id, name: ledger.name, groupName })
+                }
               />
             ) : (
               <BookTable entries={bookEntries} />

@@ -560,6 +560,7 @@ export interface BranchBookLedger {
   id: string;
   name: string;
   code?: string | null;
+  subGroupName?: string | null;
   openingBalance: number;
   summary: BranchBookLedgerSummary;
   entries: BranchBookEntry[];
