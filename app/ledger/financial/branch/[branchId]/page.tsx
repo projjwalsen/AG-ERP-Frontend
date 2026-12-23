@@ -612,9 +612,6 @@ function BranchLedgerDetailContent() {
         ? incomeExpenseEntries.length
         : voucherEntries.length));
 
-  const amountReceivable = Number((branch as any)?.amountReceivable ?? 0);
-  const amountPayable = Number((branch as any)?.amountPayable ?? 0);
-
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Header */}
@@ -683,9 +680,7 @@ function BranchLedgerDetailContent() {
 
       {/* Summary cards */}
       {isBook ? (
-        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3 mb-4">
-          <BookStat label="Amount Receivable" value={branch ? formatCurrency(amountReceivable) : "—"} tone="green" />
-          <BookStat label="Amount Payable" value={branch ? formatCurrency(amountPayable) : "—"} tone="amber" />
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 mb-4">
           <BookStat
             label="Opening Balance"
             value={bookLoaded ? `${formatBookAmount(openingBalance)} ${bookSide(openingBalance)}` : "—"}
