@@ -1,22 +1,7 @@
 import { formatDate } from "@/lib/utils";
 
-// 15-character GSTIN: state code, PAN, entity, Z, checksum.
+// 15-character GSTIN: state code, PAN, entity, Z, check character.
 const GSTIN_FORMAT = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
-const GSTIN_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-
-// GSTIN check digit (Luhn mod 36). A matching shape with a wrong last
-// character is still an invalid GSTIN.
-function gstinCheckDigit(gstin14: string): string {
-  let factor = 2;
-  let sum = 0;
-  for (let i = gstin14.length - 1; i >= 0; i -= 1) {
-    let digit = factor * GSTIN_CHARS.indexOf(gstin14[i]);
-    factor = factor === 2 ? 1 : 2;
-    digit = Math.floor(digit / 36) + (digit % 36);
-    sum += digit;
-  }
-  return GSTIN_CHARS[(36 - (sum % 36)) % 36];
-}
 
 const READONLY_GST_KEYS = [
   "gstLegalName",
@@ -48,7 +33,7 @@ export function hasGstinInput(value?: string | null): boolean {
 export function validateGstin(value?: string | null): string {
   const gstin = normalizeGstin(value);
   if (!gstin) return "";
-  if (!GSTIN_FORMAT.test(gstin) || gstin[14] !== gstinCheckDigit(gstin.slice(0, 14))) {
+  if (!GSTIN_FORMAT.test(gstin)) {
     return "Invalid GSTIN format";
   }
   return "";
