@@ -51,6 +51,7 @@ export interface Distillation {
   startedAt: string;
   endsAt: string;
   status: DistillationStatus;
+  inputsDeducted?: boolean;
   outputProductId?: string | null;
   outputBatchId?: string | null;
   outputBatchNo?: string | null;

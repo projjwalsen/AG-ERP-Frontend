@@ -254,7 +254,7 @@ function ProductsTab() {
               <Upload className="h-4 w-4" />
               Import Products
             </Button>
-            <Button onClick={handleCreate} className="gap-2">
+            <Button onClick={handleCreate} className="gap-2" data-shortcut="create">
               <Plus className="h-4 w-4" />
               Add Product
             </Button>

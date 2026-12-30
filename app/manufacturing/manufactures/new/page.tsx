@@ -54,6 +54,7 @@ interface BatchAllocation {
   purchasePrice: number;
   density: number | null;
   quantity: string;
+  createdAt?: string;
   /** Saved on the draft, but absent from the current available-batch list. */
   unavailable?: boolean;
 }
@@ -69,6 +70,9 @@ interface CompositionMaterial {
   density: string;
   allocations: BatchAllocation[];
   batchesLoading: boolean;
+  /** Target / allocated total shown beside the FIFO button. */
+  targetQty: string;
+  fifoApplied: boolean;
 }
 
 function makeMaterial(unit: ProductUnit = "KG"): CompositionMaterial {
@@ -79,6 +83,8 @@ function makeMaterial(unit: ProductUnit = "KG"): CompositionMaterial {
     density: "",
     allocations: [],
     batchesLoading: false,
+    targetQty: "",
+    fifoApplied: false,
   };
 }
 
@@ -150,6 +156,8 @@ function materialFromConsumption(line: {
         unavailable: true,
       },
     ],
+    targetQty: qty > 0 ? formatManufactureQty(qty) : "",
+    fifoApplied: false,
   };
 }
 
@@ -170,7 +178,38 @@ function toAllocations(batches: AvailableBatch[]): BatchAllocation[] {
       purchasePrice: Number(b.purchasePrice) || 0,
       density: b.product?.density != null ? Number(b.product.density) : null,
       quantity: "",
+      createdAt: b.createdAt,
     }));
+}
+
+function allocatedTotal(allocations: BatchAllocation[]): number {
+  return allocations.reduce((sum, a) => sum + (Number(a.quantity) || 0), 0);
+}
+
+function fifoAllocate(
+  allocations: BatchAllocation[],
+  unit: ProductUnit,
+  target: number
+): BatchAllocation[] {
+  const sorted = [...allocations].sort((a, b) => {
+    const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    return aTime - bTime;
+  });
+  let remaining = target;
+  const qtyByBatch = new Map<string, string>();
+  for (const batch of sorted) {
+    if (remaining <= 1e-9) break;
+    const take = Math.min(availableForUnit(batch, unit), remaining);
+    if (take > 0) {
+      qtyByBatch.set(batch.batchId, formatManufactureQty(take));
+      remaining -= take;
+    }
+  }
+  return allocations.map((a) => ({
+    ...a,
+    quantity: qtyByBatch.get(a.batchId) || "",
+  }));
 }
 
 /** Visible rows before the list becomes a scroll panel. */
@@ -330,10 +369,16 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
             if (m.rowId !== rowId) return m;
             // Prefer density from first batch product payload when present.
             const densFromBatch = allocations.find((a) => a.density != null)?.density;
+            const merged = mergeBatchAllocations(allocations, m.allocations);
+            const allocated = allocatedTotal(merged);
             return {
               ...m,
-              allocations: mergeBatchAllocations(allocations, m.allocations),
+              allocations: merged,
               batchesLoading: false,
+              targetQty:
+                allocated > 0
+                  ? formatManufactureQty(allocated)
+                  : m.targetQty,
               density:
                 options?.keepDensity && m.density
                   ? m.density
@@ -420,6 +465,8 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
               productId,
               density: product?.density != null ? String(product.density) : "",
               allocations: [],
+              targetQty: "",
+              fifoApplied: false,
             }
           : m
       )
@@ -433,36 +480,74 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
     quantity: string
   ) => {
     setMaterials((prev) =>
+      prev.map((m) => {
+        if (m.rowId !== rowId) return m;
+        const allocations = m.allocations.map((a) =>
+          a.batchId === batchId ? { ...a, quantity } : a
+        );
+        const allocated = allocatedTotal(allocations);
+        return {
+          ...m,
+          allocations,
+          targetQty: allocated > 0 ? formatManufactureQty(allocated) : "",
+          fifoApplied: false,
+        };
+      })
+    );
+  };
+
+  const handleTargetQtyChange = (rowId: string, targetQty: string) => {
+    setMaterials((prev) =>
       prev.map((m) =>
-        m.rowId === rowId
-          ? {
-              ...m,
-              allocations: m.allocations.map((a) =>
-                a.batchId === batchId ? { ...a, quantity } : a
-              ),
-            }
-          : m
+        m.rowId === rowId ? { ...m, targetQty, fifoApplied: false } : m
       )
+    );
+  };
+
+  const handleFifo = (rowId: string) => {
+    setMaterials((prev) =>
+      prev.map((m) => {
+        if (m.rowId !== rowId) return m;
+        const allocatedNow = allocatedTotal(m.allocations);
+        const target = Number(m.targetQty) || allocatedNow || 0;
+        if (!(target > 0) || m.allocations.length === 0) return m;
+        const allocations = fifoAllocate(m.allocations, m.unit, target);
+        const allocated = allocatedTotal(allocations);
+        return {
+          ...m,
+          allocations,
+          targetQty: allocated > 0 ? formatManufactureQty(allocated) : m.targetQty,
+          fifoApplied: true,
+        };
+      })
     );
   };
 
   const handleExcludeBatch = (rowId: string, batchId: string) => {
     setMaterials((prev) =>
-      prev.map((m) =>
-        m.rowId === rowId
-          ? {
-              ...m,
-              allocations: m.allocations.filter((a) => a.batchId !== batchId),
-            }
-          : m
-      )
+      prev.map((m) => {
+        if (m.rowId !== rowId) return m;
+        const allocations = m.allocations.filter((a) => a.batchId !== batchId);
+        const allocated = allocatedTotal(allocations);
+        return {
+          ...m,
+          allocations,
+          targetQty: allocated > 0 ? formatManufactureQty(allocated) : "",
+          fifoApplied: false,
+        };
+      })
     );
   };
 
   const handleBranchChange = (value: string) => {
     setBranchId(value);
     setMaterials((prev) =>
-      prev.map((m) => ({ ...m, allocations: [] }))
+      prev.map((m) => ({
+        ...m,
+        allocations: [],
+        targetQty: "",
+        fifoApplied: false,
+      }))
     );
     setTimeout(() => {
       setMaterials((current) => {
@@ -476,7 +561,9 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
 
   const handleOutputUnitChange = (unit: ProductUnit) => {
     setOutputUnit(unit);
-    setMaterials((prev) => prev.map((m) => ({ ...m, unit })));
+    setMaterials((prev) =>
+      prev.map((m) => ({ ...m, unit, fifoApplied: false }))
+    );
   };
 
   const parsedItems = React.useMemo(() => {
@@ -854,7 +941,7 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
                   className="rounded-lg border border-gray-200 overflow-hidden"
                 >
                   <div className="grid grid-cols-1 md:grid-cols-12 gap-3 p-3 bg-gray-50">
-                    <div className="md:col-span-4 space-y-1">
+                    <div className="md:col-span-3 space-y-1">
                       <Label className="text-xs text-gray-500">
                         Product {index + 1} *
                       </Label>
@@ -921,7 +1008,11 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
                           setMaterials((prev) =>
                             prev.map((m) =>
                               m.rowId === material.rowId
-                                ? { ...m, unit: e.target.value as ProductUnit }
+                                ? {
+                                    ...m,
+                                    unit: e.target.value as ProductUnit,
+                                    fifoApplied: false,
+                                  }
                                 : m
                             )
                           )
@@ -933,10 +1024,46 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
                         <option value="LTR">LTR</option>
                       </select>
                     </div>
-                    <div className="md:col-span-2 space-y-1">
-                      <Label className="text-xs text-gray-500">Allocated</Label>
-                      <div className="h-10 px-3 inline-flex w-full items-center rounded-md border bg-white text-sm text-gray-900 tabular-nums">
-                        {formatManufactureQty(allocated)} {material.unit}
+                    <div className="md:col-span-3 space-y-1">
+                      <Label className="text-xs text-gray-500">Total quantity</Label>
+                      <div className="flex gap-1">
+                        <Input
+                          type="number"
+                          min="0"
+                          step="0.001"
+                          value={
+                            material.targetQty ||
+                            (allocated > 0 ? formatManufactureQty(allocated) : "")
+                          }
+                          onChange={(e) =>
+                            handleTargetQtyChange(material.rowId, e.target.value)
+                          }
+                          placeholder="Qty"
+                          className="h-10"
+                          disabled={readOnly}
+                        />
+                        <Button
+                          type="button"
+                          variant={material.fifoApplied ? "default" : "outline"}
+                          className={
+                            material.fifoApplied
+                              ? "bg-green-600 hover:bg-green-700 text-white shrink-0"
+                              : "shrink-0"
+                          }
+                          disabled={
+                            readOnly ||
+                            !material.allocations.length ||
+                            !(
+                              Number(
+                                material.targetQty ||
+                                  (allocated > 0 ? allocated : 0)
+                              ) > 0
+                            )
+                          }
+                          onClick={() => handleFifo(material.rowId)}
+                        >
+                          FIFO
+                        </Button>
                       </div>
                     </div>
                     <div className="md:col-span-1 flex items-end justify-end">

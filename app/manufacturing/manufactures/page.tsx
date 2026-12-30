@@ -511,6 +511,7 @@ function ManufacturesPageContent() {
                     setStatusFilter((e.target.value || "") as ProductManufactureStatus | "")
                   }
                   className="h-10 border border-gray-200 rounded-md px-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
+                  aria-label="Filter by processing status"
                 >
                   <option value="">All statuses</option>
                   <option value="DRAFT">Draft</option>

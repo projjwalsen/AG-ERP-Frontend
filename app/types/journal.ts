@@ -142,4 +142,6 @@ export interface JournalCategory {
   isTcsApplicable?: boolean | null;
   journalHeadId?: string | null;
   journalHead?: JournalHead | null;
+  branchId?: string | null;
+  branch?: BranchSummary | null;
 }

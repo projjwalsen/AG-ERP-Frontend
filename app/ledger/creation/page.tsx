@@ -18,22 +18,32 @@ import {
 import { DataSelect, type DataSelectOption } from "@/components/ui/data-select";
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { journalCategoryApi, journalHeadApi } from "@/app/services/journal.service";
+import { branchApi } from "@/app/services/branch.service";
 import {
   JournalCategory,
   JournalHead,
   getJournalHeadPath,
 } from "@/app/types/journal";
+import { Branch } from "@/app/types/branch";
+import {
+  getJournalCategoryBranchId,
+  removeJournalCategoryBranchId,
+  setJournalCategoryBranchId,
+} from "@/lib/journal-category-branch";
 
 export default function LedgerCreationPage() {
   const { addToast } = useToast();
   const [categories, setCategories] = React.useState<JournalCategory[]>([]);
   const [heads, setHeads] = React.useState<JournalHead[]>([]);
+  const [branches, setBranches] = React.useState<Branch[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [categorySearch, setCategorySearch] = React.useState("");
+  const [branchFilter, setBranchFilter] = React.useState("");
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [editing, setEditing] = React.useState<JournalCategory | null>(null);
   const [editName, setEditName] = React.useState("");
   const [editHeadId, setEditHeadId] = React.useState("");
+  const [editBranchId, setEditBranchId] = React.useState("");
   const [editIsTds, setEditIsTds] = React.useState<"" | "yes" | "no">("");
   const [editIsTcs, setEditIsTcs] = React.useState<"" | "yes" | "no">("");
   const [saving, setSaving] = React.useState(false);
@@ -45,8 +55,16 @@ export default function LedgerCreationPage() {
         search: categorySearch.trim() || undefined,
         isActive: true,
       });
-      if (response.success) setCategories(response.data?.categories ?? []);
-      else addToast(response.message || "Failed to load ledgers", "error");
+      if (response.success) {
+        setCategories(
+          (response.data?.categories ?? []).map((category) => ({
+            ...category,
+            branchId: category.branchId || getJournalCategoryBranchId(category.id) || null,
+          }))
+        );
+      } else {
+        addToast(response.message || "Failed to load ledgers", "error");
+      }
     } catch (error: any) {
       addToast(error?.message || "Failed to load ledgers", "error");
     } finally {
@@ -69,12 +87,19 @@ export default function LedgerCreationPage() {
         else addToast(response.message || "Failed to load groups", "error");
       })
       .catch((error: any) => addToast(error?.message || "Failed to load groups", "error"));
+    branchApi
+      .getActive()
+      .then((response) => {
+        if (response.success) setBranches(response.data?.branches ?? []);
+      })
+      .catch(() => undefined);
   }, [addToast]);
 
   const openEdit = (category: JournalCategory) => {
     setEditing(category);
     setEditName(category.name);
     setEditHeadId(category.journalHeadId ?? category.journalHead?.id ?? "");
+    setEditBranchId(category.branchId || getJournalCategoryBranchId(category.id) || "");
     setEditIsTds(
       category.isTdsApplicable === true ? "yes" : category.isTdsApplicable === false ? "no" : ""
     );
@@ -98,11 +123,13 @@ export default function LedgerCreationPage() {
         journalHeadId: editHeadId || null,
         isTdsApplicable: editIsTds === "" ? null : editIsTds === "yes",
         isTcsApplicable: editIsTcs === "" ? null : editIsTcs === "yes",
+        branchId: editBranchId || null,
       });
       if (!response.success) {
         addToast(response.message || "Failed to update ledger", "error");
         return;
       }
+      setJournalCategoryBranchId(editing!.id, editBranchId);
       addToast("Ledger updated successfully", "success");
       setEditing(null);
       await loadCategories();
@@ -129,6 +156,7 @@ export default function LedgerCreationPage() {
         addToast(response.message || "Failed to delete ledger", "error");
         return;
       }
+      removeJournalCategoryBranchId(category.id);
       addToast(response.message || "Ledger deleted successfully", "success");
       await loadCategories();
     } catch (error: any) {
@@ -153,6 +181,20 @@ export default function LedgerCreationPage() {
 
   const yesNoLabel = (value?: boolean | null) =>
     value === true ? "Yes" : value === false ? "No" : "—";
+
+  const branchName = (category: JournalCategory) => {
+    const id = category.branchId || getJournalCategoryBranchId(category.id);
+    if (!id) return "All branches";
+    return branches.find((branch) => branch.id === id)?.name || id;
+  };
+
+  const visibleCategories = React.useMemo(() => {
+    if (!branchFilter) return categories;
+    return categories.filter((category) => {
+      const id = category.branchId || getJournalCategoryBranchId(category.id);
+      return !id || id === branchFilter;
+    });
+  }, [categories, branchFilter]);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -184,22 +226,37 @@ export default function LedgerCreationPage() {
           </Link>
         </div>
 
-        <div className="relative max-w-xl">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-          <Input
-            value={categorySearch}
-            onChange={(event) => setCategorySearch(event.target.value)}
-            placeholder="Search ledgers or linked groups..."
-            className="pl-9"
-            aria-label="Search ledgers"
-          />
+        <div className="flex flex-col md:flex-row gap-3 max-w-3xl">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <Input
+              value={categorySearch}
+              onChange={(event) => setCategorySearch(event.target.value)}
+              placeholder="Search ledgers or linked groups..."
+              className="pl-9"
+              aria-label="Search ledgers"
+            />
+          </div>
+          <select
+            value={branchFilter}
+            onChange={(event) => setBranchFilter(event.target.value)}
+            className="h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white md:w-56"
+            aria-label="Filter ledgers by branch"
+          >
+            <option value="">All branches</option>
+            {branches.map((branch) => (
+              <option key={branch.id} value={branch.id}>
+                {branch.name}
+              </option>
+            ))}
+          </select>
         </div>
 
         <Card>
           <CardContent className="p-0">
             {loading ? (
               <div className="p-6 text-sm text-gray-500">Loading ledgers...</div>
-            ) : categories.length === 0 ? (
+            ) : visibleCategories.length === 0 ? (
               <div className="p-10 text-center text-sm text-gray-500">No ledgers found.</div>
             ) : (
               <div className="overflow-x-auto">
@@ -207,6 +264,7 @@ export default function LedgerCreationPage() {
                   <thead>
                     <tr className="border-b bg-gray-50">
                       <th className="px-4 py-3 text-left text-xs font-medium uppercase text-gray-500">Ledger</th>
+                      <th className="px-4 py-3 text-left text-xs font-medium uppercase text-gray-500">Branch</th>
                       <th className="px-4 py-3 text-left text-xs font-medium uppercase text-gray-500">Linked Group</th>
                       <th className="px-4 py-3 text-left text-xs font-medium uppercase text-gray-500">TDS</th>
                       <th className="px-4 py-3 text-left text-xs font-medium uppercase text-gray-500">TCS</th>
@@ -215,9 +273,10 @@ export default function LedgerCreationPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100">
-                    {categories.map((category) => (
+                    {visibleCategories.map((category) => (
                       <tr key={category.id} className="hover:bg-gray-50">
                         <td className="px-4 py-3 text-sm font-medium text-gray-900">{category.name}</td>
+                        <td className="px-4 py-3 text-sm text-gray-600">{branchName(category)}</td>
                         <td className="px-4 py-3 text-sm text-gray-600">
                           {category.journalHead?.name || "—"}
                         </td>
@@ -283,6 +342,23 @@ export default function LedgerCreationPage() {
                 disabled={saving}
                 autoFocus
               />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="edit-ledger-branch">Branch</Label>
+              <select
+                id="edit-ledger-branch"
+                value={editBranchId}
+                onChange={(event) => setEditBranchId(event.target.value)}
+                className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
+                disabled={saving}
+              >
+                <option value="">All branches</option>
+                {branches.map((branch) => (
+                  <option key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-ledger-group">Group (optional)</Label>

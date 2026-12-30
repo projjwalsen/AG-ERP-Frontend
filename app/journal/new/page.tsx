@@ -25,6 +25,7 @@ import {
 } from "@/app/types/journal";
 import { Branch } from "@/app/types/branch";
 import { formatCurrency } from "@/lib/utils";
+import { journalCategoryVisibleForBranch } from "@/lib/journal-category-branch";
 
 const paymentModeOptions: PaymentMode[] = ["ONLINE", "OFFLINE"];
 const paymentThroughOptions: PaymentType[] = [
@@ -108,7 +109,14 @@ export default function NewJournalPage() {
     fetchBranches();
     fetchJournalHeads();
     journalCategoryApi.list({ isActive: true }).then((res) => {
-      if (res.success) setCategories(res.data?.categories || []);
+      if (res.success) {
+        setCategories(
+          (res.data?.categories || []).map((category) => ({
+            ...category,
+            branchId: category.branchId || null,
+          }))
+        );
+      }
     }).catch(() => addToast("Failed to load journal categories", "error"));
   }, []);
 
@@ -273,9 +281,30 @@ export default function NewJournalPage() {
     return categories.filter(
       (category) =>
         (category.journalHeadId || category.journalHead?.id) ===
-        form.journalHeadId
+          form.journalHeadId &&
+        journalCategoryVisibleForBranch(
+          category.id,
+          form.branchId,
+          category.branchId
+        )
     );
-  }, [categories, form.journalHeadId]);
+  }, [categories, form.journalHeadId, form.branchId]);
+
+  const visibleTdsLedgers = React.useMemo(
+    () =>
+      tdsLedgers.filter((ledger) =>
+        journalCategoryVisibleForBranch(ledger.id, form.branchId, ledger.branchId)
+      ),
+    [tdsLedgers, form.branchId]
+  );
+
+  const visibleTcsLedgers = React.useMemo(
+    () =>
+      tcsLedgers.filter((ledger) =>
+        journalCategoryVisibleForBranch(ledger.id, form.branchId, ledger.branchId)
+      ),
+    [tcsLedgers, form.branchId]
+  );
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -588,7 +617,7 @@ export default function NewJournalPage() {
                         disabled={loading}
                       >
                         <option value="">Select TDS ledger under TDS subheads</option>
-                        {tdsLedgers.map((ledger) => (
+                        {visibleTdsLedgers.map((ledger) => (
                           <option key={ledger.id} value={ledger.id}>
                             {ledger.name}
                             {ledger.journalHead?.name ? ` (${ledger.journalHead.name})` : ""}
@@ -657,7 +686,7 @@ export default function NewJournalPage() {
                         disabled={loading}
                       >
                         <option value="">Select TCS ledger under TCS subheads</option>
-                        {tcsLedgers.map((ledger) => (
+                        {visibleTcsLedgers.map((ledger) => (
                           <option key={ledger.id} value={ledger.id}>
                             {ledger.name}
                             {ledger.journalHead?.name ? ` (${ledger.journalHead.name})` : ""}

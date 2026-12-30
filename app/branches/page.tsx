@@ -37,6 +37,14 @@ import { useToast, ToastContainer } from "@/components/ui/toast";
 import { useAppSelector } from "@/app/store/hooks";
 import { branchApi, UpdateBranchPayload } from "@/app/services/branch.service";
 import { bankApi, BankAccount, CreateBankAccountPayload, UpdateBankAccountPayload } from "@/app/services/bank.service";
+import {
+  BANK_ACCOUNT_TYPE_OPTIONS,
+  bankAccountTypeLabel,
+  getBankAccountType,
+  isBankAccountType,
+  normalizeBankAccountType,
+  setBankAccountType,
+} from "@/lib/bank-account-type";
 import { metaApi } from "@/app/services/meta.service";
 import { hasModulePermission } from "@/lib/usePermissions";
 import { downloadFile } from "@/lib/download";
@@ -807,7 +815,15 @@ function BankAccountsTab() {
       try {
         const res = await bankApi.getAll({ branchId, search });
         if (res.success && res.data) {
-          setAccounts(res.data);
+          setAccounts(
+            res.data.map((account) => ({
+              ...account,
+              accountType:
+                normalizeBankAccountType(account.accountType) ||
+                getBankAccountType(account.id) ||
+                null,
+            }))
+          );
         } else {
           setAccounts([]);
         }
@@ -993,6 +1009,7 @@ function BankAccountsTab() {
                 <thead>
                   <tr className="border-b border-gray-100 bg-gray-50">
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Bank</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Type</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Account No.</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">IFSC</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Branch Name</th>
@@ -1012,6 +1029,9 @@ function BankAccountsTab() {
                             {acc.bankName}
                           </span>
                         </div>
+                      </td>
+                      <td className="px-4 py-3 text-sm text-gray-700">
+                        {bankAccountTypeLabel(acc.accountType)}
                       </td>
                       <td className="px-4 py-3">
                         <code className="text-sm text-gray-700 bg-gray-100 px-2 py-0.5 rounded">
@@ -1160,9 +1180,19 @@ function BankAccountFormModal({
         ifscCode: editing.ifscCode,
         bankName: editing.bankName,
         bankBranchName: editing.bankBranchName,
+        accountType:
+          normalizeBankAccountType(editing.accountType) ||
+          getBankAccountType(editing.id) ||
+          "CURRENT",
       });
     } else {
-      setForm({ accountNumber: "", ifscCode: "", bankName: "", bankBranchName: "" });
+      setForm({
+        accountNumber: "",
+        ifscCode: "",
+        bankName: "",
+        bankBranchName: "",
+        accountType: "CURRENT",
+      });
     }
   }, [editing, open]);
 
@@ -1173,9 +1203,10 @@ function BankAccountFormModal({
       !payload.bankName ||
       !payload.accountNumber ||
       !payload.ifscCode ||
-      !payload.bankBranchName
+      !payload.bankBranchName ||
+      !payload.accountType
     ) {
-      addToast("Bank name, account number, IFSC and branch name are required", "error");
+      addToast("Bank name, account number, IFSC, branch name and account type are required", "error");
       return;
     }
     setLoading(true);
@@ -1184,6 +1215,10 @@ function BankAccountFormModal({
         ? await bankApi.update(editing.id, form)
         : await bankApi.create({ ...payload, branchId: branch.id });
       if (res.success) {
+        const savedId = editing?.id || res.data?.id;
+        if (savedId && isBankAccountType(payload.accountType)) {
+          setBankAccountType(savedId, payload.accountType);
+        }
         addToast(
           editing ? "Bank account updated successfully" : "Bank account created successfully",
           "success"
@@ -1242,6 +1277,25 @@ function BankAccountFormModal({
                 required
               />
             </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="bank-account-type">Account Type *</Label>
+            <select
+              id="bank-account-type"
+              value={(form as any).accountType ?? "CURRENT"}
+              onChange={(e) =>
+                setForm({ ...form, accountType: e.target.value as CreateBankAccountPayload["accountType"] })
+              }
+              className="flex h-9 w-full border border-gray-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-green-500"
+              required
+            >
+              {BANK_ACCOUNT_TYPE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="grid grid-cols-2 gap-4">

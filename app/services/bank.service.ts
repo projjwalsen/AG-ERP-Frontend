@@ -14,6 +14,9 @@
 
 import { apiFetch } from "./api";
 import { Branch } from "../types/branch";
+import type { BankAccountType } from "@/lib/bank-account-type";
+
+export type { BankAccountType };
 
 export interface BankAccount {
   id: string;
@@ -22,6 +25,7 @@ export interface BankAccount {
   ifscCode: string;
   bankName: string;
   bankBranchName: string;
+  accountType?: BankAccountType | string | null;
   isActive: boolean;
   createdAt?: string;
   branch?: Pick<Branch, "id" | "name" | "code">;
@@ -33,6 +37,7 @@ export interface CreateBankAccountPayload {
   ifscCode: string;
   bankName: string;
   bankBranchName: string;
+  accountType: BankAccountType;
 }
 
 export type UpdateBankAccountPayload = Partial<CreateBankAccountPayload>;

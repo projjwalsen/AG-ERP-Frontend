@@ -340,9 +340,10 @@ function WastageEditor({
   setRows: React.Dispatch<React.SetStateAction<WastageDraft[]>>;
   products: Product[];
 }) {
-  const wastageProducts = products.filter((p) => p.usageType === "WASTAGE");
-  const selectableProducts = wastageProducts.length > 0 ? wastageProducts : products;
-  const productOptions = selectableProducts.map<DataSelectOption>((p) => ({
+  const wastageProducts = products.filter(
+    (p) => p.isActive !== false && String(p.usageType || "").toUpperCase() === "WASTAGE"
+  );
+  const productOptions = wastageProducts.map<DataSelectOption>((p) => ({
     value: p.id,
     label: `${p.name}${p.sku ? ` (${p.sku})` : ""}`,
   }));
@@ -371,7 +372,7 @@ function WastageEditor({
               className="h-9 border rounded-md px-2 text-sm bg-white"
             >
               <option value="existing">Scrap Product</option>
-              <option value="new">Create new product</option>
+              <option value="new">Create new scrap product</option>
             </select>
             {rows.length > 1 && (
               <Button
@@ -392,7 +393,12 @@ function WastageEditor({
                 setRows((all) => all.map((x, i) => (i === idx ? { ...x, productId: v } : x)))
               }
               options={productOptions}
-              placeholder="Select wastage product"
+              openBelow
+              placeholder={
+                wastageProducts.length === 0
+                  ? "No wastage products in Product Management"
+                  : "Select wastage product"
+              }
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -461,6 +467,7 @@ export function DistillationPanel({
   const router = useRouter();
   const [rows, setRows] = React.useState<Distillation[]>([]);
   const [products, setProducts] = React.useState<Product[]>([]);
+  const [statusFilter, setStatusFilter] = React.useState<DistillationStatus | "">("");
   const [loading, setLoading] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [terminating, setTerminating] = React.useState<Distillation | null>(null);
@@ -486,8 +493,9 @@ export function DistillationPanel({
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [dRes, pRes, expenseRes] = await Promise.all([
+      const [dRes, allRes, activeRes, expenseRes] = await Promise.all([
         distillationApi.list(),
+        productApi.getAll({ page: 1, limit: 1000 }).catch(() => ({ success: false, data: undefined })),
         productApi.getActive().catch(() => ({ success: false, data: undefined })),
         journalCategoryApi.listExpense().catch(() => ({ success: false, data: undefined })),
       ]);
@@ -497,9 +505,9 @@ export function DistillationPanel({
         setRows([]);
         if (dRes.message) onToast(dRes.message, "error");
       }
-      if (pRes.success && pRes.data?.products) {
-        setProducts(pRes.data.products);
-      }
+      const listed = allRes.success && allRes.data?.products ? allRes.data.products : [];
+      const active = activeRes.success && activeRes.data?.products ? activeRes.data.products : [];
+      setProducts(listed.length > 0 ? listed : active);
       if (expenseRes.success && expenseRes.data?.categories) {
         setExpenseLedgers(expenseRes.data.categories);
       }
@@ -632,6 +640,11 @@ export function DistillationPanel({
     }
   };
 
+  const filteredRows = React.useMemo(() => {
+    if (!statusFilter) return rows;
+    return rows.filter((row) => row.status === statusFilter);
+  }, [rows, statusFilter]);
+
   const handleApprove = async () => {
     if (!approving) return;
     setSubmitting(true);
@@ -673,8 +686,7 @@ export function DistillationPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-gray-600">
-          Start a distillation run, track the countdown, terminate with wastage, or approve after
-          processing completes.
+          Start a distillation, then approve it from pending. Inventory is deducted only after approval.
         </p>
         <div className="flex gap-2">
           <Button variant="outline" onClick={load} disabled={loading}>
@@ -691,7 +703,24 @@ export function DistillationPanel({
       </div>
 
       <Card>
-        <CardContent className="pt-6">
+        <CardContent className="pt-6 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <select
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter((e.target.value || "") as DistillationStatus | "")
+              }
+              className="h-10 border border-gray-200 rounded-md px-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
+            >
+              <option value="">All statuses</option>
+              <option value="PROCESSING">Processing</option>
+              <option value="AWAITING_APPROVAL">Awaiting approval</option>
+              <option value="TERMINATED">Terminated</option>
+              <option value="APPROVED">Approved</option>
+              <option value="REJECTED">Rejected</option>
+            </select>
+          </div>
+
           {loading ? (
             <div className="space-y-2">
               {[...Array(3)].map((_, i) => (
@@ -712,6 +741,11 @@ export function DistillationPanel({
                 </Button>
               )}
             </div>
+          ) : filteredRows.length === 0 ? (
+            <div className="py-12 text-center text-gray-500">
+              <Factory className="h-10 w-10 mx-auto text-gray-300 mb-3" />
+              <p className="text-sm">No distillations match this status</p>
+            </div>
           ) : (
             <div className="border border-gray-200 rounded-lg overflow-hidden">
               <table className="w-full text-sm">
@@ -727,7 +761,7 @@ export function DistillationPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((d) => (
+                  {filteredRows.map((d) => (
                     <tr key={d.id} className="border-t border-gray-100 hover:bg-gray-50">
                       <td className="px-3 py-2 font-medium text-gray-900">{d.outputProductName}</td>
                       <td className="px-3 py-2 text-gray-700">{d.branch?.name || d.branchId}</td>
@@ -820,9 +854,13 @@ export function DistillationPanel({
                 </h3>
               </div>
               <p className="text-sm text-gray-600">
-                Input stock stays deducted. Record wastage product(s) to update inventory.
+                {rejecting
+                  ? "Rejecting leaves inventory unchanged."
+                  : "Record wastage only when input stock was already deducted."}
               </p>
-              <WastageEditor rows={wastages} setRows={setWastages} products={products} />
+              {terminating && terminating.inputsDeducted !== false && (
+                <WastageEditor rows={wastages} setRows={setWastages} products={products} />
+              )}
               <div className="space-y-2">
                 <Label>Remarks</Label>
                 <Textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} rows={2} />

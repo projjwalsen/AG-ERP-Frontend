@@ -151,15 +151,30 @@ function setNativeInputValue(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-function applyDateValues(fields: DateRangeFields, start: string, end: string) {
+const nextTick = () => new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+
+async function applyDateValues(fields: DateRangeFields, start: string, end: string) {
   const startMax = fields.start.getAttribute("max");
   const endMin = fields.end.getAttribute("min");
   fields.start.removeAttribute("max");
   fields.end.removeAttribute("min");
-  setNativeInputValue(fields.start, start);
-  setNativeInputValue(fields.end, end);
-  if (startMax) fields.start.setAttribute("max", startMax);
-  if (endMin) fields.end.setAttribute("min", endMin);
+  // Pages that keep both dates in one state object (e.g. `{ ...values, startDate }`)
+  // would lose the first change if both events fired before React re-renders, so
+  // let the page commit one date before setting the other. When moving the period
+  // forward past the current end date, set the end first so the range stays valid.
+  const endFirst = Boolean(start && fields.end.value && start > fields.end.value);
+  if (endFirst) {
+    setNativeInputValue(fields.end, end);
+    await nextTick();
+    setNativeInputValue(fields.start, start);
+  } else {
+    setNativeInputValue(fields.start, start);
+    await nextTick();
+    setNativeInputValue(fields.end, end);
+  }
+  await nextTick();
+  if (startMax && fields.start.isConnected) fields.start.setAttribute("max", startMax);
+  if (endMin && fields.end.isConnected) fields.end.setAttribute("min", endMin);
 }
 
 function findApplyButton(start: HTMLInputElement, end: HTMLInputElement) {
@@ -240,7 +255,7 @@ export function PageShortcuts() {
     };
   }, []);
 
-  const applyRange = () => {
+  const applyRange = async () => {
     if (startDate && endDate && startDate > endDate) {
       setError("Start date must be on or before the end date.");
       return;
@@ -251,8 +266,8 @@ export function PageShortcuts() {
       setOpen(false);
       return;
     }
-    applyDateValues(range, startDate, endDate);
     setOpen(false);
+    await applyDateValues(range, startDate, endDate);
     window.setTimeout(() => {
       const latest = range.start.isConnected ? range : findDateRange();
       if (!latest) return;
