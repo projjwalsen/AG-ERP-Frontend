@@ -188,7 +188,7 @@ export default function NewDistillationPage() {
         items,
       });
       if (res.success) {
-        addToast("Distillation started — inventory deducted", "success");
+        addToast("Distillation sent for approval. Inventory will be deducted after approval.", "success");
         router.push("/manufacturing/manufactures?tab=distillation");
       } else {
         addToast(res.message || "Failed to start distillation", "error");
@@ -281,7 +281,7 @@ export default function NewDistillationPage() {
                   onChange={(e) => setOutputMode(e.target.value as "existing" | "new")}
                   className="w-full h-10 border border-gray-200 rounded-lg px-3 text-sm bg-white"
                 >
-                  <option value="existing">Scrap Product</option>
+                  <option value="existing">Existing Product</option>
                   <option value="new">Create new product</option>
                 </select>
               </div>
@@ -375,7 +375,7 @@ export default function NewDistillationPage() {
                       </select>
                     </div>
                     <div className="space-y-2">
-                      <Label>FIFO quantity</Label>
+                      <Label>Quantity (Unit)</Label>
                       <div className="flex gap-2">
                         <Input
                           type="number"

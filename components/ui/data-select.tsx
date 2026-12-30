@@ -55,6 +55,8 @@ interface DataSelectProps {
    * dialog's outside-pointerdown handler.
    */
   disablePortal?: boolean;
+  /** When true, always open the list under the trigger. */
+  openBelow?: boolean;
 }
 
 /**
@@ -90,6 +92,7 @@ export const DataSelect = React.forwardRef<HTMLButtonElement, DataSelectProps>(
       name,
       disablePortal = false,
       showDescriptionInTrigger = true,
+      openBelow = false,
     },
     ref
   ) {
@@ -168,7 +171,7 @@ export const DataSelect = React.forwardRef<HTMLButtonElement, DataSelectProps>(
         const margin = 12;
         const spaceBelow = window.innerHeight - rect.bottom - margin;
         const spaceAbove = rect.top - margin;
-        const openUpward = spaceBelow < 240 && spaceAbove > spaceBelow;
+        const openUpward = !openBelow && spaceBelow < 240 && spaceAbove > spaceBelow;
         const maxHeight = Math.max(
           160,
           Math.min(320, openUpward ? spaceAbove - gap : spaceBelow - gap)
@@ -220,7 +223,7 @@ export const DataSelect = React.forwardRef<HTMLButtonElement, DataSelectProps>(
         window.removeEventListener("resize", update);
         window.removeEventListener("scroll", onScroll, true);
       };
-    }, [open, panelMinWidth]);
+    }, [open, panelMinWidth, openBelow]);
 
     // Close on outside click.
     React.useEffect(() => {

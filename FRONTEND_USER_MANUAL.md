@@ -2,6 +2,16 @@
 
 This guide is written for users (product owners, managers, and operators). It explains how to perform common tasks in each part of the application. No technical steps, no code — just what to do in plain language.
 This version follows the application navigation order (the same order shown in the sidebar). Each section explains, in plain language, what users typically do there and how to do it.
+The full illustrated manual (with screenshots) is `ERP_User_Manual.pdf` in the project root; its source is in `user-manual/`.
+
+Keyboard shortcuts (work on every page)
+
+| Keys | What it does | Where |
+|---|---|---|
+| Alt + F2 | Create – opens the page's Create / New / Add form (e.g. Create Purchase Order, New Sale, Add Agency, Add Product, New Inward Transaction, Create Blending, New Journal) | Any list page with a Create / New / Add button. Does nothing on create/edit forms. |
+| F2 | Change time period – opens the Date range window with the page's current start and end dates; change them and click Apply (the page's own Apply is pressed for you). Esc closes it. | Any page with a start/end date filter: Transactions, Journal, Activity Log, Financial and Product ledgers, and the reports (AP/AR, Balance Sheet, Profit & Loss, GSTR-1, GST Suspense Log, GST Ledger, Inventory, Trial Balance). |
+
+On some laptops press Fn together with the key (Fn + F2, Fn + Alt + F2).
 
 1. Dashboard
 - What you do: See a quick summary of sales, stock alerts, and outstanding items.
@@ -71,16 +81,21 @@ Product details and descriptions
 
 
 8. Manufacturing
-- What you do: Record manufacturing or production runs and manage finished goods.
-- How to: Open Manufacturing, create a new production entry, list consumed items and produced items, then Confirm to update inventory.
+- What you do: Blend materials into a product (Blending tab) or run a timed distillation (Distillation tab).
+- Blending: Create Blending (Alt + F2) → Branch, add materials and batch quantities, output product, overhead → Create Draft. Approve from Pending Approvals to consume the input batches and create the output batch.
+- Distillation: Create Distillation → Branch, Processing time (minutes), output product, add materials (FIFO) → Start Distillation. Input stock is deducted at start. When the countdown shows Ready, Approve (output quantity, price, overhead ledgers) or Terminate / Reject and record wastage.
 
 9. Purchase & Sales
 - What you do: Quick access to both purchase and sales flows (create orders and invoices).
 - How to: Use Purchase & Sales as a starting point to create orders or invoices—follow the guided steps on screen and Save or Issue when done.
 
 10. Purchase Order
-- What you do: Create and manage purchase orders to suppliers.
-- How to: Open Purchase Order, create a new order, add supplier and items, submit the order, and later confirm receipt when goods arrive.
+- What you do: Create and manage purchase orders to suppliers, for stock items (Inventory) or fixed assets (Asset).
+- How to: Create Purchase Order (Alt + F2) → Branch, Vendor, Order type, items with Qty, Unit, Price and GST % (or asset lines with sub group) → Create Purchase Order. Approve from Pending Purchase Orders; Preview / Download PDF after approval.
+
+10a. Sales Order
+- What you do: Raise a customer sales order and get it approved before invoicing.
+- How to: Create Sales Order (Alt + F2) → Branch, Customer, Order type, items → Create Sales Order. Approve from Pending Sales Orders. Then create the invoice in Purchase & Sales → Sales → New Sale by selecting the approved Sales Order.
 
 11. Credit/Debit Notes
 - What you do: Issue or record credit and debit notes related to invoices.
@@ -88,20 +103,29 @@ Product details and descriptions
 
 12. Transactions
 - What you do: View and create financial transactions (payments, receipts, adjustments).
-- How to: Open Transactions to record a payment or receipt and link it to the appropriate invoice or supplier.
+- How to: Open Transactions to record a payment or receipt (New Inward / Outward Transaction, Alt + F2) and link it to the appropriate invoice or supplier. Authenticate from Pending Queue.
+- Advances: Transactions → Advances → New Advance Payment (vendor; Purchase Order optional) or New Advance Receipt (customer; approved Sales Order required). Tick "Apply advance payment / receipt" on the purchase or sales invoice; the advance is adjusted when the invoice is approved.
 
 13. Inventory Management
 - What you do: Receive stock, transfer items, and make adjustments.
 - How to: Open Inventory Management, choose Receive, Transfer, or Adjust, follow prompts to record quantities and reasons, then Confirm.
 
+13a. Group
+- What you do: Manage primary and secondary accounting groups.
+- How to: Open Group → Add Group (Alt + F2) → Name, Level (Primary / Secondary), Type or Primary Group → Create Group.
+
 14. Ledger
-- What you do: Review financial and product-ledger records.
-- How to: Open Ledger to view Product Ledger or Financial Ledger. Use filters and date ranges to narrow results.
+- What you do: Review financial and product-ledger records, and create ledgers.
+- How to: Open Ledger to view Product Ledger or Financial Ledger. Use filters and date ranges (F2) to narrow results. Ledger → Ledger Creation → Add Ledger → Ledger Name, Group, TDS / TCS applicable → Create Ledger.
 
 15. Journal
 - What you do: Create or review journal entries for accounting adjustments.
 - How to: Open Journal to add manual entries or review past journal activity.
 - Import journals: From the Trial Balance report in Tally, for each head export all the vouchers in the sample journal format (Export → File Format: Excel (Spreadsheet)). Then upload the file from Journal → Journals tab → Import Register, or from Data Import step 7 (see "Journals file from Tally" in section 2).
+
+15a. Activity Log
+- What you do: Review who did what across the ERP (logins, creations, approvals, imports, exports).
+- How to: Open Activity Log, filter by module, operation, status, branch, user and dates (F2), then Export to Excel or CSV.
 
 16. Reports
 - What you do: Run business reports such as outstanding balances, day books, GST, inventory, and trial balance.

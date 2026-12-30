@@ -143,6 +143,7 @@ export interface JournalCategoryPayload {
   journalHeadId?: string | null;
   isTdsApplicable?: boolean | null;
   isTcsApplicable?: boolean | null;
+  branchId?: string | null;
 }
 
 export const journalCategoryApi = {
