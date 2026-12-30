@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ShoppingCart, ArrowLeft } from "lucide-react";
+import { ShoppingCart, ArrowLeft, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -45,6 +45,20 @@ interface PurchaseItem {
   gst: number | null;
   assetName?: string;
 }
+
+const RCM_PRODUCT_NAME = "RCM Purchase";
+
+const emptyRcmItem = (index: number): PurchaseItem => ({
+  id: `rcm-${Date.now()}-${index}`,
+  productId: "",
+  productName: RCM_PRODUCT_NAME,
+  assetName: RCM_PRODUCT_NAME,
+  batchNo: `RCM-${index}`,
+  quantity: 1,
+  unit: "NOS",
+  purchasePrice: 0,
+  gst: 0,
+});
 
 const emptyTransport: PurchaseTransportDetails = {
   purchaseOrderNo: "",
@@ -326,8 +340,17 @@ export default function NewPurchasePage() {
       items.map((item) => {
         if (item.id === id) {
           if (field === "productId") {
+            const product = products.find((p) => p.id === value);
             const gst = getProductGST(value as string);
-            return { ...item, [field]: value as string, gst };
+            return {
+              ...item,
+              productId: value as string,
+              productName: product?.name,
+              gst: gst ?? 0,
+            };
+          }
+          if (field === "gst" || field === "purchasePrice" || field === "quantity") {
+            return { ...item, [field]: Number(value) || 0 };
           }
           return { ...item, [field]: value as never };
         }
@@ -366,15 +389,18 @@ export default function NewPurchasePage() {
       return;
     }
 
-    if (isRcmPurchase) {
-      setItems([]);
-    }
-
     const validItems = items.filter(
       (item) => item.productId && item.batchNo && item.quantity && item.purchasePrice
     );
+    const validRcmItems = items.filter(
+      (item) => Number(item.purchasePrice) > 0
+    );
     if (isAssetPurchase && items.length === 0) {
       addToast("Selected purchase order has no asset lines", "error");
+      return;
+    }
+    if (isRcmPurchase && validRcmItems.length === 0) {
+      addToast("Please add at least one RCM purchase line with amount", "error");
       return;
     }
     if (!isRcmPurchase && !isAssetPurchase && validItems.length === 0) {
@@ -429,7 +455,15 @@ export default function NewPurchasePage() {
             taxFlags.isTcsApplicable === "yes" ? taxFlags.tcsCategoryId || null : null,
           transport: compactTransport$1,
           items: isRcmPurchase
-            ? []
+            ? validRcmItems.map((item, index) => ({
+                assetName: RCM_PRODUCT_NAME,
+                batchNo: item.batchNo.trim() || `RCM-${index + 1}`,
+                quantity: 1,
+                unit: item.unit || "NOS",
+                purchasePrice: Number(item.purchasePrice),
+                taxableAmount: Number(item.purchasePrice),
+                gstPercent: Number(item.gst || 0),
+              }))
             : isAssetPurchase
               ? undefined
               : validItems.map((item) => ({
@@ -667,7 +701,7 @@ export default function NewPurchasePage() {
                       setApplyAdvance(false);
                       setSelectedPurchaseOrderId("");
                       setInvoiceEntry(null);
-                      setItems([]);
+                      setItems([emptyRcmItem(1)]);
                       setFormData((prev) => ({
                         ...prev,
                         agencyId: "",
@@ -678,6 +712,8 @@ export default function NewPurchasePage() {
                         purchaseOrderNo: "",
                         purchaseOrderDate: "",
                       }));
+                    } else {
+                      setItems([]);
                     }
                   }}
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
@@ -810,13 +846,93 @@ export default function NewPurchasePage() {
               <div className="flex justify-between items-center">
                 <h3 className="text-lg font-semibold">Purchase Items</h3>
                 {isRcmPurchase && (
-                  <p className="text-sm text-amber-700">
-                    Inventory items are not used for RCM Purchase.
-                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setItems((prev) => [
+                        ...prev,
+                        emptyRcmItem(prev.length + 1),
+                      ])
+                    }
+                  >
+                    <Plus className="h-4 w-4 mr-1" />
+                    Add line
+                  </Button>
                 )}
               </div>
 
-              {isAssetPurchase ? (
+              {isRcmPurchase ? (
+                <div className="overflow-x-auto border rounded-lg">
+                  <table className="w-full text-sm">
+                    <thead className="bg-gray-100 border-b">
+                      <tr>
+                        <th className="px-4 py-3 text-left font-semibold min-w-[280px]">Product name</th>
+                        <th className="px-4 py-3 text-right font-semibold text-nowrap">RCM purchase amount</th>
+                        <th className="px-4 py-3 text-right font-semibold text-nowrap">GST percentage</th>
+                        <th className="px-4 py-3 text-right font-semibold text-nowrap">Total with GST</th>
+                        <th className="px-4 py-3" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {items.map((item) => {
+                        const amount = Number(item.purchasePrice) || 0;
+                        const gstAmount = calculateGSTAmount(amount, item.gst);
+                        const totalWithGST = calculateTotalWithGST(amount, gstAmount);
+                        return (
+                          <tr key={item.id} className="border-b hover:bg-gray-50">
+                            <td className="px-2 py-3 min-w-[280px]">
+                              <Input
+                                value={RCM_PRODUCT_NAME}
+                                readOnly
+                                className="text-sm"
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <Input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={item.purchasePrice || ""}
+                                onChange={(e) => handleItemChange(item.id, "purchasePrice", e.target.value)}
+                                className="text-sm text-right"
+                                placeholder="0.00"
+                              />
+                            </td>
+                            <td className="px-4 py-3">
+                              <Input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={item.gst ?? ""}
+                                onChange={(e) => handleItemChange(item.id, "gst", e.target.value)}
+                                className="text-sm text-right"
+                                placeholder="0"
+                              />
+                            </td>
+                            <td className="px-4 py-3 text-right font-semibold text-green-600 text-nowrap">
+                              ₹ {totalWithGST.toFixed(2)}
+                            </td>
+                            <td className="px-2 py-3 text-right">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="text-red-600"
+                                disabled={items.length === 1}
+                                onClick={() => setItems((prev) => prev.filter((row) => row.id !== item.id))}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : isAssetPurchase ? (
                 <div className="overflow-x-auto border rounded-lg">
                   <table className="w-full text-sm">
                     <thead className="bg-gray-100 border-b">

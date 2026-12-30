@@ -84,6 +84,8 @@ export interface CreatePurchasePayload {
     quantity: number;
     unit: "KG" | "LTR" | "MT" | "NOS";
     purchasePrice: number;
+    taxableAmount?: number;
+    gstPercent?: number;
   }[];
 }
 

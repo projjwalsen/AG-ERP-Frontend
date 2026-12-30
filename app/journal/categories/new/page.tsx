@@ -12,17 +12,26 @@ import { DataSelect, type DataSelectOption } from "@/components/ui/data-select";
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { PageHeader } from "@/components/layout";
 import { journalCategoryApi, journalHeadApi } from "@/app/services/journal.service";
+import { branchApi } from "@/app/services/branch.service";
 import { getJournalHeadPath, JournalHead } from "@/app/types/journal";
+import { Branch } from "@/app/types/branch";
+import { useAppSelector } from "@/app/store/hooks";
+import { setJournalCategoryBranchId } from "@/lib/journal-category-branch";
 
 export default function NewJournalCategoryPage() {
   const router = useRouter();
   const { addToast } = useToast();
+  const { user } = useAppSelector((state) => state.auth);
+  const isSingleBranch = user?.branchAccessType === "SELECTED" && !!user?.branchId;
   const [name, setName] = React.useState("");
   const [journalHeadId, setJournalHeadId] = React.useState("");
+  const [branchId, setBranchId] = React.useState(isSingleBranch ? user!.branchId! : "");
   const [isTdsApplicable, setIsTdsApplicable] = React.useState<"" | "yes" | "no">("");
   const [isTcsApplicable, setIsTcsApplicable] = React.useState<"" | "yes" | "no">("");
   const [heads, setHeads] = React.useState<JournalHead[]>([]);
+  const [branches, setBranches] = React.useState<Branch[]>([]);
   const [loadingHeads, setLoadingHeads] = React.useState(true);
+  const [loadingBranches, setLoadingBranches] = React.useState(true);
   const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
@@ -34,6 +43,15 @@ export default function NewJournalCategoryPage() {
       })
       .catch((error: any) => addToast(error?.message || "Failed to load groups", "error"))
       .finally(() => setLoadingHeads(false));
+
+    branchApi
+      .getActive()
+      .then((response) => {
+        if (response.success) setBranches(response.data?.branches ?? []);
+        else addToast(response.message || "Failed to load branches", "error");
+      })
+      .catch((error: any) => addToast(error?.message || "Failed to load branches", "error"))
+      .finally(() => setLoadingBranches(false));
   }, [addToast]);
 
   const handleSubmit = async (event: React.FormEvent) => {
@@ -51,11 +69,14 @@ export default function NewJournalCategoryPage() {
         journalHeadId: journalHeadId || null,
         isTdsApplicable: isTdsApplicable === "" ? null : isTdsApplicable === "yes",
         isTcsApplicable: isTcsApplicable === "" ? null : isTcsApplicable === "yes",
+        branchId: branchId || null,
       });
       if (!response.success) {
         addToast(response.message || "Failed to create ledger", "error");
         return;
       }
+      const createdId = response.data?.category?.id;
+      if (createdId) setJournalCategoryBranchId(createdId, branchId);
       addToast("Ledger created successfully", "success");
       router.push("/ledger/creation");
     } catch (error: any) {
@@ -64,6 +85,15 @@ export default function NewJournalCategoryPage() {
       setLoading(false);
     }
   };
+
+  const branchOptions: DataSelectOption[] = [
+    { value: "", label: "All branches" },
+    ...branches.map((branch) => ({
+      value: branch.id,
+      label: branch.name,
+      description: branch.code,
+    })),
+  ];
 
   const headOptions: DataSelectOption[] = [...heads]
     .sort((a, b) => {
@@ -117,6 +147,26 @@ export default function NewJournalCategoryPage() {
                   required
                   disabled={loading}
                 />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="ledger-branch">Branch</Label>
+                <DataSelect
+                  id="ledger-branch"
+                  value={branchId}
+                  onChange={setBranchId}
+                  placeholder={
+                    loadingBranches ? "Loading branches..." : "All branches"
+                  }
+                  options={branchOptions}
+                  searchable
+                  clearable={!isSingleBranch}
+                  disablePortal
+                  panelClassName="w-full"
+                  disabled={loading || loadingBranches || isSingleBranch}
+                />
+                <p className="text-xs text-gray-500">
+                  Choose a branch to reflect this ledger only for that branch. Leave as All branches to use it everywhere.
+                </p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="ledger-group">Group (optional)</Label>
