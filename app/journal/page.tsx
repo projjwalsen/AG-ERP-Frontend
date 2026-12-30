@@ -3,7 +3,7 @@
 import * as React from "react";
 import {
   BookOpen, Plus, Search, Edit, Eye, MoreHorizontal, RefreshCw,
-  FileText, Clock,
+  FileText, Clock, Download,
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -46,6 +46,7 @@ import {
 } from "@/app/types/journal";
 import { Branch } from "@/app/types/branch";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { downloadFile } from "@/lib/download";
 
 // ============== CONSTANTS ==============
 const statusColors: Record<string, { bg: string; text: string }> = {
@@ -139,6 +140,7 @@ function JournalsTab() {
   const [toDate, setToDate] = React.useState("");
   const [currentPage, setCurrentPage] = React.useState(1);
   const [pagination, setPagination] = React.useState<{ total: number; totalPages: number; page: number; limit: number } | null>(null);
+  const [exporting, setExporting] = React.useState(false);
 
   const [editModalOpen, setEditModalOpen] = React.useState(false);
   const [viewModalOpen, setViewModalOpen] = React.useState(false);
@@ -252,6 +254,29 @@ function JournalsTab() {
 
   const hasFilters = statusFilter || branchFilter || headFilter || fromDate || toDate || searchTerm;
 
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await downloadFile(
+        `api/journal/all?${new URLSearchParams({
+          export: "true",
+          ...(searchTerm.trim() ? { search: searchTerm.trim() } : {}),
+          ...(statusFilter ? { status: statusFilter } : {}),
+          ...(branchFilter ? { branchId: branchFilter } : {}),
+          ...(headFilter ? { journalHeadId: headFilter } : {}),
+          ...(fromDate ? { fromDate } : {}),
+          ...(toDate ? { toDate } : {}),
+        }).toString()}`,
+        "journals.xlsx"
+      );
+      addToast("Journals exported successfully", "success");
+    } catch (err: any) {
+      addToast(err?.message || "Failed to export journals", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -354,6 +379,10 @@ function JournalsTab() {
         )}
         <Button variant="outline" size="sm" onClick={() => fetchJournals(currentPage)}>
           <RefreshCw className="h-4 w-4" />
+        </Button>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExport} loading={exporting}>
+          <Download className="h-3.5 w-3.5" />
+          Export Excel
         </Button>
       </div>
 

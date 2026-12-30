@@ -23,7 +23,12 @@ const userSchema = z.object({
   email: z.string().email("Invalid email"),
   password: z.string().min(8, "Min 8 characters"),
   confirmPassword: z.string(),
-  phone: z.string().optional(),
+  phone: z
+    .string()
+    .optional()
+    .refine((value) => !value || /^\d{10}$/.test(value.replace(/[\s-]/g, "")), {
+      message: "Phone number must be 10 digits",
+    }),
   branchAccessType: z.string().optional(),
   branchId: z.string().optional(),
 }).refine((data) => data.password === data.confirmPassword, { message: "Passwords don't match", path: ["confirmPassword"] });
@@ -166,9 +171,16 @@ export default function CreateUserPage() {
                 <div>
                   <Label className="text-xs">Phone (Optional)</Label>
                   <Input
-                    {...register("phone")}
+                    {...register("phone", {
+                      onChange: (event) => {
+                        event.target.value = event.target.value.replace(/\D/g, "").slice(0, 10);
+                      },
+                    })}
                     type="tel"
-                    placeholder="Enter phone number"
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="9876543210"
+                    error={errors.phone?.message}
                     className="mt-1"
                     disabled={isLoading}
                   />

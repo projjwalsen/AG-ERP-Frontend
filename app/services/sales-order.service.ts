@@ -16,6 +16,8 @@ export interface GetSalesOrdersParams {
   agencyId?: string;
   branchId?: string;
   search?: string;
+  fromDate?: string;
+  toDate?: string;
 }
 
 export interface CreateSalesOrderInventoryItem {
@@ -106,6 +108,8 @@ export const salesOrderApi = {
     if (params?.agencyId) queryParams.append("agencyId", params.agencyId);
     if (params?.branchId) queryParams.append("branchId", params.branchId);
     if (params?.search) queryParams.append("search", params.search);
+    if (params?.fromDate) queryParams.append("fromDate", params.fromDate);
+    if (params?.toDate) queryParams.append("toDate", params.toDate);
 
     const query = queryParams.toString();
     const url = query ? `api/sales-orders/list?${query}` : "api/sales-orders/list";

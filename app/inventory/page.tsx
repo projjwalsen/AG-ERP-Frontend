@@ -33,6 +33,7 @@ import { hasModulePermission } from "@/lib/usePermissions";
 import { downloadFile } from "@/lib/download";
 import { Product } from "@/app/types/product";
 import { useRouter } from "next/navigation";
+import { negativeGstError } from "@/lib/validation";
 
 const categoryOptions = [
   "ALL",
@@ -303,7 +304,7 @@ function ProductsTab() {
           loading={exporting}
         >
           <Download className="h-3.5 w-3.5" />
-          Export
+          Export Excel
         </Button>
       </div>
 
@@ -781,6 +782,11 @@ function EditProductModal({
       addToast("Name and category are required", "error");
       return;
     }
+    const gstError = negativeGstError(form.applicableGST);
+    if (gstError) {
+      addToast(gstError, "error");
+      return;
+    }
     setShowConfirm(true);
   };
 
@@ -812,7 +818,7 @@ function EditProductModal({
           </DialogTitle>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div className="space-y-2">
             <Label htmlFor="edit-name">Product Name *</Label>
             <Input
@@ -864,6 +870,8 @@ function EditProductModal({
               <Input
                 id="edit-applicableGST"
                 type="number"
+                min="0"
+                step="0.01"
                 value={form.applicableGST ?? ""}
                 onChange={(e) => setForm({ ...form, applicableGST: e.target.value ? Number(e.target.value) : undefined })}
               />

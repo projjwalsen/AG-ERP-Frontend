@@ -42,6 +42,7 @@ import { hasModulePermission } from "@/lib/usePermissions";
 import { downloadFile } from "@/lib/download";
 import { Branch } from "@/app/types/branch";
 import { formatDate } from "@/lib/utils";
+import { tenDigitPhoneError } from "@/lib/validation";
 import { useRouter } from "next/navigation";
 
 type TabKey = "branches" | "bankAccounts";
@@ -471,6 +472,11 @@ function EditBranchModal({
       addToast("Name and code are required", "error");
       return;
     }
+    const phoneError = tenDigitPhoneError(form.phnNumber);
+    if (phoneError) {
+      addToast(phoneError, "error");
+      return;
+    }
     setShowConfirm(true);
   };
 
@@ -578,8 +584,9 @@ function EditBranchModal({
               <Input
                 id="edit-phone"
                 value={form.phnNumber || ""}
-                onChange={(e) => setForm({ ...form, phnNumber: e.target.value })}
-                placeholder="+91 9876543210"
+                onChange={(e) => setForm({ ...form, phnNumber: e.target.value.replace(/\D/g, "").slice(0, 10) })}
+                placeholder="9876543210"
+                maxLength={10}
               />
             </div>
             <div className="space-y-2">

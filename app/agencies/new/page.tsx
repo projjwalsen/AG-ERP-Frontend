@@ -28,16 +28,10 @@ import {
   validateGstin,
 } from "@/lib/gstin";
 import { useRouter } from "next/navigation";
+import { mobileNumberError } from "@/lib/validation";
 
-// Indian mobile: 10 digits starting 6-9, optionally prefixed with
-// +91, 91, or 0. Spaces and hyphens are ignored.
 function validateMobileNumber(value?: string): string {
-  const raw = (value || "").trim();
-  if (!raw) return "";
-  const compact = raw.replace(/[\s-]/g, "");
-  return /^(\+91|91|0)?[6-9]\d{9}$/.test(compact)
-    ? ""
-    : "Enter a valid 10-digit mobile number";
+  return mobileNumberError(value);
 }
 
 // Indian PAN: 5 letters, 4 digits, 1 letter (e.g. ABCDE1234F).
@@ -373,7 +367,7 @@ export default function NewAgencyPage() {
                   value={form.mobileNumber || ""}
                   onChange={(e) => {
                     // Keep only digits, +, spaces and hyphens while typing.
-                    const mobileNumber = e.target.value.replace(/[^\d+\s-]/g, "");
+                    const mobileNumber = e.target.value.replace(/\D/g, "").slice(0, 10);
                     setForm({ ...form, mobileNumber });
                     setErrors((prev) =>
                       prev.mobileNumber
@@ -394,8 +388,8 @@ export default function NewAgencyPage() {
                   }
                   error={errors.mobileNumber}
                   aria-invalid={Boolean(errors.mobileNumber)}
-                  placeholder="+91 9876543210"
-                  maxLength={15}
+                  placeholder="9876543210"
+                  maxLength={10}
                 />
               </div>
             </div>

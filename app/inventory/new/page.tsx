@@ -12,6 +12,7 @@ import { productApi, CreateProductPayload } from "@/app/services/product.service
 import { ProductType, ProductUsage } from "@/app/types/product";
 import { DataSelect, DataSelectOption } from "@/components/ui/data-select";
 import { useRouter } from "next/navigation";
+import { negativeGstError } from "@/lib/validation";
 
 // The product category is not user-selectable — every create payload
 // sends the "ALL" enum so backend listing matches regardless of which
@@ -71,6 +72,11 @@ export default function NewProductPage() {
     }
     if (!form.productType) {
       addToast("Product type is required", "error");
+      return;
+    }
+    const gstError = negativeGstError(form.applicableGST);
+    if (gstError) {
+      addToast(gstError, "error");
       return;
     }
     setShowConfirm(true);
@@ -135,7 +141,7 @@ export default function NewProductPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <form onSubmit={handleSubmit} className="space-y-6" noValidate>
             <div className="space-y-2">
               <Label htmlFor="name">Product Name *</Label>
               <Input
@@ -232,6 +238,8 @@ export default function NewProductPage() {
                 <Input
                   id="applicableGST"
                   type="number"
+                  min="0"
+                  step="0.01"
                   value={form.applicableGST ?? ""}
                   onChange={(e) => setForm({ ...form, applicableGST: e.target.value ? Number(e.target.value) : undefined })}
                   placeholder="18"

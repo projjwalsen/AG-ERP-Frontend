@@ -41,6 +41,8 @@ export interface GetSalesParams {
   status?: "PENDING" | "APPROVED" | "REJECTED";
   branchId?: string;
   search?: string;
+  fromDate?: string;
+  toDate?: string;
 }
 
 /**
@@ -258,6 +260,8 @@ export const salesApi = {
     if (params?.status) queryParams.append("status", params.status);
     if (params?.branchId) queryParams.append("branchId", params.branchId);
     if (params?.search?.trim()) queryParams.append("search", params.search.trim());
+    if (params?.fromDate) queryParams.append("fromDate", params.fromDate);
+    if (params?.toDate) queryParams.append("toDate", params.toDate);
 
     const query = queryParams.toString();
     const url = query ? `api/sales/get-all?${query}` : "api/sales/get-all";

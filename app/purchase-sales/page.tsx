@@ -23,6 +23,7 @@ import { Sales } from "@/app/types/sales";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { hasModulePermission } from "@/lib/usePermissions";
 import { openBlobInNewTab } from "@/lib/openAttachment";
+import { downloadFile } from "@/lib/download";
 import { InvoiceAdvanceNote } from "@/app/transactions/components/InvoiceAdvanceNote";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -137,6 +138,8 @@ function PurchaseTab() {
   const [searchTerm, setSearchTerm] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("");
   const [voucherTypeFilter, setVoucherTypeFilter] = React.useState<"PURCHASE" | "RCM_PURCHASE" | "">("");
+  const [fromDate, setFromDate] = React.useState("");
+  const [toDate, setToDate] = React.useState("");
   const [currentPage, setCurrentPage] = React.useState(1);
 
   const [viewModal, setViewModal] = React.useState<{ open: boolean; purchase: Purchase | null }>({
@@ -145,17 +148,20 @@ function PurchaseTab() {
   });
   const [viewLoading, setViewLoading] = React.useState(false);
   const [attachmentLoading, setAttachmentLoading] = React.useState(false);
+  const [exporting, setExporting] = React.useState(false);
 
   React.useEffect(() => {
-    fetchPurchases(currentPage, statusFilter, voucherTypeFilter, searchTerm);
-  }, [currentPage, statusFilter, voucherTypeFilter, searchTerm]);
+    fetchPurchases(currentPage, statusFilter, voucherTypeFilter, searchTerm, fromDate, toDate);
+  }, [currentPage, statusFilter, voucherTypeFilter, searchTerm, fromDate, toDate]);
 
-  const fetchPurchases = async (page = currentPage, status?: string, voucherType?: string, search?: string) => {
+  const fetchPurchases = async (page = currentPage, status?: string, voucherType?: string, search?: string, from = fromDate, to = toDate) => {
     try {
       const params: any = { page, limit: 10 };
       if (status) params.status = status;
       if (voucherType) params.voucherType = voucherType;
       if (search?.trim()) params.search = search.trim();
+      if (from) params.fromDate = from;
+      if (to) params.toDate = to;
       await dispatch(fetchAllPurchases(params)).unwrap();
     } catch (err: any) {
       addToast(err || "Failed to fetch purchases", "error");
@@ -199,6 +205,28 @@ function PurchaseTab() {
   };
 
   const filteredPurchases = purchases;
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await downloadFile(
+        `api/purchases/get-all?${new URLSearchParams({
+          export: "true",
+          ...(searchTerm.trim() ? { search: searchTerm.trim() } : {}),
+          ...(statusFilter ? { status: statusFilter } : {}),
+          ...(voucherTypeFilter ? { voucherType: voucherTypeFilter } : {}),
+          ...(fromDate ? { fromDate } : {}),
+          ...(toDate ? { toDate } : {}),
+        }).toString()}`,
+        "purchases.xlsx"
+      );
+      addToast("Purchases exported successfully", "success");
+    } catch (err: any) {
+      addToast(err?.message || "Failed to export purchases", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -279,8 +307,14 @@ function PurchaseTab() {
           <option value="PURCHASE">Normal Purchase</option>
           <option value="RCM_PURCHASE">RCM Purchase</option>
         </select>
-        <Button variant="outline" size="sm" onClick={() => fetchPurchases(currentPage, statusFilter, voucherTypeFilter, searchTerm)}>
+        <Input type="date" aria-label="Purchase invoice date from" title="Invoice date from" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setCurrentPage(1); }} className="w-40" />
+        <Input type="date" aria-label="Purchase invoice date to" title="Invoice date to" value={toDate} onChange={(e) => { setToDate(e.target.value); setCurrentPage(1); }} className="w-40" />
+        <Button variant="outline" size="sm" onClick={() => fetchPurchases(currentPage, statusFilter, voucherTypeFilter, searchTerm, fromDate, toDate)}>
           <RefreshCw className="h-4 w-4" />
+        </Button>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExport} loading={exporting}>
+          <Download className="h-3.5 w-3.5" />
+          Export Excel
         </Button>
       </div>
 
@@ -308,7 +342,7 @@ function PurchaseTab() {
                     <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase">GST</th>
                     <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase">Grand Total</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Status</th>
-                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Created At</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Invoice Date</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Actions</th>
                   </tr>
                 </thead>
@@ -352,7 +386,7 @@ function PurchaseTab() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-sm text-gray-500">
-                        {formatDateTime(purchase.createdAt)}
+                        {formatDateTime(purchase.invoiceDate || purchase.createdAt)}
                       </td>
                       <td className="px-4 py-3">
                         {canPurchaseView && (
@@ -700,6 +734,8 @@ function SalesTab() {
 
   const [searchTerm, setSearchTerm] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("");
+  const [fromDate, setFromDate] = React.useState("");
+  const [toDate, setToDate] = React.useState("");
   const [currentPage, setCurrentPage] = React.useState(1);
 
   const [viewModal, setViewModal] = React.useState<{ open: boolean; sale: Sales | null }>({
@@ -717,10 +753,11 @@ function SalesTab() {
   }>({ open: false, loading: false, objectUrl: null, filename: "", saleId: null });
   const [pdfActionLoading, setPdfActionLoading] = React.useState(false);
   const [attachmentLoading, setAttachmentLoading] = React.useState(false);
+  const [exporting, setExporting] = React.useState(false);
 
   React.useEffect(() => {
-    fetchSales(currentPage, statusFilter, searchTerm);
-  }, [currentPage, statusFilter, searchTerm]);
+    fetchSales(currentPage, statusFilter, searchTerm, fromDate, toDate);
+  }, [currentPage, statusFilter, searchTerm, fromDate, toDate]);
 
   // Revoke any active blob URL when the preview closes / component unmounts
   React.useEffect(() => {
@@ -788,11 +825,13 @@ function SalesTab() {
     }
   };
 
-  const fetchSales = async (page = currentPage, status?: string, search?: string) => {
+  const fetchSales = async (page = currentPage, status?: string, search?: string, from = fromDate, to = toDate) => {
     try {
       const params: any = { page, limit: 10 };
       if (status) params.status = status;
       if (search?.trim()) params.search = search.trim();
+      if (from) params.fromDate = from;
+      if (to) params.toDate = to;
       await dispatch(fetchAllSales(params)).unwrap();
     } catch (err: any) {
       addToast(err || "Failed to fetch sales", "error");
@@ -819,6 +858,27 @@ function SalesTab() {
   };
 
   const filteredSales = sales;
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await downloadFile(
+        `api/sales/get-all?${new URLSearchParams({
+          export: "true",
+          ...(searchTerm.trim() ? { search: searchTerm.trim() } : {}),
+          ...(statusFilter ? { status: statusFilter } : {}),
+          ...(fromDate ? { fromDate } : {}),
+          ...(toDate ? { toDate } : {}),
+        }).toString()}`,
+        "sales.xlsx"
+      );
+      addToast("Sales exported successfully", "success");
+    } catch (err: any) {
+      addToast(err?.message || "Failed to export sales", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -878,8 +938,14 @@ function SalesTab() {
           <option value="APPROVED">Approved</option>
           <option value="REJECTED">Rejected</option>
         </select>
-        <Button variant="outline" size="sm" onClick={() => fetchSales(currentPage, statusFilter, searchTerm)}>
+        <Input type="date" aria-label="Sales invoice date from" title="Invoice date from" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setCurrentPage(1); }} className="w-40" />
+        <Input type="date" aria-label="Sales invoice date to" title="Invoice date to" value={toDate} onChange={(e) => { setToDate(e.target.value); setCurrentPage(1); }} className="w-40" />
+        <Button variant="outline" size="sm" onClick={() => fetchSales(currentPage, statusFilter, searchTerm, fromDate, toDate)}>
           <RefreshCw className="h-4 w-4" />
+        </Button>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExport} loading={exporting}>
+          <Download className="h-3.5 w-3.5" />
+          Export Excel
         </Button>
       </div>
 
@@ -906,7 +972,7 @@ function SalesTab() {
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Qty</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Total Amount</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Status</th>
-                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Created At</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Invoice Date</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Invoice</th>
                   </tr>
                 </thead>
@@ -951,7 +1017,7 @@ function SalesTab() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-sm text-gray-500">
-                        {formatDateTime(sale.createdAt)}
+                        {formatDateTime(sale.invoiceDate || sale.createdAt)}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1">

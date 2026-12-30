@@ -394,6 +394,10 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
           ...(search.trim() ? { search: search.trim() } : {}),
           ...(branchFilter ? { branchId: branchFilter } : {}),
           ...(statusFilter ? { status: statusFilter } : {}),
+          ...(settlementFilter ? { settlementType: settlementFilter } : {}),
+          ...(paymentModeFilter ? { paymentMode: paymentModeFilter } : {}),
+          ...(dateFrom ? { fromDate: dateFrom } : {}),
+          ...(dateTo ? { toDate: dateTo } : {}),
         }).toString()}`,
         `transactions_${direction.toLowerCase()}.xlsx`
       );
@@ -660,7 +664,7 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
             )}
             <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExport} loading={exporting}>
               <Download className="h-3.5 w-3.5" />
-              Export
+              Export Excel
             </Button>
           </div>
         </CardContent>

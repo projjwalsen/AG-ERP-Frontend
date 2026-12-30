@@ -11,6 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { productApi } from "@/app/services/product.service";
 import { Product } from "@/app/types/product";
+import { negativeGstError } from "@/lib/validation";
 
 export default function EditProductPage() {
   const router = useRouter();
@@ -77,6 +78,11 @@ export default function EditProductPage() {
   const handleSave = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!product) return;
+    const gstError = negativeGstError(form.applicableGST);
+    if (gstError) {
+      addToast(gstError, "error");
+      return;
+    }
     setLoading(true);
     try {
       const payload: Record<string, unknown> = { ...form };
@@ -129,7 +135,7 @@ export default function EditProductPage() {
       <h1 className="text-2xl font-bold text-gray-900">Edit Product</h1>
       <p className="text-gray-500 mt-1">Update master fields. Blending composition is managed under Manufacturing.</p>
 
-      <form onSubmit={handleSave} className="mt-6 space-y-6">
+      <form onSubmit={handleSave} className="mt-6 space-y-6" noValidate>
         <Card>
           <CardContent className="pt-6 space-y-4">
             <div className="space-y-2">
@@ -174,6 +180,8 @@ export default function EditProductPage() {
                 <Label>GST %</Label>
                 <Input
                   type="number"
+                  min="0"
+                  step="0.01"
                   value={form.applicableGST === undefined || form.applicableGST === null ? "" : String(form.applicableGST)}
                   onChange={(e) =>
                     setForm({

@@ -15,7 +15,7 @@ import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
 import { fetchAllSalesOrders } from "@/app/store/salesOrdersSlice";
 import { salesOrderApi } from "@/app/services/sales-order.service";
 import type { SalesOrder } from "@/app/types/sales-order";
-import { downloadBlob } from "@/lib/download";
+import { downloadBlob, downloadFile } from "@/lib/download";
 import { SavedAssetLines } from "@/components/orders/saved-asset-lines";
 import { isAssetOrder, orderTypeLabel } from "@/lib/asset-order";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
@@ -42,6 +42,8 @@ export default function SalesOrderPage() {
   const [pageIndex, setPageIndex] = React.useState(0);
   const [searchTerm, setSearchTerm] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("");
+  const [fromDate, setFromDate] = React.useState("");
+  const [toDate, setToDate] = React.useState("");
   const [viewModal, setViewModal] = React.useState<{ open: boolean; order: SalesOrder | null }>({
     open: false,
     order: null,
@@ -54,6 +56,7 @@ export default function SalesOrderPage() {
   }>({ open: false, order: null, objectUrl: null });
   const [pdfLoading, setPdfLoading] = React.useState(false);
   const [downloadLoading, setDownloadLoading] = React.useState(false);
+  const [exporting, setExporting] = React.useState(false);
 
   const fetchOrders = React.useCallback(async () => {
     try {
@@ -63,16 +66,39 @@ export default function SalesOrderPage() {
           limit: 10,
           search: searchTerm.trim() || undefined,
           status: statusFilter ? (statusFilter as SalesOrder["status"]) : undefined,
+          fromDate: fromDate || undefined,
+          toDate: toDate || undefined,
         })
       ).unwrap();
     } catch (error: unknown) {
       addToast(error instanceof Error ? error.message : String(error || "Failed to fetch sales orders"), "error");
     }
-  }, [addToast, dispatch, pageIndex, searchTerm, statusFilter]);
+  }, [addToast, dispatch, pageIndex, searchTerm, statusFilter, fromDate, toDate]);
 
   React.useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await downloadFile(
+        `api/sales-orders/list?${new URLSearchParams({
+          export: "true",
+          ...(searchTerm.trim() ? { search: searchTerm.trim() } : {}),
+          ...(statusFilter ? { status: statusFilter } : {}),
+          ...(fromDate ? { fromDate } : {}),
+          ...(toDate ? { toDate } : {}),
+        }).toString()}`,
+        "sales-orders.xlsx"
+      );
+      addToast("Sales orders exported successfully", "success");
+    } catch (error: unknown) {
+      addToast(error instanceof Error ? error.message : "Failed to export sales orders", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   React.useEffect(() => {
     return () => {
@@ -305,8 +331,14 @@ export default function SalesOrderPage() {
           <option value="APPROVED">Approved</option>
           <option value="REJECTED">Rejected</option>
         </select>
+        <Input type="date" aria-label="Sales order start date" title="From date" value={fromDate} onChange={(event) => { setFromDate(event.target.value); setPageIndex(0); }} className="w-40" />
+        <Input type="date" aria-label="Sales order end date" title="To date" value={toDate} onChange={(event) => { setToDate(event.target.value); setPageIndex(0); }} className="w-40" />
         <Button variant="outline" size="sm" onClick={fetchOrders}>
           <RefreshCw className="h-4 w-4" />
+        </Button>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExport} loading={exporting}>
+          <Download className="h-3.5 w-3.5" />
+          Export Excel
         </Button>
       </div>
 

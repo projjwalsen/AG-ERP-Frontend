@@ -25,7 +25,12 @@ interface EditUserPageProps {
 const userSchema = z.object({
   name: z.string().min(2, "Min 2 characters"),
   email: z.string().email("Invalid email"),
-  phone: z.string().optional(),
+  phone: z
+    .string()
+    .optional()
+    .refine((value) => !value || /^\d{10}$/.test(value.replace(/[\s-]/g, "")), {
+      message: "Phone number must be 10 digits",
+    }),
   branchAccessType: z.string().optional(),
   branchId: z.string().optional(),
 });
@@ -232,9 +237,16 @@ export default function EditUserPage({ params }: EditUserPageProps) {
                 <div>
                   <Label className="text-xs">Phone (Optional)</Label>
                   <Input
-                    {...register("phone")}
+                    {...register("phone", {
+                      onChange: (event) => {
+                        event.target.value = event.target.value.replace(/\D/g, "").slice(0, 10);
+                      },
+                    })}
                     type="tel"
-                    placeholder="Enter phone number"
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="9876543210"
+                    error={errors.phone?.message}
                     className="mt-1"
                     disabled={isSubmitting}
                   />

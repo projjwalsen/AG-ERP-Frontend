@@ -33,6 +33,7 @@ import {
 import { metaApi } from "@/app/services/meta.service";
 import { hasModulePermission } from "@/lib/usePermissions";
 import { downloadFile } from "@/lib/download";
+import { mobileNumberError } from "@/lib/validation";
 import { Agency } from "@/app/types/agency";
 import { AgencyCreditListCell, CreditTermsFields } from "@/app/agencies/CreditTermsFields";
 import { GstRegistrationDetails, UnverifiedGstinNote } from "@/app/agencies/GstRegistration";
@@ -339,7 +340,7 @@ function AgenciesTab() {
           loading={exporting}
         >
           <Download className="h-3.5 w-3.5" />
-          Export
+          Export Excel
         </Button>
       </div>
 
@@ -870,6 +871,11 @@ function EditAgencyModal({
       addToast("Name and type are required", "error");
       return;
     }
+    const mobileError = mobileNumberError(form.mobileNumber);
+    if (mobileError) {
+      addToast(mobileError, "error");
+      return;
+    }
     const nextGstinError = validateGstin(form.gstin);
     if (nextGstinError) {
       setGstinError(nextGstinError);
@@ -1072,7 +1078,9 @@ function EditAgencyModal({
               <Input
                 id="edit-mobileNumber"
                 value={form.mobileNumber || ""}
-                onChange={(e) => setForm({ ...form, mobileNumber: e.target.value })}
+                onChange={(e) => setForm({ ...form, mobileNumber: e.target.value.replace(/\D/g, "").slice(0, 10) })}
+                maxLength={10}
+                placeholder="9876543210"
               />
             </div>
           </div>

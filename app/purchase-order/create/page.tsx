@@ -28,6 +28,7 @@ import {
   type AssetOrderLine,
   type SubGroupOption,
 } from "@/lib/asset-order";
+import { negativeGstError } from "@/lib/validation";
 import { formatCurrency } from "@/lib/utils";
 
 interface PurchaseOrderFormItem {
@@ -254,6 +255,11 @@ export default function CreatePurchaseOrderPage() {
           addToast(`Select a sub group for ${line.assetName.trim()}`, "error");
           return;
         }
+        const gstError = negativeGstError(parseGstPercent(line.gstPercent));
+        if (gstError) {
+          addToast(`${gstError} for ${line.assetName.trim()}`, "error");
+          return;
+        }
       }
       const names = prepared.map((line) => line.assetName.trim().toLowerCase());
       if (new Set(names).size !== names.length) {
@@ -295,6 +301,13 @@ export default function CreatePurchaseOrderPage() {
     if (!validItems.length) {
       addToast("Please add at least one valid item", "error");
       return;
+    }
+    for (const item of validItems) {
+      const gstError = negativeGstError(item.gstPercent);
+      if (gstError) {
+        addToast(gstError, "error");
+        return;
+      }
     }
 
     const productIds = validItems.map((item) => item.productId);
@@ -347,7 +360,7 @@ export default function CreatePurchaseOrderPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <form onSubmit={handleSubmit} className="space-y-6" noValidate>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="branch">Branch *</Label>

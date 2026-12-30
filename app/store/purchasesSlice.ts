@@ -69,7 +69,7 @@ const initialState: PurchasesState = {
 // GET /api/purchases/get-all
 export const fetchAllPurchases = createAsyncThunk<
   PurchasesListResponse,
-  { page?: number; limit?: number; status?: "PENDING" | "APPROVED" | "REJECTED"; voucherType?: "PURCHASE" | "RCM_PURCHASE"; branchId?: string; search?: string } | undefined,
+  { page?: number; limit?: number; status?: "PENDING" | "APPROVED" | "REJECTED"; voucherType?: "PURCHASE" | "RCM_PURCHASE"; branchId?: string; search?: string; fromDate?: string; toDate?: string } | undefined,
   { rejectValue: string }
 >("purchases/fetchAll", async (params, { rejectWithValue }) => {
   try {

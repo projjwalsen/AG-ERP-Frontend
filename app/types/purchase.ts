@@ -83,6 +83,7 @@ export interface PurchaseBranch {
 export interface Purchase {
   id: string;
   invoiceNo: string;
+  invoiceDate?: string;
   path?: string | null;
   agencyId: string;
   agency?: PurchaseAgency;
