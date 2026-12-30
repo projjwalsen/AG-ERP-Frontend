@@ -14,8 +14,9 @@
 
 import { apiFetch } from "./api";
 import { Branch } from "../types/branch";
+import type { BankAccountType } from "@/lib/bank-account-type";
 
-export type BankAccountType = "SAVINGS" | "CURRENT" | "LOAN/CC";
+export type { BankAccountType };
 
 export interface BankAccount {
   id: string;

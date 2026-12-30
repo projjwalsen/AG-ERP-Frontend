@@ -31,6 +31,11 @@ export function isBankAccountType(value: unknown): value is BankAccountType {
   return value === "SAVINGS" || value === "CURRENT" || value === "LOAN";
 }
 
+export function normalizeBankAccountType(value: unknown): BankAccountType | "" {
+  if (value === "LOAN/CC") return "LOAN";
+  return isBankAccountType(value) ? value : "";
+}
+
 export function getBankAccountType(accountId: string): BankAccountType | "" {
   if (!accountId) return "";
   const stored = readMap()[accountId];

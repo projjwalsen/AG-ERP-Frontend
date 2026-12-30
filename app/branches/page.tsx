@@ -42,6 +42,7 @@ import {
   bankAccountTypeLabel,
   getBankAccountType,
   isBankAccountType,
+  normalizeBankAccountType,
   setBankAccountType,
 } from "@/lib/bank-account-type";
 import { metaApi } from "@/app/services/meta.service";
@@ -811,7 +812,7 @@ function BankAccountsTab() {
             res.data.map((account) => ({
               ...account,
               accountType:
-                (isBankAccountType(account.accountType) && account.accountType) ||
+                normalizeBankAccountType(account.accountType) ||
                 getBankAccountType(account.id) ||
                 null,
             }))
@@ -1173,7 +1174,7 @@ function BankAccountFormModal({
         bankName: editing.bankName,
         bankBranchName: editing.bankBranchName,
         accountType:
-          (isBankAccountType(editing.accountType) && editing.accountType) ||
+          normalizeBankAccountType(editing.accountType) ||
           getBankAccountType(editing.id) ||
           "CURRENT",
       });
