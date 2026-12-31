@@ -42,6 +42,7 @@ export interface CreateProductPayload {
    */
   productType?: ProductType;
   usageType?: ProductUsage;
+  branchIds?: string[];
 }
 
 export interface UpdateProductPayload {
@@ -57,6 +58,7 @@ export interface UpdateProductPayload {
   minimumStockKG?: number;
   sellPricePerUnit?: number;
   productType?: ProductType;
+  branchIds?: string[];
 }
 
 // Raw API response types
@@ -97,8 +99,9 @@ export const productApi = {
   },
 
   // Backend may return active products as either a direct array or wrapped object.
-  async getActive(): Promise<{ success: boolean; message: string; data?: { products: Product[] } }> {
-    const response: RawActiveProductsResponse = await apiFetch(`/api/products/active-list`);
+  async getActive(branchId?: string): Promise<{ success: boolean; message: string; data?: { products: Product[] } }> {
+    const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
+    const response: RawActiveProductsResponse = await apiFetch(`/api/products/active-list${query}`);
     const rawProducts = Array.isArray(response.data)
       ? response.data
       : response.data?.products ?? [];

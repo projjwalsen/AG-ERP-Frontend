@@ -34,6 +34,9 @@ import { metaApi } from "@/app/services/meta.service";
 import { hasModulePermission } from "@/lib/usePermissions";
 import { downloadFile } from "@/lib/download";
 import { Agency } from "@/app/types/agency";
+import { branchApi } from "@/app/services/branch.service";
+import type { Branch } from "@/app/types/branch";
+import { AssignedBranchNames, BranchPicker } from "@/components/branch-picker";
 import { AgencyCreditListCell, CreditTermsFields } from "@/app/agencies/CreditTermsFields";
 import { GstRegistrationDetails, UnverifiedGstinNote } from "@/app/agencies/GstRegistration";
 import {
@@ -394,6 +397,7 @@ function AgenciesTab() {
                                 )}
                               </div>
                             )}
+                            <AssignedBranchNames branches={agency.branches} />
                           </div>
                         </div>
                       </td>
@@ -810,6 +814,8 @@ function EditAgencyModal({
   const [gstinError, setGstinError] = React.useState("");
   const [states, setStates] = React.useState<{ name: string; isoCode: string; stateCode: string }[]>([]);
   const [form, setForm] = React.useState<UpdateAgencyPayload>({});
+  const [branches, setBranches] = React.useState<Branch[]>([]);
+  const [selectedBranchIds, setSelectedBranchIds] = React.useState<string[]>([]);
   const [credit, setCredit] = React.useState<CreditTermsFormState>(() =>
     creditTermsFromAgency(agency)
   );
@@ -817,7 +823,10 @@ function EditAgencyModal({
 
   React.useEffect(() => {
     fetchStates();
-  }, []);
+    branchApi.getActive()
+      .then((response) => setBranches(response.data?.branches || []))
+      .catch(() => addToast("Failed to load branches", "error"));
+  }, [addToast]);
 
   React.useEffect(() => {
     if (!agency) return;
@@ -838,6 +847,7 @@ function EditAgencyModal({
       isTdsApplicable: agency.isTdsApplicable === true,
       isTcsApplicable: agency.isTcsApplicable === true,
     });
+    setSelectedBranchIds((agency.branches || []).map((row) => row.branchId));
     setCredit(creditTermsFromAgency(agency));
     setCreditErrors({});
     setGstinError("");
@@ -881,6 +891,10 @@ function EditAgencyModal({
     const nextCreditErrors = validateCreditTerms(credit);
     setCreditErrors(nextCreditErrors);
     if (rejectCreditTerms(nextCreditErrors)) return;
+    if (selectedBranchIds.length === 0) {
+      addToast("Select at least one branch", "error");
+      return;
+    }
     setShowConfirm(true);
   };
 
@@ -923,6 +937,7 @@ function EditAgencyModal({
       const response = await agencyApi.update(agency.id, {
         ...applyGstinForSave(form, form.gstin, agency.gstin),
         ...creditTermsPayload(credit),
+        branches: selectedBranchIds.map((branchId) => ({ branchId })),
       });
       if (response.success) {
         addToast("Agency updated successfully", "success");
@@ -1137,6 +1152,14 @@ function EditAgencyModal({
               />
             </div>
           </div>
+
+          <BranchPicker
+            id="edit-agency-branches"
+            branches={branches}
+            value={selectedBranchIds}
+            onChange={setSelectedBranchIds}
+            disabled={loading}
+          />
 
           <CreditTermsFields
             idPrefix="edit-credit"

@@ -18,6 +18,7 @@ import { bankApi, type BankAccount } from "@/app/services/bank.service";
 import { purchaseOrderApi } from "@/app/services/purchase-order.service";
 import { salesOrderApi } from "@/app/services/sales-order.service";
 import type { Agency } from "@/app/types/agency";
+import { agencyAssignedToBranch } from "@/components/branch-picker";
 import type { Branch } from "@/app/types/branch";
 import {
   ADVANCE_SETTLEMENT_TYPE_OPTIONS,
@@ -450,7 +451,9 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
                   clearable
                   required
                   panelClassName="w-[420px]"
-                  options={agencies.map<DataSelectOption>((a) => ({
+                  options={agencies
+                    .filter((a) => agencyAssignedToBranch(a, branchId))
+                    .map<DataSelectOption>((a) => ({
                     value: a.id,
                     label: a.name,
                     description: [a.contactPerson, a.gstin].filter(Boolean).join(" • "),

@@ -40,6 +40,11 @@ export interface Product {
   availableStockLTR?: number;
   availableStockMT?: number;
   availableStockNOS?: number;
+  branches?: {
+    branchId: string;
+    isActive?: boolean;
+    branch?: { id: string; name: string; code?: string; state?: string | null };
+  }[];
 }
 
 export interface PaginationMeta {

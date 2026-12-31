@@ -159,6 +159,7 @@ export interface Branch {
 export interface Agency {
   id: string;
   name: string;
+  branches?: { branchId: string }[];
   type: "CLIENT" | "VENDOR" | "BOTH";
   gstin?: string | null;
   contactPerson?: string;

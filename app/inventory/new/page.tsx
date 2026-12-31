@@ -12,6 +12,9 @@ import { productApi, CreateProductPayload } from "@/app/services/product.service
 import { ProductType, ProductUsage } from "@/app/types/product";
 import { DataSelect, DataSelectOption } from "@/components/ui/data-select";
 import { useRouter } from "next/navigation";
+import { branchApi } from "@/app/services/branch.service";
+import type { Branch } from "@/app/types/branch";
+import { BranchPicker } from "@/components/branch-picker";
 
 // The product category is not user-selectable — every create payload
 // sends the "ALL" enum so backend listing matches regardless of which
@@ -42,6 +45,8 @@ export default function NewProductPage() {
 
   const [loading, setLoading] = React.useState(false);
   const [showConfirm, setShowConfirm] = React.useState(false);
+  const [branches, setBranches] = React.useState<Branch[]>([]);
+  const [selectedBranchIds, setSelectedBranchIds] = React.useState<string[]>([]);
 
   const [form, setForm] = React.useState<CreateProductPayload>({
     name: "",
@@ -57,12 +62,29 @@ export default function NewProductPage() {
     sellPricePerUnit: 0,
     productType: DEFAULT_PRODUCT_TYPE,
     usageType: "NORMAL",
+    branchIds: [],
   });
+
+  React.useEffect(() => {
+    branchApi.getActive()
+      .then((response) => {
+        const nextBranches = response.data?.branches || [];
+        setBranches(nextBranches);
+        if (nextBranches.length === 1) {
+          setSelectedBranchIds([nextBranches[0].id]);
+        }
+      })
+      .catch(() => addToast("Failed to load branches", "error"));
+  }, [addToast]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name || !form.category) {
       addToast("Name and category are required", "error");
+      return;
+    }
+    if (selectedBranchIds.length === 0) {
+      addToast("Select at least one branch", "error");
       return;
     }
     if (!form.sellPricePerUnit || form.sellPricePerUnit <= 0) {
@@ -89,7 +111,7 @@ export default function NewProductPage() {
     setShowConfirm(false);
     setLoading(true);
     try {
-      const response = await productApi.create(form);
+      const response = await productApi.create({ ...form, branchIds: selectedBranchIds });
       if (response && response.success) {
         setLoading(false);
         addToast("Product created successfully", "success");
@@ -136,6 +158,14 @@ export default function NewProductPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
+            <BranchPicker
+              id="product-branches"
+              branches={branches}
+              value={selectedBranchIds}
+              onChange={setSelectedBranchIds}
+              disabled={loading}
+            />
+
             <div className="space-y-2">
               <Label htmlFor="name">Product Name *</Label>
               <Input

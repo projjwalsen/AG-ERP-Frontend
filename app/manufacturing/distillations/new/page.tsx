@@ -20,6 +20,7 @@ import { Branch } from "@/app/types/branch";
 import { Product, ProductUnit } from "@/app/types/product";
 import { AvailableBatch } from "@/app/types/inventory";
 import { formatDate } from "@/lib/utils";
+import { productAssignedToBranch } from "@/components/branch-picker";
 
 type MaterialRow = {
   id: string;
@@ -213,10 +214,12 @@ export default function NewDistillationPage() {
     );
   }
 
-  const productOptions = products.map<DataSelectOption>((p) => ({
-    value: p.id,
-    label: p.name,
-  }));
+  const productOptions = products
+    .filter((p) => productAssignedToBranch(p, branchId))
+    .map<DataSelectOption>((p) => ({
+      value: p.id,
+      label: p.name,
+    }));
   const branchOptions = branches.map<DataSelectOption>((b) => ({
     value: b.id,
     label: `${b.name}${b.code ? ` (${b.code})` : ""}`,

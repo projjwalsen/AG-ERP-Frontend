@@ -36,6 +36,7 @@ import { InvoiceAdvanceNote } from "@/app/transactions/components/InvoiceAdvance
 import { transactionApi } from "@/app/services/transaction.service";
 import type { ApplicableAdvancePreview } from "@/app/types/transaction";
 import { FileDropzone } from "@/components/ui/file-dropzone";
+import { agencyAssignedToBranch, productAssignedToBranch } from "@/components/branch-picker";
 
 /**
  * Per-product card carries a list of (batchId, quantity) allocations.
@@ -1072,7 +1073,12 @@ export default function NewSalePage() {
                     clearable
                     panelClassName="w-[420px]"
                     options={agencies
-                      .filter((agency) => agency.id && agency.name)
+                      .filter(
+                        (agency) =>
+                          agency.id &&
+                          agency.name &&
+                          agencyAssignedToBranch(agency, formData.branchId)
+                      )
                       .map<DataSelectOption>((agency) => ({
                         value: agency.id,
                         label: agency.name,
@@ -1215,7 +1221,9 @@ export default function NewSalePage() {
                             searchable
                             triggerClassName="h-10 px-2 text-base"
                             panelClassName="w-[640px]"
-                            options={products.map<DataSelectOption>((product) => ({
+                            options={products
+                              .filter((product) => productAssignedToBranch(product, formData.branchId))
+                              .map<DataSelectOption>((product) => ({
                               value: product.id,
                               label: product.name,
                               badge: product.baseUnit,

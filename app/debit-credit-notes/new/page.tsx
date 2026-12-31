@@ -18,6 +18,7 @@ import { agencyApi } from "@/app/services/agency.service";
 import { branchApi } from "@/app/services/branch.service";
 import { formatCurrency, formatDateTime, cn } from "@/lib/utils";
 import type { Agency } from "@/app/types/agency";
+import { agencyAssignedToBranch } from "@/components/branch-picker";
 import type { Branch } from "@/app/types/branch";
 import type {
   DebitCreditNoteSelectableInvoice,
@@ -352,7 +353,9 @@ function NewDebitCreditNoteContent() {
                   searchable
                   clearable
                   panelClassName="w-[460px]"
-                  options={agencies.map((agency) => ({
+                  options={agencies
+                    .filter((agency) => agencyAssignedToBranch(agency, branchId))
+                    .map((agency) => ({
                     value: agency.id,
                     label: agency.name,
                     description: [agency.gstin, agency.city, agency.state].filter(Boolean).join(" - "),

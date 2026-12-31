@@ -34,6 +34,7 @@ import {
   remainingMs,
 } from "@/app/types/distillation";
 import { Product, ProductUnit } from "@/app/types/product";
+import { productAssignedToBranch } from "@/components/branch-picker";
 
 function StatusBadge({ status }: { status: DistillationStatus | string }) {
   const config: Record<
@@ -859,7 +860,11 @@ export function DistillationPanel({
                   : "Record wastage only when input stock was already deducted."}
               </p>
               {terminating && terminating.inputsDeducted !== false && (
-                <WastageEditor rows={wastages} setRows={setWastages} products={products} />
+                <WastageEditor
+                  rows={wastages}
+                  setRows={setWastages}
+                  products={products.filter((p) => productAssignedToBranch(p, terminating.branchId))}
+                />
               )}
               <div className="space-y-2">
                 <Label>Remarks</Label>
@@ -965,7 +970,11 @@ export function DistillationPanel({
                 </div>
               </div>
 
-              <WastageEditor rows={wastages} setRows={setWastages} products={products} />
+              <WastageEditor
+                rows={wastages}
+                setRows={setWastages}
+                products={products.filter((p) => productAssignedToBranch(p, approving?.branchId))}
+              />
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">

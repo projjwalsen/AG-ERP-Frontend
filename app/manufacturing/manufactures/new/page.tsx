@@ -28,6 +28,7 @@ import { inventoryApi } from "@/app/services/inventory.service";
 import { manufacturingApi } from "@/app/services/manufacturing.service";
 import { Branch } from "@/app/types/branch";
 import { Product, ProductUnit } from "@/app/types/product";
+import { productAssignedToBranch } from "@/components/branch-picker";
 import { AvailableBatch } from "@/app/types/inventory";
 import {
   ManufacturePreview,
@@ -298,17 +299,22 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
     };
   }, []);
 
+  const branchProducts = React.useMemo(
+    () => products.filter((p) => productAssignedToBranch(p, branchId)),
+    [products, branchId]
+  );
+
   const inputProducts = React.useMemo(
-    () => products.filter((p) => p.id !== outputProductId),
-    [products, outputProductId]
+    () => branchProducts.filter((p) => p.id !== outputProductId),
+    [branchProducts, outputProductId]
   );
 
   const outputProducts = React.useMemo(
     () =>
-      products.filter(
+      branchProducts.filter(
         (p) => p.productType === "MANUFACTURED" || p.productType === "BOTH"
       ),
-    [products]
+    [branchProducts]
   );
 
   const branchOptions: DataSelectOption[] = React.useMemo(

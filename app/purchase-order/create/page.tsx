@@ -29,6 +29,7 @@ import {
   type SubGroupOption,
 } from "@/lib/asset-order";
 import { formatCurrency } from "@/lib/utils";
+import { agencyAssignedToBranch, productAssignedToBranch } from "@/components/branch-picker";
 
 interface PurchaseOrderFormItem {
   id: string;
@@ -201,6 +202,8 @@ export default function CreatePurchaseOrderPage() {
 
   const selectedAgency = agencies.find((agency) => agency.id === formData.agencyId);
   const selectedBranch = branches.find((branch) => branch.id === formData.branchId);
+  const branchAgencies = agencies.filter((agency) => agencyAssignedToBranch(agency, formData.branchId));
+  const branchProducts = products.filter((product) => productAssignedToBranch(product, formData.branchId));
   const sameState = Boolean(
     branchStateCode(selectedBranch) &&
       selectedAgency?.stateCode?.trim() &&
@@ -236,6 +239,21 @@ export default function CreatePurchaseOrderPage() {
     event.preventDefault();
     if (!formData.agencyId || !formData.branchId) {
       addToast("Please select vendor and branch", "error");
+      return;
+    }
+    if (selectedAgency && !agencyAssignedToBranch(selectedAgency, formData.branchId)) {
+      addToast(`${selectedAgency.name} is not assigned to the selected branch`, "error");
+      return;
+    }
+    const unassignedProduct = isAsset
+      ? undefined
+      : products.find(
+          (product) =>
+            items.some((item) => item.productId === product.id) &&
+            !productAssignedToBranch(product, formData.branchId)
+        );
+    if (unassignedProduct) {
+      addToast(`${unassignedProduct.name} is not assigned to the selected branch`, "error");
       return;
     }
 
@@ -377,7 +395,7 @@ export default function CreatePurchaseOrderPage() {
                   searchable
                   clearable
                   panelClassName="w-[420px]"
-                  options={agencies.map<DataSelectOption>((agency) => ({
+                  options={branchAgencies.map<DataSelectOption>((agency) => ({
                     value: agency.id,
                     label: agency.name,
                     description: [agency.contactPerson, agency.email, agency.gstin].filter(Boolean).join(" - "),
@@ -453,7 +471,7 @@ export default function CreatePurchaseOrderPage() {
                               showDescriptionInTrigger={false}
                               triggerClassName="h-10 px-2 text-base"
                               panelClassName="w-[640px]"
-                              options={products.map<DataSelectOption>((product) => ({
+                              options={branchProducts.map<DataSelectOption>((product) => ({
                                 value: product.id,
                                 label: product.name || product.sku || product.id,
                                 description: productDescription(product),

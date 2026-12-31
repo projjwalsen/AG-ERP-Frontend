@@ -25,6 +25,7 @@ import {
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { useAppSelector } from "@/app/store/hooks";
 import { productApi, UpdateProductPayload } from "@/app/services/product.service";
+import { AssignedBranchNames } from "@/components/branch-picker";
 import {
   importProductMaster,
   ProductImportProgress,
@@ -352,6 +353,7 @@ function ProductsTab() {
                                   : product.disclaimer}
                               </p>
                             )}
+                            <AssignedBranchNames branches={product.branches} />
                           </div>
                         </div>
                       </td>
@@ -1001,6 +1003,21 @@ function ViewProductModal({
                 {product.isActive ? "Active" : "Inactive"}
               </Badge>
             </div>
+          </div>
+
+          <div>
+            <p className="text-xs text-gray-500 uppercase mb-2">Assigned Branches ({product.branches?.length || 0})</p>
+            {product.branches && product.branches.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {product.branches.map((row) => (
+                  <Badge key={row.branchId} variant="secondary">
+                    {row.branch?.name || row.branchId}
+                  </Badge>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-gray-500">No branches assigned</p>
+            )}
           </div>
 
           {product.description && (

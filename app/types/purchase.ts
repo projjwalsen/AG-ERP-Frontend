@@ -84,6 +84,7 @@ export interface Purchase {
   id: string;
   invoiceNo: string;
   path?: string | null;
+  isRcm?: boolean;
   agencyId: string;
   agency?: PurchaseAgency;
   branchId: string;

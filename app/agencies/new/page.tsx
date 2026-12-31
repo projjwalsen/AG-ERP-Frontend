@@ -28,6 +28,9 @@ import {
   validateGstin,
 } from "@/lib/gstin";
 import { useRouter } from "next/navigation";
+import { branchApi } from "@/app/services/branch.service";
+import type { Branch } from "@/app/types/branch";
+import { BranchPicker } from "@/components/branch-picker";
 
 // Indian mobile: 10 digits starting 6-9, optionally prefixed with
 // +91, 91, or 0. Spaces and hyphens are ignored.
@@ -63,6 +66,8 @@ export default function NewAgencyPage() {
   const [loading, setLoading] = React.useState(false);
   const [showConfirm, setShowConfirm] = React.useState(false);
   const [states, setStates] = React.useState<{ name: string; isoCode: string; stateCode: string }[]>([]);
+  const [branches, setBranches] = React.useState<Branch[]>([]);
+  const [selectedBranchIds, setSelectedBranchIds] = React.useState<string[]>([]);
   const [credit, setCredit] = React.useState<CreditTermsFormState>(emptyCreditTerms);
   const [creditErrors, setCreditErrors] = React.useState<CreditTermsErrors>({});
 
@@ -87,6 +92,7 @@ export default function NewAgencyPage() {
 
   React.useEffect(() => {
     fetchStates();
+    fetchBranches();
   }, []);
 
   const fetchStates = async () => {
@@ -97,6 +103,20 @@ export default function NewAgencyPage() {
       }
     } catch (err) {
       console.error("Failed to fetch states", err);
+    }
+  };
+
+  const fetchBranches = async () => {
+    try {
+      const response = await branchApi.getActive();
+      const nextBranches = response.data?.branches || [];
+      setBranches(nextBranches);
+      if (nextBranches.length === 1) {
+        setSelectedBranchIds([nextBranches[0].id]);
+      }
+    } catch (err) {
+      console.error("Failed to fetch branches", err);
+      addToast("Failed to load branches", "error");
     }
   };
 
@@ -141,6 +161,10 @@ export default function NewAgencyPage() {
       addToast("Name and type are required", "error");
       return;
     }
+    if (selectedBranchIds.length === 0) {
+      addToast("Select at least one branch", "error");
+      return;
+    }
     const fieldErrors = validateFields(form);
     const nextCreditErrors = validateCreditTerms(credit);
     setErrors(fieldErrors);
@@ -181,6 +205,7 @@ export default function NewAgencyPage() {
       const response = await agencyApi.create({
         ...applyGstinForSave(form, form.gstin),
         ...creditTermsPayload(credit),
+        branches: selectedBranchIds.map((branchId) => ({ branchId })),
       });
       if (response && response.success) {
         addToast("Agency created successfully", "success");
@@ -227,6 +252,14 @@ export default function NewAgencyPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
+            <BranchPicker
+              id="agency-branches"
+              branches={branches}
+              value={selectedBranchIds}
+              onChange={setSelectedBranchIds}
+              disabled={loading}
+            />
+
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="name">Agency Name *</Label>

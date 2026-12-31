@@ -11,6 +11,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { productApi } from "@/app/services/product.service";
 import { Product } from "@/app/types/product";
+import { branchApi } from "@/app/services/branch.service";
+import type { Branch } from "@/app/types/branch";
+import { BranchPicker } from "@/components/branch-picker";
 
 export default function EditProductPage() {
   const router = useRouter();
@@ -22,6 +25,8 @@ export default function EditProductPage() {
   const [loadError, setLoadError] = React.useState("");
   const [product, setProduct] = React.useState<Product | null>(null);
   const [form, setForm] = React.useState<Record<string, unknown>>({});
+  const [branches, setBranches] = React.useState<Branch[]>([]);
+  const [selectedBranchIds, setSelectedBranchIds] = React.useState<string[]>([]);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -65,21 +70,33 @@ export default function EditProductPage() {
         sellPricePerUnit: res.data.product.sellPricePerUnit,
         productType: res.data.product.productType,
       });
+      setSelectedBranchIds((res.data.product.branches || []).map((row) => row.branchId));
     };
 
     loadProduct();
+    branchApi.getActive()
+      .then((response) => {
+        if (!cancelled) setBranches(response.data?.branches || []);
+      })
+      .catch(() => {
+        if (!cancelled) addToast("Failed to load branches", "error");
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [productId]);
+  }, [productId, addToast]);
 
   const handleSave = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!product) return;
+    if (selectedBranchIds.length === 0) {
+      addToast("Select at least one branch", "error");
+      return;
+    }
     setLoading(true);
     try {
-      const payload: Record<string, unknown> = { ...form };
+      const payload: Record<string, unknown> = { ...form, branchIds: selectedBranchIds };
       for (const key of ["density", "minimumStockKG", "applicableGST", "hsnNo"]) {
         if (payload[key] === null || payload[key] === "") delete payload[key];
       }
@@ -132,6 +149,14 @@ export default function EditProductPage() {
       <form onSubmit={handleSave} className="mt-6 space-y-6">
         <Card>
           <CardContent className="pt-6 space-y-4">
+            <BranchPicker
+              id="edit-product-branches"
+              branches={branches}
+              value={selectedBranchIds}
+              onChange={setSelectedBranchIds}
+              disabled={loading}
+            />
+
             <div className="space-y-2">
               <Label>Product Name *</Label>
               <Input
