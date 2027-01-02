@@ -74,7 +74,7 @@ function DashboardFilterControls({ value, resolvedFilters, branches, allowAllBra
         setPeriod(next);
         if (next !== "CUSTOM") apply(next);
       }}>
-        {periods.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+        {periods.filter((option) => option.id !== "LAST_3_MONTHS").map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
       </select>
     </label>
     <div className={`${labelClass} sm:w-40`}>
