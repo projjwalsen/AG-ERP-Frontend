@@ -9,7 +9,7 @@ export function tenDigitPhoneError(value?: string, label = "Phone number"): stri
 export function mobileNumberError(value?: string): string {
   const raw = (value || "").trim();
   if (!raw) return "";
-  return /^[6-9]\d{9}$/.test(compactPhone(raw))
+  return /^\d{10}$/.test(compactPhone(raw))
     ? ""
     : "Enter a valid 10-digit mobile number";
 }

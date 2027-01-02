@@ -3,6 +3,12 @@ require('./register-typescript.cjs');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { densityError, isCalendarDate, parseDateText, calendarTimestamp, dateRangeError, validateRequestBody, validateRequestQuery } = require('../lib/form-validation.ts');
+const { mobileNumberError } = require('../lib/validation.ts');
+
+test('agency mobile accepts any leading digit after spacing/hyphen cleanup and rejects invalid lengths or characters', () => {
+  for (const value of ['', '   ', '1234567895', '9876543210', '12 34-567895']) assert.equal(mobileNumberError(value), '', value);
+  for (const value of ['123456789', '12345678950', '+91 9876543210', '12345abc90']) assert.match(mobileNumberError(value), /valid 10-digit/);
+});
 
 test('density rejects non-positive/nonfinite values and retains optional blanks and four decimal precision', () => {
   for (const value of [-1, '-0.8', 0, '0', NaN, Infinity, -Infinity, 'NaN', 'Infinity', ' ']) {
