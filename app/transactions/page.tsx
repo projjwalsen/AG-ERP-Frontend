@@ -1,6 +1,9 @@
 "use client";
 import * as React from "react";
 import { useDefaultBranch } from "@/lib/use-default-branch";
+import { BranchFilter, useBranchFilter } from "@/components/filters/branch-filter";
+import { DateRangeError } from "@/components/filters/date-range-error";
+import { dateRangeError } from "@/lib/form-validation";
 import Link from "next/link";
 import {
   ArrowDownToLine,
@@ -26,7 +29,6 @@ import { hasModulePermission } from "@/lib/usePermissions";
 import { downloadFile } from "@/lib/download";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
 import { agencyApi } from "@/app/services/agency.service";
-import { branchApi } from "@/app/services/branch.service";
 import { ImportButton } from "@/app/components/import/ImportButton";
 import { JournalImportButton } from "@/app/components/import/JournalImportButton";
 import {
@@ -35,7 +37,6 @@ import {
 } from "@/app/store/transactionsSlice";
 import {
   Agency,
-  Branch,
   PaymentMode,
   SettlementType,
   Transaction,
@@ -166,11 +167,11 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
   const canApprove = hasModulePermission(permissions, "TRANSACTION", "APPROVE");
 
   const [agencies, setAgencies] = React.useState<Agency[]>([]);
-  const [branches, setBranches] = React.useState<Branch[]>([]);
+  const branch = useBranchFilter();
+  const { branches, branchFilter, setBranchFilter, branchReady } = branch;
+  useDefaultBranch(branches, branchFilter, setBranchFilter);
 
   const [search, setSearch] = React.useState<string>("");
-  const [branchFilter, setBranchFilter] = React.useState<string>("");
-  useDefaultBranch(branches, branchFilter, setBranchFilter);
   const [paymentModeFilter, setPaymentModeFilter] = React.useState<string>("");
   const [settlementFilter, setSettlementFilter] = React.useState<string>("");
   const [statusFilter, setStatusFilter] = React.useState<string>("");
@@ -186,13 +187,9 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
     let cancelled = false;
     const load = async () => {
       try {
-        const [a, b] = await Promise.all([
-          agencyApi.getAll({ limit: 200 }),
-          branchApi.getActive(),
-        ]);
+        const a = await agencyApi.getAll({ limit: 200 });
         if (cancelled) return;
         if (a.success && a.data) setAgencies(a.data.agencies || []);
-        if (b.success && b.data) setBranches(b.data.branches || []);
       } catch {
         // Filters are non-critical; we can still show the page.
       }
@@ -206,6 +203,7 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
   // Push the direction + backend-supported filters to the API. The
   // direction is always pinned so each tab only sees its own rows.
   const fetchTransactions = React.useCallback(() => {
+    if (!branchReady || dateRangeError(dateFrom, dateTo)) return;
     const params: Parameters<typeof fetchAllTransactions>[0] = {
       page: currentPage,
       limit: pageSize,
@@ -219,18 +217,17 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
     if (dateFrom) params.fromDate = dateFrom;
     if (dateTo) params.toDate = dateTo;
     dispatch(fetchAllTransactions(params));
-  }, [dispatch, currentPage, search, branchFilter, statusFilter, settlementFilter, paymentModeFilter, dateFrom, dateTo, direction]);
+  }, [dispatch, currentPage, search, branchFilter, statusFilter, settlementFilter, direction, branchReady, dateFrom, dateTo, paymentModeFilter]);
 
   React.useEffect(() => {
     fetchTransactions();
   }, [fetchTransactions]);
 
-  // The pending-total counter is global, not per direction — fetch it
-  // once per tab mount so the badge in the action row stays current.
+  // Keep the pending counter in the selected branch and direction.
   React.useEffect(() => {
-    if (!canView) return;
-    dispatch(fetchPendingTotal());
-  }, [dispatch, canView]);
+    if (!canView || !branchReady) return;
+    dispatch(fetchPendingTotal({ branchId: branchFilter || undefined, direction }));
+  }, [dispatch, canView, branchReady, branchFilter, direction]);
 
   React.useEffect(() => {
     if (error) addToast(error, "error");
@@ -272,6 +269,7 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
   // filters applied to fetchTransactions — minus pagination, so the export
   // contains the full matching dataset.
   const handleExport = async () => {
+    if (!branchReady || dateRangeError(dateFrom, dateTo)) return;
     setExporting(true);
     try {
       await downloadFile(
@@ -297,6 +295,7 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
   };
 
   const clearFilters = () => {
+    setCurrentPage(1);
     setSearch("");
     setBranchFilter("");
     setPaymentModeFilter("");
@@ -451,19 +450,13 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
                 className="pl-9"
               />
             </div>
-            <FilterSelect
-              value={branchFilter}
-              onChange={(v) => {
-                setBranchFilter(v);
-                setCurrentPage(1);
-              }}
-              placeholder="All Branches"
-              options={branches.map((b) => ({ label: b.name, value: b.id }))}
-              className="w-44"
-            />
+            <BranchFilter filter={branch} onChange={(id) => { setBranchFilter(id); setCurrentPage(1); }} />
             <FilterSelect
               value={paymentModeFilter}
-              onChange={(v) => setPaymentModeFilter(v)}
+              onChange={(v) => {
+                setPaymentModeFilter(v);
+                setCurrentPage(1);
+              }}
               placeholder="All Payment Modes"
               options={[
                 { label: "Online", value: "ONLINE" },
@@ -504,7 +497,7 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
               <Input
                 type="date"
                 value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
+                onChange={(e) => { setDateFrom(e.target.value); setCurrentPage(1); }}
                 className="w-36 h-9"
                 aria-label="Start date"
                 data-date-range="start"
@@ -513,12 +506,13 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
               <Input
                 type="date"
                 value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
+                onChange={(e) => { setDateTo(e.target.value); setCurrentPage(1); }}
                 className="w-36 h-9"
                 aria-label="End date"
                 data-date-range="end"
               />
             </div>
+            <DateRangeError start={dateFrom} end={dateTo} />
             {hasFilters && (
               <Button
                 variant="ghost"

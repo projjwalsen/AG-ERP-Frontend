@@ -1,4 +1,5 @@
 "use client";
+import { dateRangeError } from "@/lib/form-validation";
 
 import * as React from "react";
 import {
@@ -497,6 +498,8 @@ function BranchLedgerDetailContent() {
   const [exporting, setExporting] = React.useState(false);
 
   const handleExport = async () => {
+    const dateError = dateRangeError(draftStartDate, draftEndDate);
+    if (dateError) { addToast(dateError, "error"); return; }
     if (!branchId) return;
     setExporting(true);
     try {
@@ -523,6 +526,8 @@ function BranchLedgerDetailContent() {
   // a refetch via the useEffect on `fetchData`. The same range stays in
   // the URL when switching between Cash Book and Bank Book.
   const applyFilters = () => {
+    const dateError = dateRangeError(draftStartDate, draftEndDate);
+    if (dateError) { addToast(dateError, "error"); return; }
     const nextStart = draftStartDate || (isBook ? DEFAULT_BOOK_START_DATE : "");
     const nextEnd = draftEndDate || (isBook ? DEFAULT_BOOK_END_DATE : "");
     if (nextStart && nextEnd && nextStart > nextEnd) {

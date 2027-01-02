@@ -2,10 +2,8 @@
 import { apiFetch } from "./api";
 import { fetchBlob } from "@/lib/download";
 import {
-  InventoryBatch,
   InventoryListResponse,
   AvailableBatch,
-  InventorySummaryRecord,
   InventorySummaryListResponse,
   ProductBatchHistoryResponse,
 } from "../types/inventory";
@@ -63,7 +61,7 @@ export const inventoryApi = {
   },
 
   // GET /api/inventory/summary - Product-wise stock summary across branches
-  async getSummary(params?: GetInventorySummaryParams): Promise<{ success: boolean; message: string; data?: InventorySummaryListResponse }> {
+  async getSummary(params?: GetInventorySummaryParams, signal?: AbortSignal): Promise<{ success: boolean; message: string; data?: InventorySummaryListResponse }> {
     const queryParams = new URLSearchParams();
     if (params?.page) queryParams.append("page", String(params.page));
     if (params?.limit) queryParams.append("limit", String(params.limit));
@@ -74,7 +72,7 @@ export const inventoryApi = {
 
     const query = queryParams.toString();
     const url = query ? `api/inventory/summary?${query}` : "api/inventory/summary";
-    return apiFetch<InventorySummaryListResponse>(url);
+    return apiFetch<InventorySummaryListResponse>(url, { signal });
   },
 
   // GET /api/inventory/product/:productId/batch-history - Branch + batch history for a product

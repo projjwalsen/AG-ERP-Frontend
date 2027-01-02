@@ -1,4 +1,5 @@
 "use client";
+import { useDensityFieldError } from "@/lib/use-density-field-error";
 
 import * as React from "react";
 import { Package, Plus, Search, Edit, Eye, MoreHorizontal, Scale, IndianRupee, Download, Upload, FileSpreadsheet, CheckCircle2, AlertTriangle } from "lucide-react";
@@ -36,6 +37,7 @@ import { downloadFile } from "@/lib/download";
 import { Product } from "@/app/types/product";
 import { useRouter } from "next/navigation";
 import { negativeGstError } from "@/lib/validation";
+import { densityError } from "@/lib/form-validation";
 
 const categoryOptions = [
   "ALL",
@@ -788,12 +790,16 @@ function EditProductModal({
     }
   }, [product, open]);
 
+  const densityField = useDensityFieldError(form.density);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name || !form.category) {
       addToast("Name and category are required", "error");
       return;
     }
+    const densityMessage = densityError(form.density);
+    if (densityMessage) { addToast(densityMessage, "error"); return; }
     const gstError = negativeGstError(form.applicableGST);
     if (gstError) {
       addToast(gstError, "error");
@@ -803,6 +809,7 @@ function EditProductModal({
   };
 
   const handleConfirmUpdate = async () => {
+    if (densityError(form.density)) { addToast(densityError(form.density), "error"); return; }
     setShowConfirm(false);
     setLoading(true);
     try {
@@ -811,10 +818,12 @@ function EditProductModal({
         addToast("Product updated successfully", "success");
         onSuccess();
       } else {
+        densityField.report(response.message);
         addToast(response.message || "Failed to update product", "error");
         setLoading(false);
       }
     } catch (err: any) {
+      densityField.report(err);
       addToast(err?.message || "Failed to update product", "error");
       setLoading(false);
     }
@@ -934,11 +943,14 @@ function EditProductModal({
           <div className="space-y-2">
             <Label htmlFor="edit-density">Density (kg/L)</Label>
             <Input
-              id="edit-density"
+              density
+                error={densityField.error}
+                min="0.0001"
+                id="edit-density"
               type="number"
-              step="0.01"
+              step="0.0001"
               value={form.density ?? ""}
-              onChange={(e) => setForm({ ...form, density: e.target.value ? Number(e.target.value) : undefined })}
+              onChange={(e) => setForm({ ...form, density: e.target.value })}
             />
           </div>
 
@@ -978,7 +990,7 @@ function EditProductModal({
 
           <DialogFooter className="gap-2">
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit">Update Product</Button>
+            <Button type="submit" disabled={Boolean(densityError(form.density))}>Update Product</Button>
           </DialogFooter>
         </form>
       </DialogContent>

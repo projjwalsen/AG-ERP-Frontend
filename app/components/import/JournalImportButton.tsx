@@ -1,4 +1,5 @@
 "use client";
+import { Input } from "@/components/ui/input";
 
 import * as React from "react";
 import { useDefaultBranch } from "@/lib/use-default-branch";
@@ -190,7 +191,7 @@ export function JournalImportButton({
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="opening-balance-date">Opening date</Label>
-                  <input id="opening-balance-date" type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} disabled={running} className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm" />
+                  <Input id="opening-balance-date" type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} disabled={running} className="h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm" />
                 </div>
               </div>
             )}

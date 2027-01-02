@@ -1,4 +1,5 @@
 "use client";
+import { calendarTimestamp } from "@/lib/form-validation";
 
 import * as React from "react";
 import { useDefaultBranch } from "@/lib/use-default-branch";
@@ -72,7 +73,7 @@ const emptyTransport: PurchaseTransportDetails = {
 // whether to include the field in the payload.
 function dateInputToIso(d: string): string {
   if (!d) return "";
-  return `${d}T00:00:00.000Z`;
+  return calendarTimestamp(d);
 }
 
 const transportDateFields = new Set<keyof PurchaseTransportDetails>([

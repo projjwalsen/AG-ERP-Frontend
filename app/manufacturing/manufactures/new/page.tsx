@@ -1,7 +1,9 @@
 "use client";
+import { useDensityFieldError } from "@/lib/use-density-field-error";
 
 import * as React from "react";
 import { useDefaultBranch } from "@/lib/use-default-branch";
+import { densityError } from "@/lib/form-validation";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -575,6 +577,7 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
     );
   };
 
+  const densityField = useDensityFieldError(materials);
   const parsedItems = React.useMemo(() => {
     const items: Array<{
       productId: string;
@@ -582,6 +585,7 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
       quantity: number;
       unit: ProductUnit;
       density: number;
+      densityOverride?: number;
       purchasePrice: number;
       available: number;
       batchNo: string;
@@ -589,7 +593,7 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
     }> = [];
     for (const m of materials) {
       if (!m.productId) continue;
-      const materialDensity = Number(m.density) || 0;
+      const materialDensity = m.density === "" ? null : Number(m.density);
       for (const a of m.allocations) {
         const qty = Number(a.quantity) || 0;
         if (!(qty > 0)) continue;
@@ -598,7 +602,8 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
           batchId: a.batchId,
           quantity: qty,
           unit: m.unit,
-          density: materialDensity || Number(a.density) || 0,
+          density: materialDensity ?? (a.density == null ? 0 : Number(a.density)),
+          densityOverride: materialDensity ?? undefined,
           purchasePrice: a.purchasePrice,
           available: availableForUnit(a, m.unit),
           batchNo: a.batchNo,
@@ -618,6 +623,14 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
 
   const clientErrors = React.useMemo(() => {
     const errors: string[] = [];
+    for (const material of materials) {
+      const error = densityError(material.density);
+      if (error) errors.push(error);
+      for (const allocation of material.allocations) {
+        const allocationError = densityError(allocation.density);
+        if (material.density === "" && allocationError) errors.push(allocationError);
+      }
+    }
     if (!branchId) errors.push("Branch is required");
     if (!outputProductId) errors.push("Output product is required");
     if (parsedItems.length === 0) errors.push("Add at least one composition material");
@@ -647,7 +660,7 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
     }
     if (overhead < 0) errors.push("Overhead cannot be negative");
     return errors;
-  }, [branchId, outputProductId, outputUnit, parsedItems, overhead]);
+  }, [branchId, outputProductId, outputUnit, parsedItems, overhead, materials]);
 
   const payloadBody = React.useMemo(
     () => ({
@@ -662,7 +675,7 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
         batchId: i.batchId,
         quantity: i.quantity,
         unit: i.unit,
-        density: i.density || undefined,
+        density: i.densityOverride,
       })),
     }),
     [branchId, outputProductId, outputQty, outputUnit, overhead, remarks, parsedItems]
@@ -699,11 +712,13 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
           setPreview(res.data);
         } else if (!cancelled) {
           setPreview(null);
+          densityField.report(res.message);
           if (res.message) addToast(res.message, "error");
         }
       } catch (err: unknown) {
         if (!cancelled) {
           setPreview(null);
+          densityField.report(err);
           addToast(
             err instanceof Error ? err.message : "Preview failed",
             "error"
@@ -743,6 +758,7 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
         addToast(isEdit ? "Blending draft updated" : "Blending draft created", "success");
         router.push("/manufacturing/manufactures");
       } else {
+        densityField.report(res.message);
         const message = res.message || (isEdit ? "Failed to update blending" : "Failed to create blending");
         addToast(message, "error");
         if (isEdit && /only draft/i.test(message)) {
@@ -751,6 +767,7 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
         }
       }
     } catch (err: unknown) {
+      densityField.report(err);
       const message =
         err instanceof Error
           ? err.message
@@ -992,6 +1009,9 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
                     <div className="md:col-span-2 space-y-1">
                       <Label className="text-xs text-gray-500">Density</Label>
                       <Input
+                        density
+                        error={densityField.error}
+                        min="0.0001"
                         type="number"
                         step="0.0001"
                         value={material.density}

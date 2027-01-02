@@ -20,6 +20,8 @@ import {
 } from "@/app/types/transaction";
 
 export interface TransactionsState {
+  listRequestId?: string;
+  pendingRequestId?: string;
   transactions: Transaction[];
   currentTransaction: Transaction | null;
   /**
@@ -196,11 +198,12 @@ export const fetchAllTransactions = createAsyncThunk<
  */
 export const fetchPendingTotal = createAsyncThunk<
   PaginationMeta,
-  void,
+  Pick<GetTransactionsParams, "branchId" | "direction"> | undefined,
   { rejectValue: string }
->("transactions/fetchPendingTotal", async (_, { rejectWithValue }) => {
+>("transactions/fetchPendingTotal", async (params, { rejectWithValue }) => {
   try {
     const response = await transactionApi.getAll({
+      ...params,
       status: "PENDING",
       page: 1,
       limit: 1,
@@ -470,11 +473,13 @@ const transactionsSlice = createSlice({
   extraReducers: (builder) => {
     builder
       // fetchAllTransactions
-      .addCase(fetchAllTransactions.pending, (state) => {
+      .addCase(fetchAllTransactions.pending, (state, action) => {
+        state.listRequestId = action.meta.requestId;
         state.isLoading = true;
         state.error = null;
       })
       .addCase(fetchAllTransactions.fulfilled, (state, action) => {
+        if (state.listRequestId !== action.meta.requestId) return;
         state.isLoading = false;
         // Cast every amount through toNumber so the rest of the app can do
         // arithmetic on it. The Prisma Decimal serializes as a JSON string
@@ -483,14 +488,18 @@ const transactionsSlice = createSlice({
         state.pagination = action.payload.meta;
       })
       .addCase(fetchAllTransactions.rejected, (state, action) => {
+        if (state.listRequestId !== action.meta.requestId) return;
         state.isLoading = false;
         state.error = action.payload || "Failed to fetch transactions";
       })
       // fetchPendingTotal — only writes the count, never touches the list.
+      .addCase(fetchPendingTotal.pending, (state, action) => { state.pendingRequestId = action.meta.requestId; })
       .addCase(fetchPendingTotal.fulfilled, (state, action) => {
+        if (state.pendingRequestId !== action.meta.requestId) return;
         state.pendingTotal = action.payload?.total ?? 0;
       })
-      .addCase(fetchPendingTotal.rejected, (state) => {
+      .addCase(fetchPendingTotal.rejected, (state, action) => {
+        if (state.pendingRequestId !== action.meta.requestId) return;
         // Non-critical: keep the previous value or null.
         state.pendingTotal = state.pendingTotal ?? 0;
       })

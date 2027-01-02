@@ -1,4 +1,5 @@
 "use client";
+import { dateRangeError } from "@/lib/form-validation";
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -400,7 +401,7 @@ export default function ActivityLogPage() {
   const requestKey = `${reloadNonce}:${JSON.stringify(queryParams)}`;
 
   React.useEffect(() => {
-    if (!canView) return;
+    if (!canView || dateRangeError(queryParams.startDate, queryParams.endDate)) return;
     let cancelled = false;
     accessLogApi
       .getAll(queryParams)
@@ -422,7 +423,7 @@ export default function ActivityLogPage() {
     };
   }, [canView, queryParams, requestKey]);
 
-  const isLoading = result?.key !== requestKey;
+  const isLoading = !dateRangeError(startDate, endDate) && result?.key !== requestKey;
   const logs = result?.logs ?? [];
   const meta = result?.meta ?? null;
   const error = result && result.key === requestKey ? result.error : null;
@@ -648,6 +649,7 @@ export default function ActivityLogPage() {
         </CardContent>
       </Card>
 
+      {dateRangeError(startDate, endDate) && <p role="alert" className="text-sm text-red-500">{dateRangeError(startDate, endDate)}</p>}
       {/* Activity table / states */}
       {error ? (
         <Card>

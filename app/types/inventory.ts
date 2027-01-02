@@ -72,6 +72,12 @@ export interface InventorySummaryRecord {
 
 export interface InventorySummaryListResponse {
   data: InventorySummaryRecord[];
+  summary: {
+    totalProducts: number;
+    inventoryValue: number;
+    activeInStockProducts: number;
+  };
+  filters: { branchId: string | null };
   meta: PaginationMeta;
 }
 

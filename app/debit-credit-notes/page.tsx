@@ -3,6 +3,9 @@
 import * as React from "react";
 import { useDefaultBranch } from "@/lib/use-default-branch";
 import { NoteKpiCards } from "./components/NoteKpis";
+import { BranchFilter, useBranchFilter } from "@/components/filters/branch-filter";
+import { DateRangeError } from "@/components/filters/date-range-error";
+import { dateRangeError } from "@/lib/form-validation";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, Download, FilePlus2, Receipt, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,12 +25,10 @@ import {
   fetchDebitCreditNoteInvoices,
 } from "@/app/store/debitCreditNotesSlice";
 import { agencyApi } from "@/app/services/agency.service";
-import { branchApi } from "@/app/services/branch.service";
 import { debitCreditNoteApi } from "@/app/services/debitCreditNote.service";
 import { downloadBlob, downloadFile } from "@/lib/download";
 import { hasModulePermission } from "@/lib/usePermissions";
 import type { Agency } from "@/app/types/agency";
-import type { Branch } from "@/app/types/branch";
 import {
   DebitCreditNote,
   DebitCreditNoteSourceType,
@@ -77,14 +78,14 @@ function DebitCreditNotesContent() {
     initialSourceType === "SALE" || initialSourceType === "PURCHASE" ? initialSourceType : ""
   );
   const [agencyFilter, setAgencyFilter] = React.useState(searchParams?.get("agencyId") || "");
-  const [branchFilter, setBranchFilter] = React.useState(searchParams?.get("branchId") || "");
+  const branch = useBranchFilter(searchParams?.get("branchId") || "");
+  const { branches, branchFilter, setBranchFilter, branchReady } = branch;
+  useDefaultBranch(branches, branchFilter, setBranchFilter);
   const [invoiceFilter, setInvoiceFilter] = React.useState(searchParams?.get("saleId") || searchParams?.get("purchaseId") || "");
   const [fromDate, setFromDate] = React.useState(searchParams?.get("fromDate") || "");
   const [toDate, setToDate] = React.useState(searchParams?.get("toDate") || "");
   const [currentPage, setCurrentPage] = React.useState(Number(searchParams?.get("page")) || 1);
   const [agencies, setAgencies] = React.useState<Agency[]>([]);
-  const [branches, setBranches] = React.useState<Branch[]>([]);
-  useDefaultBranch(branches, branchFilter, setBranchFilter);
   const [detailsModal, setDetailsModal] = React.useState<{ open: boolean; note: DebitCreditNote | null }>({ open: false, note: null });
   const [detailsLoading, setDetailsLoading] = React.useState(false);
   const [pdfPreview, setPdfPreview] = React.useState<{ open: boolean; note: DebitCreditNote | null; objectUrl: string | null }>({ open: false, note: null, objectUrl: null });
@@ -103,14 +104,8 @@ function DebitCreditNotesContent() {
 
   async function fetchFilterOptions() {
     try {
-      const [branchesRes, agenciesRes] = await Promise.all([
-        branchApi.getAll({ limit: 1000 }),
-        agencyApi.getAll({ limit: 1000 }),
-      ]);
+      const agenciesRes = await agencyApi.getAll({ limit: 1000 });
 
-      if (branchesRes.success && branchesRes.data) {
-        setBranches(branchesRes.data.branches || []);
-      }
       if (agenciesRes.success && agenciesRes.data) {
         setAgencies(agenciesRes.data.agencies || []);
       }
@@ -120,6 +115,7 @@ function DebitCreditNotesContent() {
   }
 
   async function fetchNotes() {
+    if (!branchReady || dateRangeError(fromDate, toDate)) return;
     try {
       await dispatch(
         fetchAllDebitCreditNotes({
@@ -143,7 +139,7 @@ function DebitCreditNotesContent() {
   }
 
   async function fetchInvoices() {
-    if (!sourceTypeFilter) return;
+    if (!branchReady || !sourceTypeFilter) return;
 
     try {
       await dispatch(
@@ -188,7 +184,7 @@ function DebitCreditNotesContent() {
     void fetchInvoices();
     updateUrl();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canView, noteType, sourceTypeFilter, currentPage, debouncedSearchTerm, statusFilter, agencyFilter, branchFilter, invoiceFilter, fromDate, toDate]);
+  }, [canView, noteType, sourceTypeFilter, currentPage, debouncedSearchTerm, statusFilter, agencyFilter, branchFilter, invoiceFilter, fromDate, toDate, branchReady]);
 
   React.useEffect(() => {
     return () => {
@@ -271,6 +267,7 @@ function DebitCreditNotesContent() {
   };
 
   const handleExport = async () => {
+    if (!branchReady || dateRangeError(fromDate, toDate)) return;
     setExporting(true);
     try {
       await downloadFile(
@@ -306,12 +303,14 @@ function DebitCreditNotesContent() {
 
   const filterBar = (
     <div className="rounded-lg border border-gray-200 bg-white p-4">
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-5">
-        <div className="relative xl:col-span-2">
+      <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="relative min-w-0">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
           <Input placeholder="Search notes..." value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} className="pl-10" />
         </div>
         <DataSelect
+          className="min-w-0"
+          triggerClassName="h-9 min-h-9"
           value={statusFilter}
           onChange={(v) => { setStatusFilter(v as DebitCreditNoteStatus | ""); setCurrentPage(1); }}
           placeholder="All Status"
@@ -323,6 +322,8 @@ function DebitCreditNotesContent() {
           ]}
         />
         <DataSelect
+          className="min-w-0"
+          triggerClassName="h-9 min-h-9"
           value={sourceTypeFilter}
           onChange={(v) => {
             setSourceTypeFilter(v as DebitCreditNoteSourceType | "");
@@ -336,20 +337,11 @@ function DebitCreditNotesContent() {
             { value: "SALE", label: "Sale" },
           ]}
         />
+        <BranchFilter className="min-w-0" filter={branch} onChange={(id) => { setBranchFilter(id); setCurrentPage(1); setInvoiceFilter(""); }} />
         <DataSelect
-          value={branchFilter}
-          onChange={(v) => { setBranchFilter(v); setCurrentPage(1); setInvoiceFilter(""); }}
-          placeholder="All Branches"
-          searchable
-          clearable
-          panelClassName="w-[420px]"
-          options={branches.map((branch) => ({
-            value: branch.id,
-            label: branch.name,
-            description: [branch.code, branch.city, branch.state].filter(Boolean).join(" - "),
-          }))}
-        />
-        <DataSelect
+          className="min-w-0"
+          triggerClassName="h-9 min-h-9"
+          showDescriptionInTrigger={false}
           value={agencyFilter}
           onChange={(v) => { setAgencyFilter(v); setCurrentPage(1); setInvoiceFilter(""); }}
           placeholder="All Agencies"
@@ -364,33 +356,40 @@ function DebitCreditNotesContent() {
           }))}
         />
       </div>
-      <div className="mt-3 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
-          <Input type="date" aria-label="Note start date" title="From date" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setCurrentPage(1); }} className="w-40" />
-          <Input type="date" aria-label="Note end date" title="To date" value={toDate} onChange={(e) => { setToDate(e.target.value); setCurrentPage(1); }} className="w-40" />
+      <div className="mt-3 flex flex-wrap items-start gap-3 border-t border-gray-100 pt-3">
+        <div className="flex min-w-0 flex-1 basis-80 flex-wrap items-start gap-3">
+          <div className="max-w-full space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <Input type="date" aria-label="Note start date" title="From date" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setCurrentPage(1); }} className="w-40 max-w-full" />
+              <Input type="date" aria-label="Note end date" title="To date" value={toDate} onChange={(e) => { setToDate(e.target.value); setCurrentPage(1); }} className="w-40 max-w-full" />
+            </div>
+            <DateRangeError start={fromDate} end={toDate} />
+          </div>
+          <DataSelect
+            value={invoiceFilter}
+            onChange={(v) => { setInvoiceFilter(v); setCurrentPage(1); }}
+            placeholder={
+              !sourceTypeFilter
+                ? "Select a source to filter invoices"
+                : invoicesLoading
+                  ? "Loading invoices..."
+                  : "All Invoices"
+            }
+            searchable
+            clearable
+            disabled={!sourceTypeFilter || invoicesLoading}
+            panelClassName="w-[560px]"
+            options={invoiceOptions}
+            className="min-w-0 flex-1 basis-52 md:max-w-sm"
+            triggerClassName="h-9 min-h-9"
+            showDescriptionInTrigger={false}
+          />
         </div>
-        <DataSelect
-          value={invoiceFilter}
-          onChange={(v) => { setInvoiceFilter(v); setCurrentPage(1); }}
-          placeholder={
-            !sourceTypeFilter
-              ? "Select a source to filter invoices"
-              : invoicesLoading
-                ? "Loading invoices..."
-                : "All Invoices"
-          }
-          searchable
-          clearable
-          disabled={!sourceTypeFilter || invoicesLoading}
-          panelClassName="w-[560px]"
-          options={invoiceOptions}
-          className="md:max-w-xl md:flex-1"
-        />
-        <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" onClick={resetFilters}>
+        <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+          <Button type="button" variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal" onClick={resetFilters}>
             Clear Filters
           </Button>
-          <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={handleExport} loading={exporting}>
+          <Button type="button" variant="outline" size="sm" className="ml-auto h-auto min-h-9 max-w-full gap-1.5 whitespace-normal" onClick={handleExport} loading={exporting}>
             <Download className="h-3.5 w-3.5" />
             Export Excel
           </Button>

@@ -154,6 +154,19 @@ export interface JournalsListResponse {
   journals: Journal[];
   meta?: PaginationMeta;
   pagination?: PaginationMeta;
+  summary?: JournalSummary;
+}
+
+export interface JournalSummary {
+  totalJournals: number;
+  totalAmount: number;
+  totalDebitAmount: number;
+  totalCreditAmount: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  gstAmount: number;
+  amountIncludingGST: number;
 }
 
 export interface JournalHeadsListResponse {

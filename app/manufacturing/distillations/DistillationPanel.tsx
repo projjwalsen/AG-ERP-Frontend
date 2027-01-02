@@ -1,4 +1,6 @@
 "use client";
+import { useDensityFieldError } from "@/lib/use-density-field-error";
+import { densityError } from "@/lib/form-validation";
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -493,6 +495,8 @@ export function DistillationPanel({
     overheads: [{ id: "oh-1", categoryId: "", cost: "" }],
   });
 
+  const densityField = useDensityFieldError(approveForm.outputDensity);
+
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
@@ -552,7 +556,7 @@ export function DistillationPanel({
       outputProductName: d.outputProductName,
       outputQuantity: "",
       outputUnit: d.outputUnit || "KG",
-      outputDensity: d.outputDensity ? String(d.outputDensity) : "",
+      outputDensity: d.outputDensity != null ? String(d.outputDensity) : "",
       basePrice: d.outputProduct?.sellPricePerUnit
         ? String(d.outputProduct.sellPricePerUnit)
         : "",
@@ -650,6 +654,8 @@ export function DistillationPanel({
 
   const handleApprove = async () => {
     if (!approving) return;
+    const error = densityError(approveForm.outputDensity);
+    if (error) { onToast(error, "error"); return; }
     setSubmitting(true);
     try {
       const res = await distillationApi.approve(approving.id, {
@@ -676,9 +682,11 @@ export function DistillationPanel({
         setApproving(null);
         await load();
       } else {
+        densityField.report(res.message);
         onToast(res.message || "Approve failed", "error");
       }
     } catch (err: unknown) {
+      densityField.report(err);
       onToast(err instanceof Error ? err.message : "Approve failed", "error");
     } finally {
       setSubmitting(false);
@@ -951,8 +959,10 @@ export function DistillationPanel({
                 <div className="space-y-2">
                   <Label>Density</Label>
                   <Input
+                    density
+                    error={densityField.error}
                     type="number"
-                    min="0"
+                    min="0.0001"
                     step="0.0001"
                     value={approveForm.outputDensity}
                     onChange={(e) =>
@@ -1116,6 +1126,7 @@ export function DistillationPanel({
                 <Button
                   className="bg-green-600 hover:bg-green-700 text-white"
                   loading={submitting}
+                  disabled={Boolean(densityError(approveForm.outputDensity))}
                   onClick={handleApprove}
                 >
                   Approve

@@ -1,7 +1,9 @@
+import { validateRequestBody, validateRequestQuery } from "@/lib/form-validation";
 // API configuration using environment variable
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5100";
 
 interface ApiOptions {
+  signal?: AbortSignal;
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   headers?: Record<string, string>;
@@ -21,6 +23,7 @@ export async function apiFetch<T = unknown>(
     method = "GET",
     body,
     headers = {},
+    signal,
   } = options;
 
   const config: RequestInit = {
@@ -30,7 +33,11 @@ export async function apiFetch<T = unknown>(
       ...headers,
     },
     credentials: "include",
+    signal,
   };
+
+  validateRequestQuery(endpoint);
+  if (method !== "GET") validateRequestBody(body);
 
   if (body && method !== "GET") {
     config.body = JSON.stringify(body);

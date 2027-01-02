@@ -1,15 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { useDefaultBranch } from "@/lib/use-default-branch";
-import { canOpenPage } from "@/lib/modules";
 import Link from "next/link";
 import { motion } from "framer-motion";
 
 
 import {
-  IndianRupee, ShoppingCart, CreditCard, Package, Users, AlertCircle,
-  ArrowUpRight, ArrowDownRight, Plus, FileText, Settings, TrendingUp, Building2,
+  CreditCard, Package, Users, AlertCircle,
   ArrowDownLeft, ArrowUpRight as ArrowUp,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,14 +14,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { PageHeader } from "@/components/layout";
-import { formatCurrency, formatDateTime, cn } from "@/lib/utils";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
-import { branchApi } from "@/app/services/branch.service";
-import { Branch } from "@/app/types/branch";
+import { formatCurrency, cn } from "@/lib/utils";
+import { Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
+import { DashboardFilters, type DashboardFilterValue } from "@/components/dashboard/DashboardFilters";
+import { DashboardTrendCard } from "@/components/dashboard/DashboardTrendCard";
+import { Skeleton } from "@/components/ui/skeleton";
+import { dashboardMatches, dashboardRangeCaption, dashboardRegisterHref, dashboardRevenueHref, dashboardTransactionDate } from "@/lib/dashboard-filters";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
 import { fetchDashboardKPI } from "@/app/store/dashboardSlice";
 import {
-  BranchMonthlyRevenue,
   RecentKpiTransaction,
 } from "@/app/types/dashboard";
 
@@ -38,19 +36,23 @@ const itemVariants = {
   show: { opacity: 1, y: 0 },
 };
 
-function StatsCard({ title, value, icon: Icon, color }: {
-  title: string; value: string; icon: React.ElementType; color: string;
+function StatsCard({ title, value, icon: Icon, color, scope, href, caption }: {
+  title: string; value: React.ReactNode; icon: React.ElementType; color: string; scope?: "PERIOD" | "CURRENT"; href?: string; caption?: string;
 }) {
-  return (
-    <motion.div variants={itemVariants}>
-      <Card className="hover:shadow-md transition-shadow">
-        <CardContent className="p-5">
+  const content = (
+    <motion.div variants={itemVariants} className="min-w-0">
+      <Card className="min-h-[112px] hover:shadow-md transition-shadow">
+        <CardContent className="p-6">
           <div className="flex items-start justify-between">
-            <div>
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">{title}</p>
-              <p className="text-xl font-bold text-gray-900 mt-1">{value}</p>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">{title}</p>
+                {scope === "CURRENT" && <Badge variant="outline" className="text-[10px]">Current</Badge>}
+              </div>
+              <p className="mt-1 break-all text-xl font-bold text-gray-900">{value}</p>
+              {caption && <p className="mt-1 text-xs text-gray-500">{caption}</p>}
             </div>
-            <div className={cn("p-2.5 rounded-xl", color === "green" && "bg-emerald-50 text-emerald-600", color === "blue" && "bg-blue-50 text-blue-600", color === "purple" && "bg-purple-50 text-purple-600", color === "amber" && "bg-amber-50 text-amber-600", color === "red" && "bg-red-50 text-red-600")}>
+            <div className={cn("ml-2 shrink-0 p-2.5 rounded-xl", color === "green" && "bg-emerald-50 text-emerald-600", color === "blue" && "bg-blue-50 text-blue-600", color === "purple" && "bg-purple-50 text-purple-600", color === "amber" && "bg-amber-50 text-amber-600", color === "red" && "bg-red-50 text-red-600")}>
               <Icon className="h-5 w-5" />
             </div>
           </div>
@@ -58,6 +60,15 @@ function StatsCard({ title, value, icon: Icon, color }: {
       </Card>
     </motion.div>
   );
+  return href ? <Link href={href} aria-label={`View ${title.toLowerCase()} register`} className="block min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{content}</Link> : content;
+}
+
+function DashboardLoading() {
+  return <div role="status" aria-label="Loading dashboard" className="space-y-5">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-28 rounded-lg" />)}</div>
+    <div className="grid gap-5 lg:grid-cols-2"><Skeleton className="h-80 rounded-lg" /><Skeleton className="h-80 rounded-lg" /></div>
+    <Skeleton className="h-72 rounded-lg" />
+  </div>;
 }
 
 function TransactionRow({ transaction }: { transaction: RecentKpiTransaction }) {
@@ -76,6 +87,9 @@ function TransactionRow({ transaction }: { transaction: RecentKpiTransaction }) 
           <p className="text-xs text-gray-500 truncate">
             {transaction.branch} · {transaction.transactionNo}
           </p>
+          <time dateTime={transaction.transactionDate} title="Financial transaction date (IST)" className="text-[11px] text-gray-500">
+            {dashboardTransactionDate(transaction.transactionDate)}
+          </time>
         </div>
       </div>
       <div className="text-right shrink-0 ml-3">
@@ -93,80 +107,29 @@ function TransactionRow({ transaction }: { transaction: RecentKpiTransaction }) 
   );
 }
 
-// Format month label for tooltip: "Jun 2026"
-function formatMonthLabel(month: string, year: number) {
-  return `${month} ${year}`;
+export default function DashboardPage() {
+  const userId = useAppSelector((state) => state.auth.user?.id);
+  return <DashboardContent key={userId || "session"} />;
 }
 
-export default function DashboardPage() {
+function DashboardContent() {
   const dispatch = useAppDispatch();
-  const { kpi, isLoading, error } = useAppSelector((state) => state.dashboard);
-  const permissions = useAppSelector((state) => state.auth.permissions);
+  const { kpi: loadedKpi, filterOptions, isLoading, error } = useAppSelector((state) => state.dashboard);
   const userName = useAppSelector((state) => state.auth.user?.name?.trim());
-  const [selectedBranch, setSelectedBranch] = React.useState("all");
-  const [branches, setBranches] = React.useState<Branch[]>([]);
-  useDefaultBranch(branches, selectedBranch === "all" ? "" : selectedBranch, setSelectedBranch);
+  const [filters, setFilters] = React.useState<DashboardFilterValue>({ period: "ALL" });
+  const [retry, setRetry] = React.useState(0);
+  const kpi = loadedKpi && !isLoading && !error && dashboardMatches(loadedKpi.filters, filters) ? loadedKpi : null;
 
-  const quickActions = [
-    { label: "Add User", icon: Plus, href: "/users/new" },
-    { label: "Reports", icon: FileText, href: "/reports" },
-    { label: "Settings", icon: Settings, href: "/settings" },
-  ].filter((action) => canOpenPage(permissions, action.href));
-
-  // Fetch branches for dropdown (used by chart filter)
   React.useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const response = await branchApi.getActive();
-        const branchesData = Array.isArray(response.data)
-          ? response.data
-          : response.data?.branches ?? [];
-        if (!cancelled) setBranches(branchesData);
-      } catch (err) {
-        console.error("Failed to fetch branches");
+    const request = dispatch(fetchDashboardKPI(filters));
+    request.unwrap().then((data) => {
+      if (!data.filterOptions.allowAllBranches && data.filters.branchId) {
+        const assigned = data.filters.branchId;
+        setFilters((current) => current.branchId === assigned ? current : { ...current, branchId: assigned });
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // Fetch dashboard KPIs. Re-fetch when the user picks a different branch.
-  React.useEffect(() => {
-    dispatch(
-      fetchDashboardKPI(
-        selectedBranch === "all" ? undefined : { branchId: selectedBranch }
-      )
-    );
-  }, [dispatch, selectedBranch]);
-
-  // Bar chart data — either the selected branch's monthlyRevenue, or the
-  // aggregated sum across all branches (grouped by month) for "All".
-  const chartData: { month: string; revenue: number }[] = React.useMemo(() => {
-    if (!kpi) return [];
-    if (selectedBranch === "all") {
-      // Aggregate by month label across branches.
-      const totals = new Map<string, number>();
-      kpi.branchMonthlyRevenue.forEach((b) => {
-        b.monthlyRevenue.forEach((p) => {
-          const key = formatMonthLabel(p.month, p.year);
-          totals.set(key, (totals.get(key) || 0) + p.revenue);
-        });
-      });
-      return Array.from(totals.entries()).map(([month, revenue]) => ({
-        month,
-        revenue,
-      }));
-    }
-    const branch: BranchMonthlyRevenue | undefined =
-      kpi.branchMonthlyRevenue.find((b) => b.branchId === selectedBranch);
-    if (!branch) return [];
-    return branch.monthlyRevenue.map((p) => ({
-      month: formatMonthLabel(p.month, p.year),
-      revenue: p.revenue,
-    }));
-  }, [kpi, selectedBranch]);
+    }).catch(() => { /* The slice owns the error and retry state. */ });
+    return () => { request.abort(); };
+  }, [dispatch, filters, retry]);
 
   // Stock distribution donut data — counts from API.
   const stockDistributionData = React.useMemo(() => {
@@ -190,9 +153,9 @@ export default function DashboardPage() {
   const summary = kpi?.summary;
 
   return (
-    <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-5 p-6">
-      <motion.div variants={itemVariants}>
-        <PageHeader
+    <motion.div variants={containerVariants} initial="hidden" animate="show" className="min-w-0 max-w-full space-y-5 p-3 sm:p-6">
+      <motion.div variants={itemVariants} className="flex min-w-0 flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
+        <div className="min-w-0 shrink-0"><PageHeader
           title="Dashboard"
           description={
             userName ? (
@@ -205,152 +168,79 @@ export default function DashboardPage() {
               "Welcome back. Here's your overview."
             )
           }
-        />
+        /></div>
+        <DashboardFilters value={filters} resolvedFilters={loadedKpi?.filters} onChange={setFilters} branches={filterOptions?.branches ?? []}
+          allowAllBranches={filterOptions?.allowAllBranches ?? false} periods={filterOptions?.periods}
+          optionsReady={Boolean(filterOptions)} loading={isLoading} />
       </motion.div>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <p role="status" className="text-xs text-gray-500" data-dashboard-applied-range>
+          Applied range: {loadedKpi?.filters ? dashboardRangeCaption(loadedKpi.filters) : "No dashboard range loaded yet"}
+        </p>
+        <div aria-label="Active users count" className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 shadow-sm">
+          <Users className="h-4 w-4 text-blue-600" aria-hidden="true" />
+          <span className="text-xs font-medium text-gray-600">Users</span>
+          <span className="text-sm font-bold tabular-nums text-gray-900">{summary ? summary.users : "—"}</span>
+        </div>
+      </div>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+      {error ? <Card className="border-red-200 bg-red-50"><CardContent className="space-y-3 p-4">
+        <p role="alert" className="text-sm text-red-700">{error}</p>
+        <Button type="button" variant="outline" onClick={() => setRetry((value) => value + 1)}>Retry</Button>
+      </CardContent></Card> : !kpi ? <DashboardLoading /> : <>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
+        <DashboardTrendCard title="Revenue" points={kpi.monthlyTrends.revenue} total={kpi.summary.revenue} color="#2563eb" gradient="#3b82f6" href={dashboardRevenueHref(kpi.filters)} />
+        <DashboardTrendCard title="Purchases" points={kpi.monthlyTrends.purchases} total={kpi.summary.purchases} color="#d97706" gradient="#f59e0b" href={dashboardRegisterHref(kpi.registerFilters, "purchase")} />
+        <DashboardTrendCard title="Sales" points={kpi.monthlyTrends.sales} total={kpi.summary.sales} color="#7c3aed" gradient="#8b5cf6" href={dashboardRegisterHref(kpi.registerFilters, "sales")} />
+      </div>
+
+      {/* Current snapshot cards */}
+      <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         <StatsCard
-          title="Revenue"
-          value={summary ? formatCurrency(summary.revenue) : "—"}
-          icon={IndianRupee}
-          color="green"
-        />
-        <StatsCard
-          title="Purchases"
-          value={summary ? formatCurrency(summary.purchases) : "—"}
-          icon={ShoppingCart}
-          color="blue"
-        />
-        <StatsCard
-          title="Sales"
-          value={summary ? formatCurrency(summary.sales) : "—"}
-          icon={CreditCard}
-          color="purple"
-        />
-        <StatsCard
-          title="Inventory"
+          scope={kpi.metricScopes.inventoryValues}
+          title="Inventory Value"
           value={summary ? formatCurrency(summary.inventoryValues) : "—"}
           icon={Package}
           color="amber"
+          href="/inventory-management"
         />
         <StatsCard
-          title="Outstanding"
-          value={summary ? formatCurrency(summary.outstanding) : "—"}
+          scope={kpi.metricScopes.outstanding}
+          title="Receivable (AR)"
+          value={summary ? formatCurrency(summary.outstanding.receivable) : "—"}
           icon={AlertCircle}
           color="red"
+          href="/reports/outstanding"
         />
         <StatsCard
-          title="Users"
-          value={summary ? summary.users.toString() : "—"}
-          icon={Users}
+          scope={kpi.metricScopes.outstanding}
+          title="Payable (AP)"
+          value={summary ? formatCurrency(summary.outstanding.payable) : "—"}
+          icon={CreditCard}
           color="blue"
+          href="/reports/outstanding?type=AP"
         />
       </div>
 
-      {error && (
-        <Card className="border-red-200 bg-red-50">
-          <CardContent className="p-4 text-sm text-red-700">{error}</CardContent>
-        </Card>
-      )}
-
-      {/* Charts Section - Two columns */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Monthly Revenue Bar Chart */}
-        <Card className="border-0 shadow-sm">
-          <CardHeader className="pb-4 border-b border-gray-100">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="p-2 bg-blue-50 rounded-lg">
-                  <TrendingUp className="h-4 w-4 text-blue-600" />
-                </div>
-                <div>
-                  <CardTitle className="text-sm font-semibold text-gray-900">Branch Wise Earning Graph</CardTitle>
-                  <p className="text-xs text-gray-500 mt-0.5">Revenue by Branch</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <Building2 className="h-4 w-4 text-gray-400" />
-                <select
-                  value={selectedBranch}
-                  onChange={(e) => setSelectedBranch(e.target.value)}
-                  className="border border-gray-200 rounded-lg px-3 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
-                >
-                  <option value="all">All Branches</option>
-                  {branches.map((branch) => (
-                    <option key={branch.id} value={branch.id}>
-                      {branch.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-4">
-            <div className="h-64">
-              {isLoading && chartData.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-sm text-gray-400">
-                  Loading revenue…
-                </div>
-              ) : chartData.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-sm text-gray-400">
-                  No revenue data for the selected period
-                </div>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData} margin={{ top: 10, right: 10, left: 0, bottom: 0 }} barCategoryGap="35%">
-                    <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#6B7280" }} axisLine={false} tickLine={false} />
-                    <YAxis
-                      tick={{ fontSize: 11, fill: "#6B7280" }}
-                      axisLine={false}
-                      tickLine={false}
-                      tickFormatter={(value) => {
-                        // Show in lakhs (L) when the max is large enough, else raw.
-                        if (value >= 100000) return `₹${(value / 100000).toFixed(1)}L`;
-                        if (value >= 1000) return `₹${(value / 1000).toFixed(1)}k`;
-                        return `₹${value}`;
-                      }}
-                    />
-                    <Tooltip
-                      content={({ active, payload, label }) => {
-                        if (active && payload && payload.length) {
-                          const revenue = payload[0]?.value || 0;
-                          return (
-                            <div className="bg-gray-900 border border-gray-700 rounded-lg shadow-xl p-3">
-                              <p className="text-sm font-semibold text-white mb-1">{label}</p>
-                              <p className="text-sm font-medium text-emerald-400">{formatCurrency(Number(revenue))}</p>
-                            </div>
-                          );
-                        }
-                        return null;
-                      }}
-                    />
-                    <Bar dataKey="revenue" fill="#3B82F6" radius={[4, 4, 0, 0]} barSize={24} />
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Stock Distribution Donut Chart */}
-        <Card className="border-0 shadow-sm">
-          <CardHeader className="pb-4 border-b border-gray-100">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {/* Stock Availability Donut Chart */}
+        <Link href="/inventory-management" aria-label="View inventory stock distribution" className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
+        <Card className="h-full border-0 shadow-sm transition-shadow hover:shadow-md">
+          <CardHeader className="border-b border-gray-100 px-4 py-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <div className="p-2 bg-purple-50 rounded-lg">
                   <Package className="h-4 w-4 text-purple-600" />
                 </div>
                 <div>
-                  <CardTitle className="text-sm font-semibold text-gray-900">Stock Distribution</CardTitle>
-                  <p className="text-xs text-gray-500 mt-0.5">Inventory status overview</p>
+                  <div className="flex flex-wrap items-center gap-2"><CardTitle className="text-sm font-semibold text-gray-900">Stock Availability</CardTitle>{kpi.metricScopes.stockDistribution === "CURRENT" && <Badge variant="outline" className="text-[10px]">Current</Badge>}</div>
                 </div>
               </div>
             </div>
           </CardHeader>
-          <CardContent className="pt-4">
+          <CardContent className="p-4">
             <div className="flex items-center">
-              <div className="w-48 h-48 mx-auto">
+              <div className="mx-auto h-36 w-full max-w-[480px]">
                 {isLoading && stockDistributionData.every((d) => d.value === 0) ? (
                   <div className="h-full flex items-center justify-center text-sm text-gray-400">
                     Loading…
@@ -362,8 +252,8 @@ export default function DashboardPage() {
                         data={stockDistributionData}
                         cx="50%"
                         cy="50%"
-                        innerRadius={55}
-                        outerRadius={80}
+                        innerRadius={42}
+                        outerRadius={62}
                         paddingAngle={3}
                         dataKey="value"
                       >
@@ -392,7 +282,7 @@ export default function DashboardPage() {
               </div>
             </div>
             {/* Legend below chart */}
-            <div className="flex justify-center gap-6 mt-4">
+            <div className="mt-2 flex flex-wrap justify-center gap-x-3 gap-y-1">
               {stockDistributionData.map((item, index) => (
                 <div key={index} className="flex items-center gap-2">
                   <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: item.color }} />
@@ -405,6 +295,7 @@ export default function DashboardPage() {
             </div>
           </CardContent>
         </Card>
+        </Link>
       </div>
 
       {/* Recent Transactions */}
@@ -443,27 +334,7 @@ export default function DashboardPage() {
         </Card>
       </motion.div>
 
-      {/* Quick Actions */}
-      {/* <Card className="border-0 shadow-sm">
-        <CardHeader className="pb-4 border-b border-gray-100">
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-gray-100 rounded-lg">
-              <Settings className="h-4 w-4 text-gray-600" />
-            </div>
-            <CardTitle className="text-sm font-semibold text-gray-900">Quick Actions</CardTitle>
-          </div>
-        </CardHeader>
-        <CardContent className="pt-4">
-          <div className="grid grid-cols-3 gap-3">
-            {quickActions.map((action, i) => (
-              <Button key={i} variant="outline" className="h-14 flex flex-col gap-1.5 hover:bg-gray-50 hover:border-gray-300 transition-colors">
-                <action.icon className="h-5 w-5 text-gray-600" />
-                <span className="text-xs font-medium text-gray-700">{action.label}</span>
-              </Button>
-            ))}
-          </div>
-        </CardContent>
-      </Card> */}
+      </>}
     </motion.div>
   );
 }

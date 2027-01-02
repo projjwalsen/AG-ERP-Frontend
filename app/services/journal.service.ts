@@ -3,7 +3,6 @@ import { apiFetch } from "./api";
 import {
   Journal,
   JournalHead,
-  JournalHeadType,
   JournalDirection,
   JournalGroupType,
   JournalHeadLevel,
@@ -20,6 +19,9 @@ import {
   ReferenceInvoice,
 } from "../types/journal";
 
+type JournalHeadsPayload = { journalHeads: JournalHead[] } | JournalHead[];
+type JournalListPayload = { data: Journal[]; meta: PaginationMeta; summary?: JournalsListResponse["summary"] } | Journal[];
+
 export interface GetJournalsParams {
   page?: number;
   limit?: number;
@@ -29,6 +31,8 @@ export interface GetJournalsParams {
   journalHeadId?: string;
   fromDate?: string;
   toDate?: string;
+  agencyId?: string;
+  categoryId?: string;
 }
 
 export interface CreateJournalHeadPayload {
@@ -117,8 +121,8 @@ export const journalHeadApi = {
 
     const query = queryParams.toString();
     const url = query ? `/api/journal/heads?${query}` : "/api/journal/heads";
-    return apiFetch<{ journalHeads: JournalHead[] } | JournalHead[]>(url).then((response) => {
-      const raw = response.data as any;
+    return apiFetch<JournalHeadsPayload>(url).then((response) => {
+      const raw = response.data;
       // Normalize wrapped or flat array responses.
       if (Array.isArray(raw)) {
         return { success: response.success, message: response.message, data: { journalHeads: raw } };
@@ -197,7 +201,7 @@ export const journalCategoryApi = {
 };
 
 export const journalApi = {
-  async getAll(params?: GetJournalsParams): Promise<{ success: boolean; message: string; data?: JournalsListResponse }> {
+  async getAll(params?: GetJournalsParams, signal?: AbortSignal): Promise<{ success: boolean; message: string; data?: JournalsListResponse }> {
     const queryParams = new URLSearchParams();
     if (params?.page) queryParams.append("page", String(params.page));
     if (params?.limit) queryParams.append("limit", String(params.limit));
@@ -205,13 +209,15 @@ export const journalApi = {
     if (params?.branchId) queryParams.append("branchId", params.branchId);
     if (params?.status) queryParams.append("status", params.status);
     if (params?.journalHeadId) queryParams.append("journalHeadId", params.journalHeadId);
+    if (params?.agencyId) queryParams.append("agencyId", params.agencyId);
+    if (params?.categoryId) queryParams.append("categoryId", params.categoryId);
     if (params?.fromDate) queryParams.append("fromDate", params.fromDate);
     if (params?.toDate) queryParams.append("toDate", params.toDate);
 
     const query = queryParams.toString();
     const url = query ? `/api/journal/all?${query}` : "/api/journal/all";
-    return apiFetch<{ data: Journal[]; meta: PaginationMeta } | Journal[]>(url).then((response) => {
-      const raw = response.data as any;
+    return apiFetch<JournalListPayload>(url, { signal }).then((response) => {
+      const raw = response.data;
       // Backend may wrap as { data: [...], meta } (current) or return a flat array (legacy).
       // Normalize so the page always sees the wrapped shape.
       if (Array.isArray(raw)) {
@@ -229,6 +235,7 @@ export const journalApi = {
             journals: raw.data,
             meta: raw.meta,
             pagination: raw.meta,
+            summary: raw.summary,
           },
         };
       }

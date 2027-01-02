@@ -1,4 +1,5 @@
 "use client";
+import { useDensityFieldError } from "@/lib/use-density-field-error";
 
 import * as React from "react";
 import { useDefaultBranch } from "@/lib/use-default-branch";
@@ -16,6 +17,7 @@ import { negativeGstError } from "@/lib/validation";
 import { branchApi } from "@/app/services/branch.service";
 import type { Branch } from "@/app/types/branch";
 import { BranchPicker } from "@/components/branch-picker";
+import { densityError } from "@/lib/form-validation";
 
 export default function EditProductPage() {
   const router = useRouter();
@@ -90,9 +92,18 @@ export default function EditProductPage() {
     };
   }, [productId, addToast]);
 
+  const densityField = useDensityFieldError(form.density);
+
   const handleSave = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!product) return;
+    const densityMessage = densityError(form.density);
+    if (densityMessage) { addToast(densityMessage, "error"); return; }
+    const gstError = negativeGstError(form.applicableGST);
+    if (gstError) {
+      addToast(gstError, "error");
+      return;
+    }
     setLoading(true);
     try {
       const payload: Record<string, unknown> = { ...form, branchIds: [selectedBranchId] };
@@ -107,6 +118,7 @@ export default function EditProductPage() {
       addToast("Product updated", "success");
       router.push("/inventory");
     } catch (err: unknown) {
+      densityField.report(err);
       addToast(err instanceof Error ? err.message : "Failed to update product", "error");
     } finally {
       setLoading(false);
@@ -250,13 +262,16 @@ export default function EditProductPage() {
             <div className="space-y-2">
               <Label>Density (kg/L)</Label>
               <Input
+                density
+                error={densityField.error}
+                min="0.0001"
                 type="number"
-                step="0.01"
+                step="0.0001"
                 value={form.density === undefined || form.density === null ? "" : String(form.density)}
                 onChange={(e) =>
                   setForm({
                     ...form,
-                    density: e.target.value ? Number(e.target.value) : undefined,
+                    density: e.target.value,
                   })
                 }
               />
@@ -284,7 +299,7 @@ export default function EditProductPage() {
               <Button variant="outline" type="button" onClick={() => router.push("/inventory")}>
                 Cancel
               </Button>
-              <Button type="submit" loading={loading}>
+              <Button type="submit" loading={loading} disabled={Boolean(densityError(form.density))}>
                 Save Changes
               </Button>
             </div>

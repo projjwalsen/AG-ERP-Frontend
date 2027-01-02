@@ -1,6 +1,10 @@
 "use client";
 
 import * as React from "react";
+import { BranchFilter, useBranchFilter } from "@/components/filters/branch-filter";
+import { DateRangeError } from "@/components/filters/date-range-error";
+import { dateRangeError } from "@/lib/form-validation";
+
 import { ArrowLeftRight, CheckCircle2, Download, Eye, FileText, Plus, RefreshCw, Search } from "lucide-react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useRouter } from "next/navigation";
@@ -40,6 +44,8 @@ export default function PurchaseOrderPage() {
   const canWrite = hasModulePermission(permissions, "PURCHASE_ORDER", "WRITE");
   const canApprove = hasModulePermission(permissions, "PURCHASE_ORDER", "APPROVE");
 
+  const branch = useBranchFilter();
+  const { branchFilter, branchReady } = branch;
   const [pageIndex, setPageIndex] = React.useState(0);
   const [searchTerm, setSearchTerm] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("");
@@ -60,9 +66,11 @@ export default function PurchaseOrderPage() {
   const [exporting, setExporting] = React.useState(false);
 
   const fetchOrders = React.useCallback(async () => {
+    if (!branchReady || dateRangeError(fromDate, toDate)) return;
     try {
       await dispatch(
         fetchAllPurchaseOrders({
+          branchId: branchFilter || undefined,
           page: pageIndex + 1,
           limit: 10,
           search: searchTerm.trim() || undefined,
@@ -74,18 +82,20 @@ export default function PurchaseOrderPage() {
     } catch (error: unknown) {
       addToast(error instanceof Error ? error.message : String(error || "Failed to fetch purchase orders"), "error");
     }
-  }, [addToast, dispatch, pageIndex, searchTerm, statusFilter, fromDate, toDate]);
+  }, [addToast, dispatch, pageIndex, searchTerm, statusFilter, fromDate, toDate, branchFilter, branchReady]);
 
   React.useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
 
   const handleExport = async () => {
+    if (!branchReady || dateRangeError(fromDate, toDate)) return;
     setExporting(true);
     try {
       await downloadFile(
         `api/purchase-orders/list?${new URLSearchParams({
           export: "true",
+          ...(branchFilter ? { branchId: branchFilter } : {}),
           ...(searchTerm.trim() ? { search: searchTerm.trim() } : {}),
           ...(statusFilter ? { status: statusFilter } : {}),
           ...(fromDate ? { fromDate } : {}),
@@ -326,6 +336,7 @@ export default function PurchaseOrderPage() {
             className="pl-10"
           />
         </div>
+        <BranchFilter filter={branch} onChange={(id) => { branch.setBranchFilter(id); setPageIndex(0); }} />
         <select
           value={statusFilter}
           onChange={(event) => {
@@ -341,6 +352,8 @@ export default function PurchaseOrderPage() {
         </select>
         <Input type="date" aria-label="Purchase order start date" title="From date" value={fromDate} onChange={(event) => { setFromDate(event.target.value); setPageIndex(0); }} className="w-40" />
         <Input type="date" aria-label="Purchase order end date" title="To date" value={toDate} onChange={(event) => { setToDate(event.target.value); setPageIndex(0); }} className="w-40" />
+        <DateRangeError start={fromDate} end={toDate} />
+        <Button variant="ghost" size="sm" onClick={() => { branch.setBranchFilter(""); setPageIndex(0); setSearchTerm(""); setStatusFilter(""); setFromDate(""); setToDate(""); }}>Clear</Button>
         <Button variant="outline" size="sm" onClick={fetchOrders}>
           <RefreshCw className="h-4 w-4" />
         </Button>

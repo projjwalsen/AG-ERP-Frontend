@@ -1,6 +1,10 @@
 "use client";
 
 import * as React from "react";
+import { BranchFilter, useBranchFilter } from "@/components/filters/branch-filter";
+import { DateRangeError } from "@/components/filters/date-range-error";
+import { dateRangeError } from "@/lib/form-validation";
+
 import {
   ShoppingCart, Receipt, Search, Plus, Eye,
   Package, RefreshCw, FileText, Download, ArrowRightCircle, ArrowLeftRight, Paperclip
@@ -15,17 +19,19 @@ import { useToast, ToastContainer } from "@/components/ui/toast";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
 import { fetchAllPurchases } from "@/app/store/purchasesSlice";
 import { fetchAllSales } from "@/app/store/salesSlice";
-import { purchaseApi } from "@/app/services/purchase.service";
-import { salesApi } from "@/app/services/sales.service";
+import { purchaseApi, type GetPurchasesParams } from "@/app/services/purchase.service";
+import { salesApi, type GetSalesParams } from "@/app/services/sales.service";
 import { ImportButton } from "@/app/components/import/ImportButton";
-import { Purchase } from "@/app/types/purchase";
-import { Sales } from "@/app/types/sales";
+import { Purchase, PurchaseStatus } from "@/app/types/purchase";
+import { Sales, SalesStatus } from "@/app/types/sales";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { RcmBillNote, RcmInvoiceSummary } from "@/components/reverse-charge";
+import { saleBatchDisplay } from "@/lib/batch-display";
 import { hasModulePermission } from "@/lib/usePermissions";
 import { canOpenPage } from "@/lib/modules";
 import { openBlobInNewTab } from "@/lib/openAttachment";
-import { downloadFile } from "@/lib/download";
+import { CustomizeRegisterExport } from "@/components/exports/customize-register-export";
+import { RegisterSummaryCards } from "@/components/purchase-sales/RegisterSummaryCards";
 import { InvoiceAdvanceNote } from "@/app/transactions/components/InvoiceAdvanceNote";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -40,6 +46,11 @@ const statusLabels: Record<string, string> = {
   APPROVED: "Approved",
   REJECTED: "Rejected",
 };
+
+function errorMessage(error: unknown, fallback: string) {
+  if (error instanceof Error) return error.message;
+  return typeof error === "string" ? error : fallback;
+}
 
 export default function PurchaseSalesPage() {
   // `useSearchParams` requires a Suspense boundary during static rendering.
@@ -141,20 +152,29 @@ function PurchaseSalesContent() {
 // ============== PURCHASE TAB ==============
 function PurchaseTab() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const pathFilter = searchParams?.get("path")?.trim() || "";
   const { addToast } = useToast();
   const dispatch = useAppDispatch();
-  const { purchases, isLoading, pagination } = useAppSelector((state) => state.purchases);
+  const { purchases, isLoading, pagination, summary, error } = useAppSelector((state) => state.purchases);
   const { permissions: userPermissions } = useAppSelector((state) => state.auth);
 
   const canPurchaseView = hasModulePermission(userPermissions, "PURCHASE", "VIEW");
   const canPurchaseWrite = hasModulePermission(userPermissions, "PURCHASE", "WRITE");
 
-  const [searchTerm, setSearchTerm] = React.useState("");
-  const [statusFilter, setStatusFilter] = React.useState<string>("");
-  const [voucherTypeFilter, setVoucherTypeFilter] = React.useState<"PURCHASE" | "RCM_PURCHASE" | "">("");
-  const [fromDate, setFromDate] = React.useState("");
-  const [toDate, setToDate] = React.useState("");
+  const [searchTerm, setSearchTerm] = React.useState(searchParams?.get("search") || "");
+  const [statusFilter, setStatusFilter] = React.useState<PurchaseStatus | "">(() => {
+    const value = searchParams?.get("status");
+    if (value === null) return "APPROVED";
+    if (value === "") return "";
+    return value === "PENDING" || value === "APPROVED" || value === "REJECTED" ? value : "APPROVED";
+  });
+  const [voucherTypeFilter, setVoucherTypeFilter] = React.useState<"PURCHASE" | "RCM_PURCHASE" | "">(searchParams?.get("voucherType") === "RCM_PURCHASE" ? "RCM_PURCHASE" : searchParams?.get("voucherType") === "PURCHASE" ? "PURCHASE" : "");
+  const [fromDate, setFromDate] = React.useState(searchParams?.get("fromDate") || "");
+  const [toDate, setToDate] = React.useState(searchParams?.get("toDate") || "");
   const [currentPage, setCurrentPage] = React.useState(1);
+  const branch = useBranchFilter(searchParams?.get("branchId") || "");
+  const { branchFilter, branchReady } = branch;
 
   const [viewModal, setViewModal] = React.useState<{ open: boolean; purchase: Purchase | null }>({
     open: false,
@@ -162,25 +182,26 @@ function PurchaseTab() {
   });
   const [viewLoading, setViewLoading] = React.useState(false);
   const [attachmentLoading, setAttachmentLoading] = React.useState(false);
-  const [exporting, setExporting] = React.useState(false);
 
-  React.useEffect(() => {
-    fetchPurchases(currentPage, statusFilter, voucherTypeFilter, searchTerm, fromDate, toDate);
-  }, [currentPage, statusFilter, voucherTypeFilter, searchTerm, fromDate, toDate]);
-
-  const fetchPurchases = async (page = currentPage, status?: string, voucherType?: string, search?: string, from = fromDate, to = toDate) => {
+  const fetchPurchases = React.useCallback(async (page = currentPage, status: PurchaseStatus | "" = statusFilter, voucherType = voucherTypeFilter, search = searchTerm, from = fromDate, to = toDate) => {
+    if (!branchReady || dateRangeError(from, to)) return;
     try {
-      const params: any = { page, limit: 10 };
+      const params: GetPurchasesParams = { page, limit: 10, branchId: branchFilter || undefined };
+      if (pathFilter) params.path = pathFilter;
       if (status) params.status = status;
       if (voucherType) params.voucherType = voucherType;
       if (search?.trim()) params.search = search.trim();
       if (from) params.fromDate = from;
       if (to) params.toDate = to;
       await dispatch(fetchAllPurchases(params)).unwrap();
-    } catch (err: any) {
-      addToast(err || "Failed to fetch purchases", "error");
+    } catch (err: unknown) {
+      addToast(errorMessage(err, "Failed to fetch purchases"), "error");
     }
-  };
+  }, [addToast, branchFilter, branchReady, currentPage, dispatch, fromDate, pathFilter, searchTerm, statusFilter, toDate, voucherTypeFilter]);
+
+  React.useEffect(() => {
+    void fetchPurchases(currentPage, statusFilter, voucherTypeFilter, searchTerm, fromDate, toDate);
+  }, [currentPage, fetchPurchases, fromDate, searchTerm, statusFilter, toDate, voucherTypeFilter]);
 
   const handleViewPurchase = async (purchase: Purchase) => {
     setViewLoading(true);
@@ -193,8 +214,8 @@ function PurchaseTab() {
         addToast(response.message || "Failed to fetch purchase details", "error");
         setViewModal({ open: false, purchase: null });
       }
-    } catch (err: any) {
-      addToast(err || "Failed to fetch purchase details", "error");
+    } catch (err: unknown) {
+      addToast(errorMessage(err, "Failed to fetch purchase details"), "error");
       setViewModal({ open: false, purchase: null });
     } finally {
       setViewLoading(false);
@@ -220,27 +241,20 @@ function PurchaseTab() {
 
   const filteredPurchases = purchases;
 
-  const handleExport = async () => {
-    setExporting(true);
-    try {
-      await downloadFile(
-        `api/purchases/get-all?${new URLSearchParams({
-          export: "true",
-          ...(searchTerm.trim() ? { search: searchTerm.trim() } : {}),
-          ...(statusFilter ? { status: statusFilter } : {}),
-          ...(voucherTypeFilter ? { voucherType: voucherTypeFilter } : {}),
-          ...(fromDate ? { fromDate } : {}),
-          ...(toDate ? { toDate } : {}),
-        }).toString()}`,
-        "purchases.xlsx"
-      );
-      addToast("Purchases exported successfully", "success");
-    } catch (err: any) {
-      addToast(err?.message || "Failed to export purchases", "error");
-    } finally {
-      setExporting(false);
-    }
+  const clearFilters = () => {
+    branch.setBranchFilter("");
+    setCurrentPage(1);
+    setSearchTerm("");
+    setStatusFilter("APPROVED");
+    setFromDate("");
+    setToDate("");
+    setVoucherTypeFilter("");
+    const params = new URLSearchParams(searchParams?.toString());
+    for (const key of ["search", "status", "branchId", "fromDate", "toDate", "voucherType", "path"]) params.delete(key);
+    params.set("status", "APPROVED");
+    router.replace(params.size ? `/purchase-sales?${params.toString()}` : "/purchase-sales", { scroll: false });
   };
+
 
   return (
     <div className="space-y-6">
@@ -283,6 +297,8 @@ function PurchaseTab() {
         </div>
       </div>
 
+      <RegisterSummaryCards kind="purchase" summary={summary} loading={isLoading} />
+
       <div className="flex flex-wrap items-center gap-4 bg-white p-4 rounded-lg border border-gray-200">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -299,7 +315,7 @@ function PurchaseTab() {
         <select
           value={statusFilter}
           onChange={(e) => {
-            setStatusFilter(e.target.value);
+            setStatusFilter(e.target.value as PurchaseStatus | "");
             setCurrentPage(1);
           }}
           className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
@@ -321,18 +337,21 @@ function PurchaseTab() {
           <option value="PURCHASE">Normal Purchase</option>
           <option value="RCM_PURCHASE">RCM Purchase</option>
         </select>
+        <BranchFilter className="w-36 min-w-0 max-w-full shrink-0" filter={branch} onChange={(id) => { branch.setBranchFilter(id); setCurrentPage(1); }} />
+        <DateRangeError start={fromDate} end={toDate} />
+        <Button variant="ghost" size="sm" onClick={clearFilters}>Clear</Button>
         <Input type="date" aria-label="Purchase invoice date from" title="Invoice date from" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setCurrentPage(1); }} className="w-40" />
         <Input type="date" aria-label="Purchase invoice date to" title="Invoice date to" value={toDate} onChange={(e) => { setToDate(e.target.value); setCurrentPage(1); }} className="w-40" />
         <Button variant="outline" size="sm" onClick={() => fetchPurchases(currentPage, statusFilter, voucherTypeFilter, searchTerm, fromDate, toDate)}>
           <RefreshCw className="h-4 w-4" />
         </Button>
-        <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExport} loading={exporting}>
-          <Download className="h-3.5 w-3.5" />
-          Export Excel
-        </Button>
+        <CustomizeRegisterExport register="purchase" disabled={!canPurchaseView || !branchReady || Boolean(dateRangeError(fromDate, toDate))}
+          filters={{ search: searchTerm.trim() || undefined, status: statusFilter || undefined,
+            fromDate: fromDate || undefined, toDate: toDate || undefined, branchId: branchFilter || undefined,
+            voucherType: voucherTypeFilter || undefined, path: pathFilter || undefined }} />
       </div>
 
-      {isLoading ? (
+      {error && !isLoading ? <Card className="border-red-200 bg-red-50"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4"><p role="alert" className="text-sm text-red-700">{error}</p><Button type="button" variant="outline" onClick={() => fetchPurchases(currentPage, statusFilter, voucherTypeFilter, searchTerm, fromDate, toDate)}>Retry</Button></CardContent></Card> : isLoading ? (
         <Card>
           <CardContent className="p-0">
             <div className="space-y-4 p-4">
@@ -342,11 +361,12 @@ function PurchaseTab() {
             </div>
           </CardContent>
         </Card>
-      ) : filteredPurchases.length > 0 ? (
+      ) : filteredPurchases.length > 0 || summary ? (
         <Card>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full min-w-[1000px] table-fixed">
+                <colgroup><col style={{ width: "11%" }} /><col style={{ width: "25%" }} /><col style={{ width: "8%" }} /><col style={{ width: "12%" }} /><col style={{ width: "11%" }} /><col style={{ width: "12%" }} /><col style={{ width: "8%" }} /><col style={{ width: "9%" }} /><col style={{ width: "4%" }} /></colgroup>
                 <thead>
                   <tr className="border-b border-gray-100 bg-gray-50">
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Invoice No</th>
@@ -361,6 +381,7 @@ function PurchaseTab() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
+                  {filteredPurchases.length === 0 && <tr><td colSpan={9} className="px-4 py-10 text-center text-sm text-gray-500">No purchase invoices match these filters</td></tr>}
                   {filteredPurchases.map((purchase) => (
                     <tr key={purchase.id} className="hover:bg-gray-50">
                       <td className="px-4 py-3">
@@ -450,6 +471,17 @@ function PurchaseTab() {
                 </div>
               </div>
             )}
+            {summary && <div data-register-grand-total className="mx-4 mb-3 mt-3 overflow-x-auto rounded-lg border border-emerald-200 bg-emerald-50/80">
+              <table className="w-full min-w-[1000px] table-fixed"><colgroup><col style={{ width: "11%" }} /><col style={{ width: "25%" }} /><col style={{ width: "8%" }} /><col style={{ width: "12%" }} /><col style={{ width: "11%" }} /><col style={{ width: "12%" }} /><col style={{ width: "8%" }} /><col style={{ width: "9%" }} /><col style={{ width: "4%" }} /></colgroup>
+                <tbody><tr>
+                  <td colSpan={3} className="px-3 py-2"><span className="text-xs font-bold text-gray-800">Grand Total</span><span className="ml-2 text-[10px] font-medium text-gray-500">All filtered invoices: {summary.totalInvoices}</span></td>
+                  <td className="px-3 py-2 text-right text-sm font-semibold text-gray-800">{formatCurrency(summary.subtotalAmount)}</td>
+                  <td className="px-3 py-2 text-right text-sm font-semibold text-blue-700">{formatCurrency(summary.gstAmount)}</td>
+                  <td className="px-3 py-2 text-right text-base font-bold text-gray-900">{formatCurrency(summary.grandTotal)}{summary.adjustmentAmount !== 0 && <span className="ml-1 text-xs font-medium text-gray-600">(adj. {formatCurrency(summary.adjustmentAmount)})</span>}</td>
+                  <td colSpan={3} />
+                </tr></tbody>
+              </table>
+            </div>}
           </CardContent>
         </Card>
       ) : (
@@ -743,19 +775,27 @@ function PurchaseTab() {
 // ============== SALES TAB ==============
 function SalesTab() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { addToast } = useToast();
   const dispatch = useAppDispatch();
-  const { sales, isLoading, pagination } = useAppSelector((state) => state.sales);
+  const { sales, isLoading, pagination, summary, error } = useAppSelector((state) => state.sales);
   const { permissions: userPermissions } = useAppSelector((state) => state.auth);
 
   const canSaleView = hasModulePermission(userPermissions, "SALE", "VIEW");
   const canSaleWrite = hasModulePermission(userPermissions, "SALE", "WRITE");
 
-  const [searchTerm, setSearchTerm] = React.useState("");
-  const [statusFilter, setStatusFilter] = React.useState<string>("");
-  const [fromDate, setFromDate] = React.useState("");
-  const [toDate, setToDate] = React.useState("");
+  const [searchTerm, setSearchTerm] = React.useState(searchParams?.get("search") || "");
+  const [statusFilter, setStatusFilter] = React.useState<SalesStatus | "">(() => {
+    const value = searchParams?.get("status");
+    if (value === null) return "APPROVED";
+    if (value === "") return "";
+    return value === "PENDING" || value === "APPROVED" || value === "REJECTED" ? value : "APPROVED";
+  });
+  const [fromDate, setFromDate] = React.useState(searchParams?.get("fromDate") || "");
+  const [toDate, setToDate] = React.useState(searchParams?.get("toDate") || "");
   const [currentPage, setCurrentPage] = React.useState(1);
+  const branch = useBranchFilter(searchParams?.get("branchId") || "");
+  const { branchFilter, branchReady } = branch;
 
   const [viewModal, setViewModal] = React.useState<{ open: boolean; sale: Sales | null }>({
     open: false,
@@ -772,11 +812,6 @@ function SalesTab() {
   }>({ open: false, loading: false, objectUrl: null, filename: "", saleId: null });
   const [pdfActionLoading, setPdfActionLoading] = React.useState(false);
   const [attachmentLoading, setAttachmentLoading] = React.useState(false);
-  const [exporting, setExporting] = React.useState(false);
-
-  React.useEffect(() => {
-    fetchSales(currentPage, statusFilter, searchTerm, fromDate, toDate);
-  }, [currentPage, statusFilter, searchTerm, fromDate, toDate]);
 
   // Revoke any active blob URL when the preview closes / component unmounts
   React.useEffect(() => {
@@ -800,8 +835,8 @@ function SalesTab() {
       const { blob, filename } = await salesApi.previewInvoice(sale.id);
       const objectUrl = URL.createObjectURL(blob);
       setPdfPreview({ open: true, loading: false, objectUrl, filename, saleId: sale.id });
-    } catch (err: any) {
-      addToast(err?.message || "Failed to preview invoice", "error");
+    } catch (err: unknown) {
+      addToast(errorMessage(err, "Failed to preview invoice"), "error");
     } finally {
       setPdfActionLoading(false);
     }
@@ -820,8 +855,8 @@ function SalesTab() {
       document.body.removeChild(a);
       // Give the browser a tick to start the download before revoking
       setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-    } catch (err: any) {
-      addToast(err?.message || "Failed to download invoice", "error");
+    } catch (err: unknown) {
+      addToast(errorMessage(err, "Failed to download invoice"), "error");
     } finally {
       setPdfActionLoading(false);
     }
@@ -844,18 +879,23 @@ function SalesTab() {
     }
   };
 
-  const fetchSales = async (page = currentPage, status?: string, search?: string, from = fromDate, to = toDate) => {
+  const fetchSales = React.useCallback(async (page = currentPage, status: SalesStatus | "" = statusFilter, search = searchTerm, from = fromDate, to = toDate) => {
+    if (!branchReady || dateRangeError(from, to)) return;
     try {
-      const params: any = { page, limit: 10 };
+      const params: GetSalesParams = { page, limit: 10, branchId: branchFilter || undefined };
       if (status) params.status = status;
       if (search?.trim()) params.search = search.trim();
       if (from) params.fromDate = from;
       if (to) params.toDate = to;
       await dispatch(fetchAllSales(params)).unwrap();
-    } catch (err: any) {
-      addToast(err || "Failed to fetch sales", "error");
+    } catch (err: unknown) {
+      addToast(errorMessage(err, "Failed to fetch sales"), "error");
     }
-  };
+  }, [addToast, branchFilter, branchReady, currentPage, dispatch, fromDate, searchTerm, statusFilter, toDate]);
+
+  React.useEffect(() => {
+    void fetchSales(currentPage, statusFilter, searchTerm, fromDate, toDate);
+  }, [currentPage, fetchSales, fromDate, searchTerm, statusFilter, toDate]);
 
   const handleViewSale = async (sale: Sales) => {
     setViewLoading(true);
@@ -868,8 +908,8 @@ function SalesTab() {
         addToast(response.message || "Failed to fetch sale details", "error");
         setViewModal({ open: false, sale: null });
       }
-    } catch (err: any) {
-      addToast(err || "Failed to fetch sale details", "error");
+    } catch (err: unknown) {
+      addToast(errorMessage(err, "Failed to fetch sale details"), "error");
       setViewModal({ open: false, sale: null });
     } finally {
       setViewLoading(false);
@@ -878,26 +918,19 @@ function SalesTab() {
 
   const filteredSales = sales;
 
-  const handleExport = async () => {
-    setExporting(true);
-    try {
-      await downloadFile(
-        `api/sales/get-all?${new URLSearchParams({
-          export: "true",
-          ...(searchTerm.trim() ? { search: searchTerm.trim() } : {}),
-          ...(statusFilter ? { status: statusFilter } : {}),
-          ...(fromDate ? { fromDate } : {}),
-          ...(toDate ? { toDate } : {}),
-        }).toString()}`,
-        "sales.xlsx"
-      );
-      addToast("Sales exported successfully", "success");
-    } catch (err: any) {
-      addToast(err?.message || "Failed to export sales", "error");
-    } finally {
-      setExporting(false);
-    }
+  const clearFilters = () => {
+    branch.setBranchFilter("");
+    setCurrentPage(1);
+    setSearchTerm("");
+    setStatusFilter("APPROVED");
+    setFromDate("");
+    setToDate("");
+    const params = new URLSearchParams(searchParams?.toString());
+    for (const key of ["search", "status", "branchId", "fromDate", "toDate"]) params.delete(key);
+    params.set("status", "APPROVED");
+    router.replace(params.size ? `/purchase-sales?${params.toString()}` : "/purchase-sales", { scroll: false });
   };
+
 
   return (
     <div className="space-y-6">
@@ -931,6 +964,8 @@ function SalesTab() {
         </div>
       </div>
 
+      <RegisterSummaryCards kind="sale" summary={summary} loading={isLoading} />
+
       <div className="flex flex-wrap items-center gap-4 bg-white p-4 rounded-lg border border-gray-200">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -947,7 +982,7 @@ function SalesTab() {
         <select
           value={statusFilter}
           onChange={(e) => {
-            setStatusFilter(e.target.value);
+            setStatusFilter(e.target.value as SalesStatus | "");
             setCurrentPage(1);
           }}
           className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
@@ -957,18 +992,20 @@ function SalesTab() {
           <option value="APPROVED">Approved</option>
           <option value="REJECTED">Rejected</option>
         </select>
+        <BranchFilter className="w-36 min-w-0 max-w-full shrink-0" filter={branch} onChange={(id) => { branch.setBranchFilter(id); setCurrentPage(1); }} />
+        <DateRangeError start={fromDate} end={toDate} />
+        <Button variant="ghost" size="sm" onClick={clearFilters}>Clear</Button>
         <Input type="date" aria-label="Sales invoice date from" title="Invoice date from" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setCurrentPage(1); }} className="w-40" />
         <Input type="date" aria-label="Sales invoice date to" title="Invoice date to" value={toDate} onChange={(e) => { setToDate(e.target.value); setCurrentPage(1); }} className="w-40" />
         <Button variant="outline" size="sm" onClick={() => fetchSales(currentPage, statusFilter, searchTerm, fromDate, toDate)}>
           <RefreshCw className="h-4 w-4" />
         </Button>
-        <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExport} loading={exporting}>
-          <Download className="h-3.5 w-3.5" />
-          Export Excel
-        </Button>
+        <CustomizeRegisterExport register="sale" disabled={!canSaleView || !branchReady || Boolean(dateRangeError(fromDate, toDate))}
+          filters={{ search: searchTerm.trim() || undefined, status: statusFilter || undefined,
+            fromDate: fromDate || undefined, toDate: toDate || undefined, branchId: branchFilter || undefined }} />
       </div>
 
-      {isLoading ? (
+      {error && !isLoading ? <Card className="border-red-200 bg-red-50"><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4"><p role="alert" className="text-sm text-red-700">{error}</p><Button type="button" variant="outline" onClick={() => fetchSales(currentPage, statusFilter, searchTerm, fromDate, toDate)}>Retry</Button></CardContent></Card> : isLoading ? (
         <Card>
           <CardContent className="p-0">
             <div className="space-y-4 p-4">
@@ -978,24 +1015,28 @@ function SalesTab() {
             </div>
           </CardContent>
         </Card>
-      ) : filteredSales.length > 0 ? (
+      ) : filteredSales.length > 0 || summary ? (
         <Card>
           <CardContent className="p-0">
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full min-w-[1080px] table-fixed">
+                <colgroup><col style={{ width: "18%" }} /><col style={{ width: "18%" }} /><col style={{ width: "8%" }} /><col style={{ width: "7%" }} /><col style={{ width: "11%" }} /><col style={{ width: "10%" }} /><col style={{ width: "12%" }} /><col style={{ width: "7%" }} /><col style={{ width: "6%" }} /><col style={{ width: "3%" }} /></colgroup>
                 <thead>
                   <tr className="border-b border-gray-100 bg-gray-50">
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Client</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Product</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Batch</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Qty</th>
-                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Total Amount</th>
+                    <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase">Subtotal</th>
+                    <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase">GST</th>
+                    <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase">Grand Total</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Status</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Invoice Date</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Invoice</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
+                  {filteredSales.length === 0 && <tr><td colSpan={10} className="px-4 py-10 text-center text-sm text-gray-500">No sales invoices match these filters</td></tr>}
                   {filteredSales.map((sale) => (
                     <tr key={sale.id} className="hover:bg-gray-50">
                       <td className="px-4 py-3">
@@ -1021,14 +1062,16 @@ function SalesTab() {
                         )}
                       </td>
                       <td className="px-4 py-3 text-sm">
-                        <span className="font-mono">{sale.items?.[0]?.assetName ? "-" : sale.items?.[0]?.batch?.batchNo || "-"}</span>
+                        <span className="font-mono" title={sale.items?.[0]?.batch?.batchNo || undefined}>{sale.items?.[0]?.assetName ? "-" : saleBatchDisplay(sale.items?.[0]?.batch?.batchNo)}</span>
                       </td>
                       
                       <td className="px-4 py-3 text-sm">
                         {sale.items?.[0]?.quantity || 0} {sale.items?.[0]?.unit || "KG"}
                       </td>
-                      <td className="px-4 py-3 text-sm text-green-600 font-semibold">
-                        {sale.items?.[0]?.totalAmount || 0}
+                      <td className="px-4 py-3 text-right text-sm font-medium">{formatCurrency(Number(sale.subTotalAmount || sale.subtotalAmount || 0))}</td>
+                      <td className="px-4 py-3 text-right text-sm font-medium text-blue-600">{formatCurrency(Number(sale.totalGSTAmount || 0))}</td>
+                      <td className="px-4 py-3 text-right text-sm font-semibold text-green-600">
+                        {formatCurrency(Number(sale.grandTotal || 0))}
                         <RcmBillNote invoice={sale} />
                       </td>
                       <td className="px-4 py-3">
@@ -1113,6 +1156,17 @@ function SalesTab() {
                 </div>
               </div>
             )}
+            {summary && <div data-register-grand-total className="mx-4 mb-3 mt-3 overflow-x-auto rounded-lg border border-emerald-200 bg-emerald-50/80">
+              <table className="w-full min-w-[1080px] table-fixed"><colgroup><col style={{ width: "18%" }} /><col style={{ width: "18%" }} /><col style={{ width: "8%" }} /><col style={{ width: "7%" }} /><col style={{ width: "11%" }} /><col style={{ width: "10%" }} /><col style={{ width: "12%" }} /><col style={{ width: "7%" }} /><col style={{ width: "6%" }} /><col style={{ width: "3%" }} /></colgroup>
+                <tbody><tr>
+                  <td colSpan={4} className="px-3 py-2"><span className="text-xs font-bold text-gray-800">Grand Total</span><span className="ml-2 text-[10px] font-medium text-gray-500">All filtered invoices: {summary.totalInvoices}</span></td>
+                  <td className="px-3 py-2 text-right text-sm font-semibold text-gray-800">{formatCurrency(summary.subtotalAmount)}</td>
+                  <td className="px-3 py-2 text-right text-sm font-semibold text-blue-700">{formatCurrency(summary.gstAmount)}</td>
+                  <td className="px-3 py-2 text-right text-base font-bold text-gray-900">{formatCurrency(summary.grandTotal)}{summary.adjustmentAmount !== 0 && <span className="ml-1 text-xs font-medium text-gray-600">(adj. {formatCurrency(summary.adjustmentAmount)})</span>}</td>
+                  <td colSpan={3} />
+                </tr></tbody>
+              </table>
+            </div>}
           </CardContent>
         </Card>
       ) : (
@@ -1250,7 +1304,7 @@ function SalesTab() {
                       {!item.assetName && (
                       <div>
                         <p className="text-xs text-gray-500 uppercase">Batch No</p>
-                        <p className="font-mono font-medium">{item.batch?.batchNo || "-"}</p>
+                        <p className="font-mono font-medium" title={item.batch?.batchNo || undefined}>{saleBatchDisplay(item.batch?.batchNo)}</p>
                       </div>
                       )}
                       <div>

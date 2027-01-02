@@ -1,6 +1,7 @@
 import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import { purchaseApi, PurchaseTransportDetails } from "../services/purchase.service";
 import { Purchase, PurchasesListResponse } from "../types/purchase";
+import { RegisterSummary } from "../types/register-summary";
 
 export interface CreatePurchasePayload {
   purchaseOrderId?: string;
@@ -47,6 +48,7 @@ export interface RejectPurchasePayload {
 }
 
 export interface PurchasesState {
+  listRequestId?: string;
   purchases: Purchase[];
   currentPurchase: Purchase | null;
   isLoading: boolean;
@@ -59,6 +61,7 @@ export interface PurchasesState {
     hasNextPage?: boolean;
     hasPreviousPage?: boolean;
   } | null;
+  summary: RegisterSummary | null;
 }
 
 const initialState: PurchasesState = {
@@ -67,20 +70,21 @@ const initialState: PurchasesState = {
   isLoading: false,
   error: null,
   pagination: null,
+  summary: null,
 };
 
 // GET /api/purchases/get-all
 export const fetchAllPurchases = createAsyncThunk<
   PurchasesListResponse,
-  { page?: number; limit?: number; status?: "PENDING" | "APPROVED" | "REJECTED"; voucherType?: "PURCHASE" | "RCM_PURCHASE"; branchId?: string; search?: string; fromDate?: string; toDate?: string } | undefined,
+  { page?: number; limit?: number; status?: "PENDING" | "APPROVED" | "REJECTED"; voucherType?: "PURCHASE" | "RCM_PURCHASE"; branchId?: string; search?: string; fromDate?: string; toDate?: string; path?: string } | undefined,
   { rejectValue: string }
 >("purchases/fetchAll", async (params, { rejectWithValue }) => {
   try {
     const response = await purchaseApi.getAll(params);
-    if (response.success && response.data) {
+    if (response.success && response.data?.summary) {
       return response.data;
     }
-    return rejectWithValue(response.message || "Failed to fetch purchases");
+    return rejectWithValue(response.message || "Purchase totals are unavailable. Please retry.");
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to fetch purchases";
     return rejectWithValue(message);
@@ -187,25 +191,36 @@ const purchasesSlice = createSlice({
       state.isLoading = false;
       state.error = null;
       state.pagination = null;
+      state.summary = null;
     },
   },
   extraReducers: (builder) => {
     builder
       // fetchAllPurchases
-      .addCase(fetchAllPurchases.pending, (state) => {
+      .addCase(fetchAllPurchases.pending, (state, action) => {
+        state.listRequestId = action.meta.requestId;
         state.isLoading = true;
         state.error = null;
+        state.purchases = [];
+        state.pagination = null;
+        state.summary = null;
       })
       .addCase(fetchAllPurchases.fulfilled, (state, action) => {
+        if (state.listRequestId !== action.meta.requestId) return;
         state.isLoading = false;
         state.purchases = action.payload.data || [];
+        state.summary = action.payload.summary;
         if (action.payload.meta) {
           state.pagination = action.payload.meta;
         }
       })
       .addCase(fetchAllPurchases.rejected, (state, action) => {
+        if (state.listRequestId !== action.meta.requestId) return;
         state.isLoading = false;
         state.error = action.payload || "Failed to fetch purchases";
+        state.purchases = [];
+        state.pagination = null;
+        state.summary = null;
       })
       // fetchPurchaseById
       .addCase(fetchPurchaseById.pending, (state) => {

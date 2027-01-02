@@ -1,3 +1,4 @@
+import { densityError } from "@/lib/form-validation";
 // Product API Service
 import { apiFetch } from "./api";
 import { fetchBlob } from "@/lib/download";
@@ -31,7 +32,7 @@ export interface CreateProductPayload {
   hsnNo?: string;
   applicableGST?: number;
   baseUnit: ProductUnit;
-  density?: number;
+  density?: number | string;
   operationalUnit: ProductUnit;
   minimumStockKG?: number;
   sellPricePerUnit: number;
@@ -54,7 +55,7 @@ export interface UpdateProductPayload {
   hsnNo?: string;
   applicableGST?: number;
   baseUnit?: ProductUnit;
-  density?: number;
+  density?: number | string;
   operationalUnit?: ProductUnit;
   minimumStockKG?: number;
   sellPricePerUnit?: number;
@@ -129,14 +130,14 @@ export const productApi = {
   async create(payload: CreateProductPayload): Promise<{ success: boolean; message: string; data?: ProductResponse }> {
     return apiFetch<ProductResponse>("/api/products/create", {
       method: "POST",
-      body: payload,
+      body: productPayload(payload),
     });
   },
 
   async update(productId: string, payload: UpdateProductPayload): Promise<{ success: boolean; message: string; data?: ProductResponse }> {
     return apiFetch<ProductResponse>(`/api/products/update/${productId}`, {
       method: "PATCH",
-      body: payload,
+      body: productPayload(payload),
     });
   },
 
@@ -160,3 +161,9 @@ export const productApi = {
     return fetchBlob(`api/products/all-list?${queryParams.toString()}`, "products.xlsx");
   },
 };
+
+function productPayload<T extends { density?: number | string }>(payload: T) {
+  const error = densityError(payload.density);
+  if (error) throw new Error(error);
+  return { ...payload, density: payload.density == null || payload.density === "" ? undefined : Number(payload.density) };
+}

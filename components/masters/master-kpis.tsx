@@ -35,14 +35,7 @@ export function ProductKpiCards({
         { title: "Stock in Hand", icon: Boxes, tone: "violet", value: `${number(data?.stockKG)} KG`, hint: countLabel(data?.inStock ?? 0, "product"), ...state },
         { title: "Low Stock", icon: AlertTriangle, tone: "amber", value: number(data?.lowStock), hint: "Below minimum stock", ...state },
         { title: "Out of Stock", icon: PackageX, tone: "red", value: number(data?.outOfStock), hint: "Active products", ...state },
-        {
-          title: "HSN / GST Missing",
-          icon: BadgeAlert,
-          tone: "gray",
-          value: number(data?.missingTax),
-          hint: `HSN ${number(data?.missingHsn)}, GST ${number(data?.missingGst)}`,
-          ...state,
-        },
+        
       ]}
     />
   );
@@ -114,7 +107,7 @@ export function AgencyKpiCards({
               },
             ]
           : []),
-        { title: "GSTIN Missing", icon: BadgeAlert, tone: "amber", value: number(data?.missingGstin), hint: "Needed for GST returns", ...state },
+        // { title: "GSTIN Missing", icon: BadgeAlert, tone: "amber", value: number(data?.missingGstin), hint: "Needed for GST returns", ...state },
       ]}
     />
   );

@@ -1,4 +1,5 @@
 "use client";
+import { dateRangeError } from "@/lib/form-validation";
 
 import * as React from "react";
 import {
@@ -89,6 +90,8 @@ function AgencyLedgerDetailContent() {
   const [exporting, setExporting] = React.useState(false);
 
   const handleExport = async () => {
+    const dateError = dateRangeError(draftStartDate, draftEndDate);
+    if (dateError) { addToast(dateError, "error"); return; }
     if (!agencyId) return;
     setExporting(true);
     try {
@@ -112,6 +115,8 @@ function AgencyLedgerDetailContent() {
   // Apply button: commit the draft dates to the applied state, triggering
   // a refetch via the useEffect on `fetchData`.
   const applyFilters = () => {
+    const dateError = dateRangeError(draftStartDate, draftEndDate);
+    if (dateError) { addToast(dateError, "error"); return; }
     setStartDate(draftStartDate);
     setEndDate(draftEndDate);
   };

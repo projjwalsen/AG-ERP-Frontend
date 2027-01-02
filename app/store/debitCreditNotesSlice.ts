@@ -12,6 +12,8 @@ import {
 } from "../types/debitCreditNote";
 
 export interface DebitCreditNotesState {
+  listRequestId?: string;
+  invoicesRequestId?: string;
   notes: DebitCreditNote[];
   invoices: DebitCreditNoteSelectableInvoice[];
   currentNote: DebitCreditNote | null;
@@ -169,28 +171,34 @@ const debitCreditNotesSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchAllDebitCreditNotes.pending, (state) => {
+      .addCase(fetchAllDebitCreditNotes.pending, (state, action) => {
+        state.listRequestId = action.meta.requestId;
         state.isLoading = true;
         state.error = null;
       })
       .addCase(fetchAllDebitCreditNotes.fulfilled, (state, action) => {
+        if (state.listRequestId !== action.meta.requestId) return;
         state.isLoading = false;
         state.notes = action.payload.data || [];
         state.pagination = action.payload.meta;
       })
       .addCase(fetchAllDebitCreditNotes.rejected, (state, action) => {
+        if (state.listRequestId !== action.meta.requestId) return;
         state.isLoading = false;
         state.error = action.payload || "Failed to fetch debit/credit notes";
       })
-      .addCase(fetchDebitCreditNoteInvoices.pending, (state) => {
+      .addCase(fetchDebitCreditNoteInvoices.pending, (state, action) => {
+        state.invoicesRequestId = action.meta.requestId;
         state.invoicesLoading = true;
         state.error = null;
       })
       .addCase(fetchDebitCreditNoteInvoices.fulfilled, (state, action) => {
+        if (state.invoicesRequestId !== action.meta.requestId) return;
         state.invoicesLoading = false;
         state.invoices = action.payload;
       })
       .addCase(fetchDebitCreditNoteInvoices.rejected, (state, action) => {
+        if (state.invoicesRequestId !== action.meta.requestId) return;
         state.invoicesLoading = false;
         state.invoices = [];
         state.error = action.payload || "Failed to fetch invoices";
