@@ -30,10 +30,21 @@ export interface DashboardMonthlyTrendPoint {
   amount: number;
 }
 
+export interface DashboardDailyTrendPoint {
+  date: string;
+  amount: number;
+}
+
 export interface DashboardMonthlyTrends {
   purchases: DashboardMonthlyTrendPoint[];
   sales: DashboardMonthlyTrendPoint[];
   revenue: DashboardMonthlyTrendPoint[];
+}
+
+export interface DashboardDailyTrends {
+  purchases: DashboardDailyTrendPoint[];
+  sales: DashboardDailyTrendPoint[];
+  revenue: DashboardDailyTrendPoint[];
 }
 
 export interface StockDistribution {
@@ -82,7 +93,9 @@ export interface DashboardKPI {
   metricScopes: Record<string, "PERIOD" | "CURRENT">;
   registerFilters: DashboardRegisterFilters;
   summary: DashboardSummary;
+  trendGranularity: "DAY" | "MONTH";
   monthlyTrends: DashboardMonthlyTrends;
+  dailyTrends: DashboardDailyTrends;
   branchMonthlyRevenue: BranchMonthlyRevenue[];
   stockDistribution: StockDistribution;
   recentTransactions: RecentKpiTransaction[];
@@ -97,9 +110,10 @@ export type DashboardSection = (typeof DASHBOARD_SECTIONS)[number];
 
 /** The dashboard while its sections are still arriving. */
 export type DashboardPartialKPI = Pick<DashboardKPI, "filters"> &
-  Partial<Omit<DashboardKPI, "filters" | "summary" | "monthlyTrends">> & {
+  Partial<Omit<DashboardKPI, "filters" | "summary" | "monthlyTrends" | "dailyTrends">> & {
     summary?: Partial<DashboardSummary>;
     monthlyTrends?: Partial<DashboardMonthlyTrends>;
+    dailyTrends?: Partial<DashboardDailyTrends>;
   };
 
 export interface DashboardKPIResponse {

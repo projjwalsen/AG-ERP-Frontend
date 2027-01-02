@@ -827,6 +827,7 @@ function EditAgencyModal({
   const [loading, setLoading] = React.useState(false);
   const [showConfirm, setShowConfirm] = React.useState(false);
   const [gstinError, setGstinError] = React.useState("");
+  const [mobileError, setMobileError] = React.useState("");
   const [states, setStates] = React.useState<{ name: string; isoCode: string; stateCode: string }[]>([]);
   const [form, setForm] = React.useState<UpdateAgencyPayload>({});
   const [branches, setBranches] = React.useState<Branch[]>([]);
@@ -869,6 +870,7 @@ function EditAgencyModal({
     setCredit(creditTermsFromAgency(agency));
     setCreditErrors({});
     setGstinError("");
+    setMobileError("");
     setShowConfirm(false);
     setLoading(false);
   }, [agency, open]);
@@ -900,9 +902,12 @@ function EditAgencyModal({
     }
     const mobileError = mobileNumberError(form.mobileNumber);
     if (mobileError) {
+      setMobileError(mobileError);
       addToast(mobileError, "error");
+      document.getElementById("edit-mobileNumber")?.focus();
       return;
     }
+    setMobileError("");
     const nextGstinError = validateGstin(form.gstin);
     if (nextGstinError) {
       setGstinError(nextGstinError);
@@ -1116,8 +1121,14 @@ function EditAgencyModal({
               <Input
                 id="edit-mobileNumber"
                 value={form.mobileNumber || ""}
-                onChange={(e) => setForm({ ...form, mobileNumber: e.target.value.replace(/\D/g, "").slice(0, 10) })}
-                maxLength={10}
+                onChange={(e) => {
+                  const mobileNumber = e.target.value;
+                  setForm((previous) => ({ ...previous, mobileNumber }));
+                  if (mobileError) setMobileError(mobileNumberError(mobileNumber));
+                }}
+                onBlur={(e) => setMobileError(mobileNumberError(e.target.value))}
+                error={mobileError || undefined}
+                aria-invalid={Boolean(mobileError)}
                 placeholder="9876543210"
               />
             </div>

@@ -103,6 +103,7 @@ const dashboardSlice = createSlice({
         ...data,
         summary: { ...state.kpi?.summary, ...data.summary },
         monthlyTrends: { ...state.kpi?.monthlyTrends, ...data.monthlyTrends },
+        dailyTrends: { ...state.kpi?.dailyTrends, ...data.dailyTrends },
       };
       if (data.filterOptions) state.filterOptions = data.filterOptions;
     },

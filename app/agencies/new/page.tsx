@@ -410,8 +410,7 @@ export default function NewAgencyPage() {
                   autoComplete="tel"
                   value={form.mobileNumber || ""}
                   onChange={(e) => {
-                    // Keep only digits, +, spaces and hyphens while typing.
-                    const mobileNumber = e.target.value.replace(/\D/g, "").slice(0, 10);
+                    const mobileNumber = e.target.value;
                     setForm({ ...form, mobileNumber });
                     setErrors((prev) =>
                       prev.mobileNumber
@@ -433,7 +432,6 @@ export default function NewAgencyPage() {
                   error={errors.mobileNumber}
                   aria-invalid={Boolean(errors.mobileNumber)}
                   placeholder="9876543210"
-                  maxLength={10}
                 />
               </div>
             </div>

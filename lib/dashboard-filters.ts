@@ -71,6 +71,14 @@ export function dashboardRevenueHref(filters: DashboardAppliedFilters): string {
   return `/dashboard/revenue?${query.toString()}`;
 }
 
+export function dashboardOutstandingHref(filters: DashboardAppliedFilters, type: "AR" | "AP"): string {
+  const query = new URLSearchParams({ type, period: filters.period });
+  if (filters.branchId) query.set("branchId", filters.branchId);
+  if (filters.startDate) query.set("startDate", filters.startDate);
+  if (filters.endDate) query.set("endDate", filters.endDate);
+  return `/reports/outstanding?${query.toString()}`;
+}
+
 export function dashboardTransactionDate(value: string): string {
   if (!value || !isCalendarDate(value.split("T")[0]) || !Number.isFinite(Date.parse(value))) return "—";
   return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }).format(new Date(value));

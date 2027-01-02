@@ -6,10 +6,12 @@ import { branchApi } from "@/app/services/branch.service";
 import { cn } from "@/lib/utils";
 
 export const DEFAULT_REPORT_BRANCH = "A G Ashtavinayaka Petrochem Pvt Ltd - Maharashtra";
+export const ALL_REPORT_BRANCHES = "All Branches";
 
-export function useReportBranchSelection() {
+export function useReportBranchSelection(initialBranchId?: string, allowAllBranches = false) {
   const [branches, setBranches] = React.useState<string[]>([DEFAULT_REPORT_BRANCH]);
   const [selectedBranch, setSelectedBranch] = React.useState(DEFAULT_REPORT_BRANCH);
+  const [branchIdByName, setBranchIdByName] = React.useState<Record<string, string>>({});
 
   React.useEffect(() => {
     let cancelled = false;
@@ -18,16 +20,19 @@ export function useReportBranchSelection() {
       const names = (response.data?.branches ?? []).map((branch) => branch.name).filter(Boolean);
       const uniqueNames = Array.from(new Set(names));
       if (!uniqueNames.length) return;
-      setBranches(uniqueNames);
+      const map = Object.fromEntries((response.data?.branches ?? []).filter((branch) => branch.name && branch.id).map((branch) => [branch.name, branch.id]));
+      setBranchIdByName(map);
+      setBranches(allowAllBranches ? [ALL_REPORT_BRANCHES, ...uniqueNames] : uniqueNames);
       // Only offer the user's own branches; Maharashtra stays the default when it is one of them.
-      setSelectedBranch(uniqueNames.includes(DEFAULT_REPORT_BRANCH) ? DEFAULT_REPORT_BRANCH : uniqueNames[0]);
+      const matchingBranch = Object.entries(map).find(([, id]) => id === initialBranchId)?.[0];
+      setSelectedBranch(matchingBranch || (allowAllBranches ? ALL_REPORT_BRANCHES : uniqueNames.includes(DEFAULT_REPORT_BRANCH) ? DEFAULT_REPORT_BRANCH : uniqueNames[0]));
     }).catch(() => {
       // Keep the required default option available if branch loading fails.
     });
     return () => { cancelled = true; };
-  }, []);
+  }, [initialBranchId, allowAllBranches]);
 
-  return { branches, selectedBranch, setSelectedBranch };
+  return { branches, selectedBranch, setSelectedBranch, selectedBranchId: branchIdByName[selectedBranch] };
 }
 
 export function ReportBranchSelect({ branches, value, onChange, light = false }: { branches: string[]; value: string; onChange: (value: string) => void; light?: boolean }) {
