@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 require('./register-typescript.cjs');
 const test=require('node:test');const assert=require('node:assert/strict');
-const {dashboardQuery,dashboardDisplayRange,customDashboardRangeError,allowedDashboardBranch,dashboardMatches,dashboardRangeCaption,dashboardRegisterHref,dashboardRevenueHref,dashboardTransactionDate,dashboardRevenuePoints,DASHBOARD_PERIODS}=require('../lib/dashboard-filters.ts');
+const {dashboardQuery,dashboardDisplayRange,customDashboardRangeError,allowedDashboardBranch,dashboardRangeCaption,dashboardRegisterHref,dashboardRevenueHref,dashboardTransactionDate,dashboardRevenuePoints,DASHBOARD_PERIODS}=require('../lib/dashboard-filters.ts');
 const A='11111111-1111-4111-8111-111111111111';const B='22222222-2222-4222-8222-222222222222';
 const options={periods:DASHBOARD_PERIODS,branches:[{id:A,name:'Alpha'},{id:B,name:'Beta'}],allowAllBranches:true};
 const data={filters:{period:'ALL',branchId:null,startDate:null,endDate:null,timeZone:'Asia/Kolkata'},filterOptions:options,metricScopes:{inventoryValues:'CURRENT'},registerFilters:{status:'APPROVED',dateField:'invoiceDate',branchId:null,fromDate:null,toDate:null},summary:{revenue:10,purchases:20,sales:30,inventoryValues:40,outstanding:{receivable:25,payable:15},users:6},branchMonthlyRevenue:[],stockDistribution:{healthy:1,low:2,critical:3},recentTransactions:[]};
@@ -46,9 +46,6 @@ test('applied captions, card links and IST financial dates use server metadata',
  }
  assert.match(dashboardTransactionDate('2026-03-31T18:29:59.000Z'),/31 Mar 2026/);
  assert.match(dashboardTransactionDate('2026-03-31T18:30:00.000Z'),/01 Apr 2026/);
- assert.equal(dashboardMatches(data.filters,{period:'LAST_MONTH'}),false);
- assert.equal(dashboardMatches(data.filters,{period:'ALL'}),true);
- assert.equal(dashboardMatches(undefined,{period:'ALL'}),false);
 });
 
 test('revenue drilldown links preserve branch and resolved date bounds for every period',()=>{
@@ -64,16 +61,46 @@ test('monthly series aggregate and sort backend IST months without client date f
  assert.deepEqual(dashboardRevenuePoints(branches,B),[{month:'Jan 2026',revenue:5},{month:'Feb 2026',revenue:20}]);
 });
 
-test('dashboard reducer ignores stale responses, retains options on failures, and clears data on reset/logout',()=>{
- const mod=require('../app/store/dashboardSlice.ts');const {default:reducer,fetchDashboardKPI:fetch,resetDashboardState}=mod;
- let state=reducer(undefined,{type:'@@init'});
- state=reducer(state,fetch.pending('first',{period:'ALL'}));state=reducer(state,fetch.fulfilled(data,'first',{period:'ALL'}));
- state=reducer(state,fetch.pending('old',{period:'LAST_MONTH'}));state=reducer(state,fetch.pending('new',{period:'TODAY'}));const latest=state;
- assert.strictEqual(reducer(state,fetch.fulfilled(data,'old',{})),latest);assert.strictEqual(reducer(state,fetch.rejected(new Error('old'),'old',{},'old')),latest);
+test('dashboard reducer ignores stale sections, retains options on failures, and clears data on reset/logout',()=>{
+ const mod=require('../app/store/dashboardSlice.ts');const {default:reducer,fetchDashboardKPI:fetch,resetDashboardState,sectionLoaded,sectionFailed}=mod;
+ const loaded=(loadId,section='revenue')=>sectionLoaded({loadId,section,data});
+ let state=reducer(undefined,{type:'@@init'});const all={period:'ALL'};
+ state=reducer(state,fetch.pending('first',all));assert.strictEqual(state.params,all,'page compares filters by identity');
+ state=reducer(state,loaded('first'));state=reducer(state,fetch.fulfilled(undefined,'first',all));assert.equal(state.kpi.summary.revenue,10);assert.equal(state.isLoading,false);
+ state=reducer(state,fetch.pending('old',{period:'LAST_MONTH'}));assert.deepEqual(state.kpi,{filters:data.filters},'previous figures kept under new filters');
+ state=reducer(state,fetch.pending('new',{period:'TODAY'}));const latest=state;
+ assert.strictEqual(reducer(state,loaded('old')),latest);assert.strictEqual(reducer(state,sectionFailed({loadId:'old',section:'sales',message:'old'})),latest);
+ assert.strictEqual(reducer(state,fetch.fulfilled(undefined,'old',{})),latest);assert.strictEqual(reducer(state,fetch.rejected(new Error('old'),'old',{},'old')),latest);
  state=reducer(state,fetch.rejected(new Error('offline'),'new',{},'offline'));assert.equal(state.error,'offline');assert.deepEqual(state.filterOptions,options);
  state=reducer(state,fetch.pending('cancel',{}));state=reducer(state,fetch.rejected({name:'AbortError',message:'Aborted'},'cancel',{}));assert.equal(state.error,null);
- state=reducer(state,fetch.pending('late',{}));state=reducer(state,resetDashboardState());state=reducer(state,fetch.fulfilled(data,'late',{}));assert.equal(state.kpi,null);assert.equal(state.currentRequestId,null);assert.equal(state.filterOptions,null);
- state=reducer(state,fetch.pending('loaded',{}));state=reducer(state,fetch.fulfilled(data,'loaded',{}));state=reducer(state,{type:'auth/logout/fulfilled'});assert.equal(state.kpi,null);assert.equal(state.filterOptions,null);
+ state=reducer(state,fetch.pending('late',{}));state=reducer(state,resetDashboardState());state=reducer(state,loaded('late'));assert.equal(state.kpi,null);assert.equal(state.currentRequestId,null);assert.equal(state.filterOptions,null);
+ state=reducer(state,fetch.pending('loaded',{}));state=reducer(state,loaded('loaded'));state=reducer(state,{type:'auth/logout/fulfilled'});assert.equal(state.kpi,null);assert.equal(state.filterOptions,null);
+});
+
+test('sections appear as each one finishes, fail on their own and retry without reloading the rest',async()=>{
+ const {configureStore}=require('@reduxjs/toolkit');
+ const {default:dashboard,fetchDashboardKPI,retryDashboardSection}=require('../app/store/dashboardSlice.ts');
+ const {DASHBOARD_SECTIONS}=require('../app/types/dashboard.ts');
+ const {filters,filterOptions,metricScopes,registerFilters}=data;
+ const slice=section=>({filters,metricScopes,registerFilters,...(section==='filterOptions'?{filterOptions}:section in data?{[section]:data[section]}:{summary:{[section]:data.summary[section]}})});
+ const original=global.fetch;const waiting=new Map();const requested=[];
+ global.fetch=url=>{const section=new URL(url).searchParams.get('section');requested.push(section);return new Promise(resolve=>waiting.set(section,ok=>resolve({ok,status:ok?200:500,json:async()=>ok?{success:true,data:slice(section)}:{message:section+' down'}})));};
+ const answer=async(section,ok=true)=>{waiting.get(section)(ok);await new Promise(setImmediate);};
+ try{
+  const store=configureStore({reducer:{dashboard}});const state=()=>store.getState().dashboard;
+  const load=store.dispatch(fetchDashboardKPI({period:'ALL'}));
+  assert.deepEqual(requested,[...DASHBOARD_SECTIONS],'all sections start together');
+  await answer('sales');assert.deepEqual(state().kpi.summary,{sales:30});assert.equal(state().isLoading,true);
+  await answer('revenue');assert.deepEqual(state().kpi.summary,{sales:30,revenue:10});
+  await answer('outstanding',false);assert.equal(state().sectionErrors.outstanding,'outstanding down');
+  for(const section of DASHBOARD_SECTIONS.filter(s=>!['sales','revenue','outstanding'].includes(s)))await answer(section);
+  await load;assert.equal(state().isLoading,false);assert.equal(state().error,null,'one failure must not fail the page');
+  assert.equal(state().kpi.summary.outstanding,undefined);assert.deepEqual(state().kpi.stockDistribution,data.stockDistribution);assert.deepEqual(state().filterOptions,options);
+  requested.length=0;const retry=store.dispatch(retryDashboardSection('outstanding'));assert.deepEqual(requested,['outstanding']);assert.deepEqual(state().sectionErrors,{});
+  await answer('outstanding');await retry;assert.deepEqual(state().kpi.summary,data.summary);
+  const failing=store.dispatch(fetchDashboardKPI({period:'TODAY'}));for(const section of DASHBOARD_SECTIONS)await answer(section,false);
+  await failing;assert.equal(state().error,'filterOptions down','total failure reports one page error');
+ }finally{global.fetch=original;}
 });
 
 

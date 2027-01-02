@@ -2,6 +2,7 @@
 import { useDensityFieldError } from "@/lib/use-density-field-error";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import { densityError } from "@/lib/form-validation";
 import { useRouter } from "next/navigation";
 import {
@@ -25,11 +26,13 @@ import { useAppSelector } from "@/app/store/hooks";
 import { hasModulePermission, usePermissions } from "@/lib/usePermissions";
 import { cn, formatCurrency } from "@/lib/utils";
 import { branchApi } from "@/app/services/branch.service";
+import { defaultAssignedBranchId, isSingleBranchUser } from "@/lib/branch-access";
 import { productApi } from "@/app/services/product.service";
 import { inventoryApi } from "@/app/services/inventory.service";
 import { manufacturingApi } from "@/app/services/manufacturing.service";
 import { Branch } from "@/app/types/branch";
 import { Product, ProductUnit } from "@/app/types/product";
+import { productAssignedToBranch } from "@/components/branch-picker";
 import { AvailableBatch } from "@/app/types/inventory";
 import {
   ManufacturePreview,
@@ -252,14 +255,15 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
   const router = useRouter();
   const { addToast } = useToast();
   const { permissions, user } = useAppSelector((state) => state.auth);
-  const { canView, canWrite } = usePermissions("PRODUCT");
+  const { canView, canWrite } = usePermissions("BLENDING");
 
-  const isSingleBranch = user?.branchAccessType === "SELECTED" && !!user?.branchId;
-  const defaultBranchId = isSingleBranch ? user!.branchId! : "";
+  const isSingleBranch = isSingleBranchUser(user);
+  const defaultBranchId = defaultAssignedBranchId(user);
 
   const [branches, setBranches] = React.useState<Branch[]>([]);
   const [products, setProducts] = React.useState<Product[]>([]);
   const [branchId, setBranchId] = React.useState(defaultBranchId);
+  useDefaultBranch(branches, branchId, setBranchId);
   const [remarks, setRemarks] = React.useState("");
   const [overheadCost, setOverheadCost] = React.useState("0");
   const [materials, setMaterials] = React.useState<CompositionMaterial[]>([
@@ -300,17 +304,22 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
     };
   }, []);
 
+  const branchProducts = React.useMemo(
+    () => products.filter((p) => productAssignedToBranch(p, branchId)),
+    [products, branchId]
+  );
+
   const inputProducts = React.useMemo(
-    () => products.filter((p) => p.id !== outputProductId),
-    [products, outputProductId]
+    () => branchProducts.filter((p) => p.id !== outputProductId),
+    [branchProducts, outputProductId]
   );
 
   const outputProducts = React.useMemo(
     () =>
-      products.filter(
+      branchProducts.filter(
         (p) => p.productType === "MANUFACTURED" || p.productType === "BOTH"
       ),
-    [products]
+    [branchProducts]
   );
 
   const branchOptions: DataSelectOption[] = React.useMemo(
@@ -775,7 +784,7 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
     }
   };
 
-  if (!canView && !hasModulePermission(permissions, "PRODUCT", "VIEW")) {
+  if (!canView && !hasModulePermission(permissions, "BLENDING", "VIEW")) {
     return (
       <div className="min-h-screen bg-gray-50 p-6">
         <Card>
@@ -788,7 +797,7 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
     );
   }
 
-  if (!canWrite && !hasModulePermission(permissions, "PRODUCT", "WRITE")) {
+  if (!canWrite && !hasModulePermission(permissions, "BLENDING", "WRITE")) {
     return (
       <div className="min-h-screen bg-gray-50 p-6">
         <Card>

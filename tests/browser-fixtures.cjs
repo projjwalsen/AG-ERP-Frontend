@@ -27,7 +27,7 @@ async function fixture(browser, access = 'ALL', denied = false) {
  const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, acceptDownloads: true });
  const requests = []; const errors = [];
  const user = { id: settings.userId, name: 'Test User', email: 'test@example.test', branchAccessType: access, branchId: A };
- const permissions = ['PURCHASE','SALE','TRANSACTION','BRANCH','JOURNAL','PRODUCT','MANUFACTURE'].flatMap(module => ['VIEW','WRITE','APPROVE'].map(action => ({ id: `${module}:${action}`, module, action, key: `${module}:${action}`, isActive: true })));
+ const permissions = ['PURCHASE','SALE','TRANSACTION','BRANCH','JOURNAL','PRODUCT','DASHBOARD','INVENTORY','AGENCY','BLENDING','DISTILLATION','PURCHASE_ORDER','SALES_ORDER','DRCR_NOTE','ADVANCE'].flatMap(module => ['VIEW','WRITE','APPROVE'].map(action => ({ id: `${module}:${action}`, module, action, key: `${module}:${action}`, isActive: true })));
  await context.route('**/api/**', async route => {
   const req = route.request(); const url = new URL(req.url()); const p = url.pathname.replace(/\/$/,'');
   requests.push({ path: p, query: Object.fromEntries(url.searchParams), method: req.method(), body: req.postData() });
@@ -68,6 +68,11 @@ async function fixture(browser, access = 'ALL', denied = false) {
     return ok({ data:settings.zeroRows?[]:[row], purchases:settings.zeroRows?[]:[row], sales:settings.zeroRows?[]:[row], notes:settings.zeroRows?[]:[row], summary, meta: settings.zeroRows?{...meta,total:0,totalPages:1}:meta, pagination:meta });
   }
 
+  if (/kpis$/.test(p)) {
+    const total={count:0,amount:0};
+    if (/products|agencies\/kpis/.test(p)) return ok({ total:0, active:0, stockKG:0, stockValue:0, inStock:0, lowStock:0, outOfStock:0, missingTax:0, missingHsn:0, missingGst:0, vendors:0, clients:0, both:0, missingGstin:0 });
+    return ok({ approved:total, pending:total, rejected:total, thisMonth:total, suspense:total, advance:total, total:total, toBill:total, billed:total, debtors:total, creditors:total, taxable:0, cgst:0, sgst:0, igst:0, cash:0, bank:0, advanceUnadjusted:0, active:0, stockKG:0, stockValue:0, inStock:0, lowStock:0, outOfStock:0, missingTax:0, missingHsn:0, missingGst:0, vendors:0, clients:0, both:0, missingGstin:0 });
+  }
   const product={id:'product-1',name:'Test Oil',category:'ALL',baseUnit:'KG',operationalUnit:'KG',density:0.85,sellPricePerUnit:100,productType:'PURCHASED',usageType:'NORMAL',isActive:true};
   const output={...product,id:'output-1',name:'Blend Output',productType:'MANUFACTURED'};
   if(p==='/api/products/create'||p.startsWith('/api/products/update/')) {

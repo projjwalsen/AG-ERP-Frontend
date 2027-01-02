@@ -105,6 +105,10 @@ export interface Sales {
   totalGSTAmount?: string | number;
   grandTotal?: string | number;
   status: SalesStatus;
+  isRcm?: boolean;
+  totalCGSTAmount?: string | number;
+  totalSGSTAmount?: string | number;
+  totalIGSTAmount?: string | number;
   advanceAdjustment?: ApplicableAdvancePreview | null;
   isTdsApplicable?: boolean | null;
   tdsAmount?: string | number | null;

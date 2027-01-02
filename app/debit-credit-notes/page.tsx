@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
+import { NoteKpiCards } from "./components/NoteKpis";
 import { BranchFilter, useBranchFilter } from "@/components/filters/branch-filter";
 import { DateRangeError } from "@/components/filters/date-range-error";
 import { dateRangeError } from "@/lib/form-validation";
-
 import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, Download, FilePlus2, Receipt, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -53,9 +54,9 @@ function DebitCreditNotesContent() {
   const { notes, invoices, isLoading, invoicesLoading, pagination } = useAppSelector((state) => state.debitCreditNotes);
   const { permissions: userPermissions } = useAppSelector((state) => state.auth);
 
-  const canView = hasModulePermission(userPermissions, "SALE", "VIEW");
-  const canWrite = hasModulePermission(userPermissions, "SALE", "WRITE");
-  const canApprove = hasModulePermission(userPermissions, "SALE", "APPROVE");
+  const canView = hasModulePermission(userPermissions, "DRCR_NOTE", "VIEW");
+  const canWrite = hasModulePermission(userPermissions, "DRCR_NOTE", "WRITE");
+  const canApprove = hasModulePermission(userPermissions, "DRCR_NOTE", "APPROVE");
 
   const initialSourceType = searchParams?.get("sourceType");
   const initialNoteType = searchParams?.get("type");
@@ -78,7 +79,8 @@ function DebitCreditNotesContent() {
   );
   const [agencyFilter, setAgencyFilter] = React.useState(searchParams?.get("agencyId") || "");
   const branch = useBranchFilter(searchParams?.get("branchId") || "");
-  const { branchFilter, setBranchFilter, branchReady } = branch;
+  const { branches, branchFilter, setBranchFilter, branchReady } = branch;
+  useDefaultBranch(branches, branchFilter, setBranchFilter);
   const [invoiceFilter, setInvoiceFilter] = React.useState(searchParams?.get("saleId") || searchParams?.get("purchaseId") || "");
   const [fromDate, setFromDate] = React.useState(searchParams?.get("fromDate") || "");
   const [toDate, setToDate] = React.useState(searchParams?.get("toDate") || "");
@@ -398,6 +400,22 @@ function DebitCreditNotesContent() {
 
   const notesList = (
     <>
+      <NoteKpiCards
+        noteType={noteType}
+        enabled={canView}
+        canApprove={canApprove}
+        filters={{
+          search: debouncedSearchTerm,
+          sourceType: sourceTypeFilter,
+          agencyId: agencyFilter,
+          branchId: branchFilter,
+          saleId: sourceTypeFilter === "SALE" ? invoiceFilter : undefined,
+          purchaseId: sourceTypeFilter === "PURCHASE" ? invoiceFilter : undefined,
+          fromDate,
+          toDate,
+        }}
+      />
+
       {filterBar}
 
       {isLoading ? (

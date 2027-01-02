@@ -64,6 +64,7 @@ export interface CreatePurchasePayload {
   invoiceDate?: string;
   supplierInvoiceDate?: string;
   voucherType?: "PURCHASE" | "RCM_PURCHASE";
+  isRcm?: boolean;
   otherReference?: string;
   roundOffAmount?: number;
   remarks?: string;

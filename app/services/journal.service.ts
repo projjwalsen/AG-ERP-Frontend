@@ -15,6 +15,8 @@ import {
   PaymentMode,
   PaymentType,
   JournalCategory,
+  PaymentAccount,
+  ReferenceInvoice,
 } from "../types/journal";
 
 type JournalHeadsPayload = { journalHeads: JournalHead[] } | JournalHead[];
@@ -58,8 +60,16 @@ export interface CreateJournalPayload {
   direction?: "INWARD" | "OUTWARD";
   type?: "INWARD" | "OUTWARD";
   amount: number;
+  gstPercent?: number | null;
+  cgstAmount?: number | null;
+  sgstAmount?: number | null;
+  igstAmount?: number | null;
+  isRcm?: boolean;
+  referenceSaleId?: string | null;
+  referencePurchaseId?: string | null;
   paymentMode: PaymentMode;
   paymentThrough?: PaymentType;
+  paymentAccountId?: string | null;
   remarks?: string;
   journalDate?: string;
   isTdsApplicable?: boolean | null;
@@ -79,8 +89,16 @@ export interface UpdateJournalPayload {
   direction?: "INWARD" | "OUTWARD";
   type?: "INWARD" | "OUTWARD";
   amount?: number;
+  gstPercent?: number | null;
+  cgstAmount?: number | null;
+  sgstAmount?: number | null;
+  igstAmount?: number | null;
+  isRcm?: boolean;
+  referenceSaleId?: string | null;
+  referencePurchaseId?: string | null;
   paymentMode?: PaymentMode;
   paymentThrough?: PaymentType;
+  paymentAccountId?: string | null;
   remarks?: string;
   journalDate?: string;
   isTdsApplicable?: boolean | null;
@@ -227,6 +245,19 @@ export const journalApi = {
         data: undefined,
       };
     });
+  },
+
+  // Sale and purchase invoices for the reference field, newest first
+  async referenceInvoices(params: { branchId: string; search?: string }) {
+    const query = new URLSearchParams({ branchId: params.branchId });
+    if (params.search?.trim()) query.append("search", params.search.trim());
+    return apiFetch<{ invoices: ReferenceInvoice[] }>(`/api/journal/reference-invoices?${query.toString()}`);
+  },
+
+  // Cash and bank accounts of a branch for the payment account field
+  async paymentAccounts(branchId: string) {
+    const query = new URLSearchParams({ branchId });
+    return apiFetch<{ accounts: PaymentAccount[] }>(`/api/journal/payment-accounts?${query.toString()}`);
   },
 
   async getById(journalId: string): Promise<{ success: boolean; message: string; data?: JournalResponse }> {

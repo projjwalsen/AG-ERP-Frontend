@@ -26,23 +26,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
 import { getProfile, logout, fetchUserAccess } from "@/app/store/authSlice";
+import { PageAccess } from "./page-access";
+import { canOpenPage } from "@/lib/modules";
 import {
   applyDocumentTheme,
   getStoredThemeIsDark,
   toggleThemeWithTransition,
 } from "@/lib/theme";
-
-// Permission check helper
-const hasPermission = (permissions: any[], module: string, action: string): boolean => {
-  return permissions.some(
-    (p) => p.module?.toUpperCase() === module.toUpperCase() && p.action?.toUpperCase() === action.toUpperCase()
-  );
-};
-
-// Check if user has any permission for a module (for sidebar visibility)
-const hasModuleAccess = (permissions: any[], module: string): boolean => {
-  return permissions.some((p) => p.module?.toUpperCase() === module.toUpperCase());
-};
 
 interface SidebarProps {
   collapsed: boolean;
@@ -63,7 +53,6 @@ type SidebarItem = {
   title: string;
   href: string;
   icon: React.ElementType;
-  module: string | null;
   children?: SidebarChild[];
 };
 
@@ -74,7 +63,7 @@ export function SidebarWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const dispatch = useAppDispatch();
-  const { user, permissions } = useAppSelector((state) => state.auth);
+  const { user, permissions, accessStatus } = useAppSelector((state) => state.auth);
 
   // Fetch profile and user access on mount, but only after the user has
   // successfully logged in. Skipping the call when there is no user keeps
@@ -82,12 +71,10 @@ export function SidebarWrapper({ children }: { children: React.ReactNode }) {
   // "Sign in" button is not disabled by a stale profile fetch on first paint.
   React.useEffect(() => {
     if (noSidebarPaths.includes(pathname)) return;
-    if (user) {
-      if (permissions.length === 0 && user.id) {
-        dispatch(fetchUserAccess(user.id));
-      }
+    if (user?.id && accessStatus === "idle") {
+      dispatch(fetchUserAccess(user.id));
     }
-  }, [dispatch, pathname, user, permissions.length]);
+  }, [dispatch, pathname, user, accessStatus]);
 
   // On a hard refresh the Redux store is wiped, so `user` is null. The
   // login page already gates the form on `isLoading`, so we only want to
@@ -97,11 +84,10 @@ export function SidebarWrapper({ children }: { children: React.ReactNode }) {
     if (noSidebarPaths.includes(pathname)) return;
     if (user) return;
     dispatch(getProfile()).then((action) => {
-      if (getProfile.fulfilled.match(action) && action.payload.profile?.id) {
-        dispatch(fetchUserAccess(action.payload.profile.id));
-      }
+      // The effect above loads the access once the profile is in the store.
+      if (getProfile.rejected.match(action)) router.replace("/login");
     });
-  }, [dispatch, pathname, user]);
+  }, [dispatch, pathname, router, user]);
 
   // Restore saved theme preference (light theme is always the default).
   React.useEffect(() => {
@@ -201,10 +187,14 @@ export function SidebarWrapper({ children }: { children: React.ReactNode }) {
                   </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => router.push("/settings")} className="cursor-pointer">
-                  <User className="mr-2 h-4 w-4" />Profile
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
+                {canOpenPage(permissions, "/settings") && (
+                  <>
+                    <DropdownMenuItem onClick={() => router.push("/settings")} className="cursor-pointer">
+                      <User className="mr-2 h-4 w-4" />Profile
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
                 <DropdownMenuItem onClick={handleLogout} className="text-red-600 cursor-pointer">
                   <LogOut className="mr-2 h-4 w-4" />Log out
                 </DropdownMenuItem>
@@ -215,7 +205,7 @@ export function SidebarWrapper({ children }: { children: React.ReactNode }) {
 
         {/* Page Content */}
         <div className="flex-1 bg-gray-50 p-6">
-          {children}
+          <PageAccess>{children}</PageAccess>
         </div>
       </div>
     </div>
@@ -223,61 +213,58 @@ export function SidebarWrapper({ children }: { children: React.ReactNode }) {
 }
 
 const buildSidebarItems = (): SidebarItem[] => [
-  { title: "Dashboard", href: "/dashboard", icon: LayoutDashboard, module: null },
-  { title: "Data Import", href: "/import", icon: Upload, module: null },
-  { title: "Branch Management", href: "/branches", icon: Building2, module: "BRANCH" },
-  { title: "User Management", href: "/users", icon: Users, module: "USER" },
-  { title: "Access Control", href: "/access-control", icon: Shield, module: "ROLE" },
-  { title: "Agency Management", href: "/agencies", icon: Briefcase, module: "AGENCY" },
-  { title: "Product Management", href: "/inventory", icon: Package, module: "PRODUCT" },
+  { title: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+  { title: "Data Import", href: "/import", icon: Upload },
+  { title: "Branch Management", href: "/branches", icon: Building2 },
+  { title: "User Management", href: "/users", icon: Users },
+  { title: "Access Control", href: "/access-control", icon: Shield },
+  { title: "Agency Management", href: "/agencies", icon: Briefcase },
+  { title: "Product Management", href: "/inventory", icon: Package },
   {
     title: "Manufacturing",
-    href: "/manufacturing/manufactures",
+    href: "/manufacturing",
     icon: Factory,
-    module: "PRODUCT",
-    
-    
+    children: [
+      { title: "Blending", href: "/manufacturing/manufactures", icon: Factory },
+      { title: "Distillation", href: "/manufacturing/distillations", icon: Layers },
+    ],
   },
-  { title: "Purchase Order", href: "/purchase-order", icon: ArrowLeftRight, module: "PURCHASE" },
-  { title: "Sales Order", href: "/sales-order", icon: Receipt, module: "SALE" },
-  { title: "Purchase & Sales", href: "/purchase-sales", icon: ShoppingCart, module: "PURCHASE" },
+  { title: "Purchase Order", href: "/purchase-order", icon: ArrowLeftRight },
+  { title: "Sales Order", href: "/sales-order", icon: Receipt },
+  { title: "Purchase & Sales", href: "/purchase-sales", icon: ShoppingCart },
   
-  { title: "Credit/Debit Notes", href: "/debit-credit-notes", icon: FileText, module: "DRCR_NOTE" },
+  { title: "Credit/Debit Notes", href: "/debit-credit-notes", icon: FileText },
   {
     title: "Transactions",
     href: "/transactions",
     icon: CreditCard,
-    module: "TRANSACTION",
     children: [
       { title: "Transactions", href: "/transactions", icon: CreditCard },
       { title: "Advances", href: "/transactions/advances", icon: Receipt },
     ],
   },
-  { title: "Inventory Management", href: "/inventory-management", icon: Package, module: "PRODUCT" },
+  { title: "Inventory Management", href: "/inventory-management", icon: Package },
   {
     title: "Group",
     href: "/journal/groups",
     icon: Layers,
-    module: "JOURNAL",
   },
   {
     title: "Ledger",
     href: "/ledger",
     icon: BookOpen,
-    module: "LEDGER",
     children: [
       { title: "Product Ledger", href: "/ledger", icon: BookOpen },
       { title: "Financial Ledger", href: "/ledger/financial", icon: Wallet },
       { title: "Ledger Creation", href: "/ledger/creation", icon: FolderPlus },
     ],
   },
-  { title: "Journal", href: "/journal", icon: FileText, module: "JOURNAL" },
-  { title: "Activity Log", href: "/activity-log", icon: History, module: "ACCESS_LOG" },
+  { title: "Journal", href: "/journal", icon: FileText },
+  { title: "Activity Log", href: "/activity-log", icon: History },
   {
     title: "Reports",
     href: "/reports",
     icon: BarChart3,
-    module: null,
     children: [
       { title: "AP/AR report", href: "/reports/outstanding", icon: FileText },
       { title: "Balance Sheet", href: "/reports/balance-sheet", icon: Scale },
@@ -290,7 +277,7 @@ const buildSidebarItems = (): SidebarItem[] => [
       { title: "Trial Balance Report", href: "/reports/trial-balance", icon: ClipboardList },
     ],
   },
-  { title: "Settings", href: "/settings", icon: Settings, module: null },
+  { title: "Settings", href: "/settings", icon: Settings },
 ];
 
 function NavItem({
@@ -425,12 +412,16 @@ function Sidebar({ collapsed, onToggle }: SidebarProps) {
   const pathname = usePathname();
   const { permissions } = useAppSelector((state) => state.auth);
 
-  const sidebarItems = React.useMemo(() => buildSidebarItems(), []);
-
-  // If the auth backend has not yet returned any permissions (UI-only mode,
-  // empty session, or a logged-out user landing on a non-public page),
-  // fall back to showing every module so the navigation is not blank.
-  const showAllWhenNoPermissions = permissions.length === 0;
+  // Only list what the user may open. A group stays while any child is allowed.
+  const sidebarItems = React.useMemo(
+    () =>
+      buildSidebarItems().flatMap((item) => {
+        if (!item.children) return canOpenPage(permissions, item.href) ? [item] : [];
+        const children = item.children.filter((child) => canOpenPage(permissions, child.href));
+        return children.length ? [{ ...item, children }] : [];
+      }),
+    [permissions]
+  );
 
   return (
     <TooltipProvider delayDuration={0}>
@@ -461,33 +452,14 @@ function Sidebar({ collapsed, onToggle }: SidebarProps) {
           {/* Navigation */}
           <ScrollArea className="flex-1 px-3 py-3">
             <nav className="space-y-0.5">
-              {sidebarItems.map((item) => {
-                // Transactions, Ledger, and Reports are always shown
-                // (UI-only build — permission check still happens inside
-                // the page itself).
-                const isAlwaysVisibleEntry =
-                  item.href === "/transactions" ||
-                  item.href === "/ledger" ||
-                  item.href === "/reports";
-
-                // Skip items that require module permission and user doesn't have access.
-                if (
-                  item.module &&
-                  !isAlwaysVisibleEntry &&
-                  !showAllWhenNoPermissions &&
-                  !hasModuleAccess(permissions, item.module)
-                ) {
-                  return null;
-                }
-                return (
+              {sidebarItems.map((item) => (
                   <NavItem
                     key={item.href}
                     item={item}
                     pathname={pathname}
                     collapsed={collapsed}
                   />
-                );
-              })}
+              ))}
             </nav>
           </ScrollArea>
 

@@ -17,6 +17,7 @@ import { fetchUserById, updateUser, clearCurrentUser } from "@/app/store/usersSl
 import { branchApi } from "@/app/services/branch.service";
 import { Branch } from "@/app/types/branch";
 import { useToast, ToastContainer } from "@/components/ui/toast";
+import { BranchAccessFields } from "@/components/users/branch-access-fields";
 
 interface EditUserPageProps {
   params: Promise<{ id: string }>;
@@ -31,8 +32,11 @@ const userSchema = z.object({
     .refine((value) => !value || /^\d{10}$/.test(value.replace(/[\s-]/g, "")), {
       message: "Phone number must be 10 digits",
     }),
-  branchAccessType: z.string().optional(),
-  branchId: z.string().optional(),
+  branchAccessType: z.enum(["ALL", "SELECTED"]).optional(),
+  branchIds: z.array(z.string()).optional(),
+}).refine((data) => data.branchAccessType === "ALL" || (data.branchIds && data.branchIds.length > 0), {
+  message: "Select at least one branch",
+  path: ["branchIds"],
 });
 
 type UserFormData = z.infer<typeof userSchema>;
@@ -56,7 +60,7 @@ export default function EditUserPage({ params }: EditUserPageProps) {
       email: "",
       phone: "",
       branchAccessType: "ALL",
-      branchId: "",
+      branchIds: [],
     },
   });
 
@@ -100,7 +104,7 @@ export default function EditUserPage({ params }: EditUserPageProps) {
         email: user.email || "",
         phone: user.phone || "",
         branchAccessType: user.branchAccessType || "ALL",
-        branchId: user.branchId || "",
+        branchIds: user.branchIds?.length ? user.branchIds : user.branchId ? [user.branchId] : [],
       });
     }
   }, [user, reset]);
@@ -134,7 +138,8 @@ export default function EditUserPage({ params }: EditUserPageProps) {
           email: data.email,
           phone: data.phone,
           branchAccessType: data.branchAccessType as "ALL" | "SELECTED" | undefined,
-          branchId: data.branchId || undefined,
+          branchIds: data.branchAccessType === "SELECTED" ? data.branchIds : [],
+          branchId: data.branchAccessType === "SELECTED" ? data.branchIds?.[0] : undefined,
         },
       })).unwrap();
 
@@ -158,7 +163,7 @@ export default function EditUserPage({ params }: EditUserPageProps) {
         email: user.email || "",
         phone: user.phone || "",
         branchAccessType: user.branchAccessType || "ALL",
-        branchId: user.branchId || "",
+        branchIds: user.branchIds?.length ? user.branchIds : user.branchId ? [user.branchId] : [],
       });
     }
   };
@@ -251,30 +256,17 @@ export default function EditUserPage({ params }: EditUserPageProps) {
                     disabled={isSubmitting}
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label className="text-xs">Branch Access *</Label>
-                  <select
-                    className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
-                    value={watch("branchId") || ""}
-                    onChange={(e) => {
-                      if (e.target.value === "") {
-                        setValue("branchId", "");
-                        setValue("branchAccessType", "ALL");
-                      } else {
-                        setValue("branchId", e.target.value);
-                        setValue("branchAccessType", "SELECTED");
-                      }
-                    }}
-                    disabled={isSubmitting || loadingBranches}
-                  >
-                    <option value="">All Branches</option>
-                    {branches.map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name} ({branch.code})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <BranchAccessFields
+                  branches={branches}
+                  accessType={(watch("branchAccessType") as "ALL" | "SELECTED") || "ALL"}
+                  branchIds={watch("branchIds") || []}
+                  disabled={isSubmitting || loadingBranches}
+                  error={errors.branchIds?.message}
+                  onChange={({ accessType, branchIds }) => {
+                    setValue("branchAccessType", accessType, { shouldDirty: true, shouldValidate: true });
+                    setValue("branchIds", branchIds, { shouldDirty: true, shouldValidate: true });
+                  }}
+                />
               </CardContent>
             </Card>
           </div>

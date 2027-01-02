@@ -25,6 +25,7 @@ import { isAssetOrder, orderTypeLabel } from "@/lib/asset-order";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { AdvanceSummaryCard } from "@/app/transactions/components/AdvanceSummaryCard";
 import { hasModulePermission } from "@/lib/usePermissions";
+import { OrderKpiCards } from "@/components/orders/order-kpis";
 
 const statusStyles: Record<string, string> = {
   PENDING: "bg-amber-100 text-amber-700",
@@ -39,9 +40,9 @@ export default function PurchaseOrderPage() {
   const { purchaseOrders, isLoading, pagination } = useAppSelector((state) => state.purchaseOrders);
   const { permissions } = useAppSelector((state) => state.auth);
 
-  const canView = hasModulePermission(permissions, "PURCHASE", "VIEW");
-  const canWrite = hasModulePermission(permissions, "PURCHASE", "WRITE");
-  const canApprove = hasModulePermission(permissions, "PURCHASE", "APPROVE");
+  const canView = hasModulePermission(permissions, "PURCHASE_ORDER", "VIEW");
+  const canWrite = hasModulePermission(permissions, "PURCHASE_ORDER", "WRITE");
+  const canApprove = hasModulePermission(permissions, "PURCHASE_ORDER", "APPROVE");
 
   const branch = useBranchFilter();
   const { branchFilter, branchReady } = branch;
@@ -314,6 +315,13 @@ export default function PurchaseOrderPage() {
           )}
         </div>
       </div>
+
+      <OrderKpiCards
+        kind="purchase"
+        enabled={canView}
+        canApprove={canApprove}
+        filters={{ search: searchTerm.trim(), fromDate, toDate }}
+      />
 
       <div className="mb-6 flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4 md:flex-row md:items-center">
         <div className="relative max-w-sm flex-1">

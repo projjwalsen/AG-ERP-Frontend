@@ -86,6 +86,8 @@ export interface Purchase {
   invoiceNo: string;
   invoiceDate?: string;
   path?: string | null;
+  isRcm?: boolean;
+  voucherType?: string;
   agencyId: string;
   agency?: PurchaseAgency;
   branchId: string;
@@ -93,6 +95,9 @@ export interface Purchase {
   items: PurchaseItem[];
   subtotalAmount?: string | number;
   totalGSTAmount?: string | number;
+  totalCGSTAmount?: string | number;
+  totalSGSTAmount?: string | number;
+  totalIGSTAmount?: string | number;
   grandTotal?: string | number;
   advanceAdjustment?: ApplicableAdvancePreview | null;
   isTdsApplicable?: boolean | null;

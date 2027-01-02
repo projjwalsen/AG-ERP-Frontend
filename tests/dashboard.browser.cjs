@@ -3,12 +3,13 @@ const {chromium,fixture,base,A,B,branches,eventually,pause,assert}=require('./br
 const periods=[{id:'ALL',label:'All'},{id:'LAST_FINANCIAL_YEAR',label:'Last FYear'},{id:'LAST_3_MONTHS',label:'Last 3 Months'},{id:'LAST_QUARTER',label:'Last Quarter (3 months)'},{id:'LAST_MONTH',label:'Last Month'},{id:'TODAY',label:'Today'},{id:'CUSTOM',label:'Custom'}];
 const ranges={ALL:[null,null],LAST_FINANCIAL_YEAR:['2025-04-01','2026-03-31'],LAST_3_MONTHS:['2026-09-30','2026-12-31'],LAST_QUARTER:['2026-07-01','2026-09-30'],LAST_MONTH:['2026-11-01','2026-11-30'],TODAY:['2026-12-31','2026-12-31']};
 async function dashboardFixture(browser,access='ALL'){
- const f=await fixture(browser,access);const settings={fail:false,delay:0};
+ const f=await fixture(browser,access);const settings={fail:false,delay:0,sectionDelay:{},failSections:[]};
  const cdp=await f.context.newCDPSession(f.page);await cdp.send('Emulation.setTimezoneOverride',{timezoneId:'Pacific/Honolulu'});
  await f.context.route('**/api/dashboard/kpi*',async route=>{
   const url=new URL(route.request().url());const q=Object.fromEntries(url.searchParams);f.requests.push({path:url.pathname,query:q});
   if(settings.delay || q.branchId===A)await pause(settings.delay||450);
-  if(settings.fail)return route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({success:false,message:'Dashboard unavailable'})}).catch(()=>{});
+  if(settings.sectionDelay[q.section])await pause(settings.sectionDelay[q.section]);
+  if(settings.fail||settings.failSections.includes(q.section))return route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({success:false,message:'Dashboard unavailable'})}).catch(()=>{});
   const period=q.period||'ALL';const branchId=access==='ALL'?(q.branchId||null):A;
   const dates=period==='CUSTOM'?[q.startDate,q.endDate]:ranges[period];
   const branchLabel=branchId===A?'ALPHA':branchId===B?'BETA':'ALL';
@@ -23,14 +24,34 @@ async function dashboardFixture(browser,access='ALL'){
    branchMonthlyRevenue:chartBranches.map(b=>({branchId:b.id,branchName:b.name,monthlyRevenue:[{month:'Jul',year:2026,revenue:amount+10}]})),
    stockDistribution:{healthy:branchBase/100,low:1,critical:0},
    recentTransactions:[{transactionNo:`TX-${period}-${branchLabel}`,agency:`${period} ${branchLabel} customer`,branch:branchLabel,amount:amount+1,direction:'INWARD',paymentMode:'NEFT',transactionDate:'2026-12-30T18:30:00.000Z',createdAt:'2001-01-01T00:00:00.000Z'}]};
-  await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({success:true,data})}).catch(()=>{});
+  const {summary,monthlyTrends,filters,metricScopes,registerFilters}=data;const s=q.section;
+  const body=!s?data:{filters,metricScopes,registerFilters,...(s in summary?{summary:{[s]:summary[s]},...(s in monthlyTrends&&{monthlyTrends:{[s]:monthlyTrends[s]}})}:{[s]:data[s]})};
+  await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({success:true,data:body})}).catch(()=>{});
  });
  return{...f,settings};
 }
-async function rendered(page,label){await page.getByText(label,{exact:true}).waitFor();}
+// Cards arrive separately, so wait for the named one and then for the rest.
+async function rendered(page,label){await page.getByText(label,{exact:true}).waitFor();await eventually(async()=>await page.locator('[role=status][aria-label^="Loading "]').count()===0,'cards still loading after '+label);}
+async function progressive(browser){
+ const f=await dashboardFixture(browser);const{page,settings,requests}=f;
+ const card=name=>page.getByRole('status',{name:'Loading '+name+' card',exact:true});
+ settings.sectionDelay={sales:700,purchases:1500,outstanding:4000};settings.failSections=['stockDistribution'];
+ await page.goto(base+'/dashboard');
+ await page.getByText('Revenue Overview',{exact:true}).waitFor();await page.getByText('ALL ALL customer',{exact:true}).waitFor();
+ assert.equal(await card('purchases').count(),1);assert.equal(await card('account payable').count(),1);
+ await page.getByText('Sales Overview',{exact:true}).waitFor();assert.equal(await card('purchases').count(),1,'sales finished first, so it shows before purchases');
+ await page.getByText('Purchases Overview',{exact:true}).waitFor();assert.equal(await card('account receivable').count(),1,'slow balances must not hold back other cards');
+ assert.equal(await page.getByRole('alert').filter({hasText:'Dashboard unavailable'}).count(),0);
+ await page.getByText('Account Payable',{exact:true}).waitFor();assert.equal(await page.getByText('Account Receivable',{exact:true}).count(),1);
+ const before=requests.length;settings.failSections=[];await page.getByRole('button',{name:'Retry stock availability',exact:true}).click();
+ await page.getByRole('link',{name:'View inventory stock availability',exact:true}).waitFor();
+ assert.deepEqual(requests.slice(before).map(r=>r.query.section),['stockDistribution'],'retry reloads only the failed card');
+ assert.deepEqual(f.errors,[]);await f.context.close();console.log('PASS cards appear one by one as their queries finish; a failed card retries alone');
+}
 async function main(){
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe'});
  try{
+ await progressive(browser);
  const f=await dashboardFixture(browser);const{page,requests,settings}=f;
  await page.goto(base+'/dashboard');await rendered(page,'ALL ALL customer');
  for(const title of ['Revenue','Purchases','Sales']){await rendered(page,title+' Overview');assert.equal(await page.getByLabel(title+' monthly trend').count(),1);assert.equal(await page.getByText('Total for selected period',{exact:true}).count(),0);}

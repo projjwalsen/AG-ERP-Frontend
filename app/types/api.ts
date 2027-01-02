@@ -5,6 +5,15 @@ export interface User {
   phone?: string;
   branchAccessType?: "ALL" | "SELECTED";
   branchId?: string;
+  branchIds?: string[];
+  branches?: Array<{
+    id: string;
+    name: string;
+    code: string;
+    gstin?: string;
+    stateCode?: string;
+    isActive?: boolean;
+  }>;
   branch?: {
     id: string;
     name: string;
@@ -28,6 +37,7 @@ export interface User {
 }
 
 export interface AuthUser {
+  branch?: { id: string; name: string } | null;
   id: string;
   name: string;
   email: string;
@@ -35,6 +45,8 @@ export interface AuthUser {
   status?: "ACTIVE" | "SUSPENDED";
   branchAccessType?: "ALL" | "SELECTED";
   branchId?: string | null;
+  branchIds?: string[];
+  branches?: Array<{ id: string; name: string; code: string }>;
   isActive?: boolean;
   lastLoginAt?: string;
   createdAt?: string;
@@ -59,6 +71,7 @@ export interface CreateUserPayload {
   phone?: string;
   branchAccessType?: "ALL" | "SELECTED";
   branchId?: string;
+  branchIds?: string[];
 }
 
 export interface UpdateUserPayload {
@@ -67,6 +80,7 @@ export interface UpdateUserPayload {
   phone?: string;
   branchAccessType?: "ALL" | "SELECTED";
   branchId?: string;
+  branchIds?: string[];
 }
 
 export interface UpdateUserStatusPayload {
@@ -86,6 +100,8 @@ export interface AuthState {
   error: string | null;
   permissions: UserPermission[];
   roles: UserRole[];
+  /** Whether `permissions` has been loaded for the signed-in user. */
+  accessStatus: "idle" | "loading" | "ready" | "failed";
 }
 
 export interface UserPermission {

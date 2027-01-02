@@ -17,6 +17,7 @@ import { fetchProductLedgerById, clearCurrentDetail } from "@/app/store/ledgerSl
 import { ProductLedgerEntry, ProductLedgerMovementType } from "@/app/types/ledger";
 import { formatDate, formatDateTime, formatCurrency } from "@/lib/utils";
 import { downloadFile } from "@/lib/download";
+import { canSelectAmongBranches, defaultAssignedBranchId, isSingleBranchUser } from "@/lib/branch-access";
 import { useParams, useRouter } from "next/navigation";
 import { branchApi } from "@/app/services/branch.service";
 import { Branch } from "@/app/types/branch";
@@ -82,12 +83,12 @@ function ProductLedgerDetailContent() {
   const [branches, setBranches] = React.useState<Branch[]>([]);
   const [exporting, setExporting] = React.useState(false);
 
-  const isAllBranchAccess = user?.branchAccessType === "ALL";
-  const isFixedBranch = user?.branchAccessType === "SELECTED" && !!user?.branchId;
+  const isAllBranchAccess = canSelectAmongBranches(user);
+  const isFixedBranch = isSingleBranchUser(user);
 
   // For fixed-branch users, lock to their branch
   const effectiveBranchId = React.useMemo(() => {
-    if (isFixedBranch) return user!.branchId!;
+    if (isFixedBranch) return defaultAssignedBranchId(user);
     return appliedBranchId || undefined;
   }, [isFixedBranch, appliedBranchId, user]);
 
@@ -423,7 +424,7 @@ function ProductLedgerDetailContent() {
             ) : (
               <div className="flex items-center gap-2 px-3 py-2 text-sm rounded-md border border-gray-200 bg-gray-50 text-gray-700">
                 <Building2 className="h-3.5 w-3.5 text-gray-500" />
-                <span className="truncate">{user?.branchId ?? "Your branch"}</span>
+                <span className="truncate">{user?.branch?.name ?? "Your branch"}</span>
               </div>
             )}
           </div>

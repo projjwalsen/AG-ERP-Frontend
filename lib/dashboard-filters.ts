@@ -50,11 +50,6 @@ export function dashboardQuery(params: DashboardKPIParams = {}): string {
   return query.toString();
 }
 
-export function dashboardMatches(applied: DashboardAppliedFilters | undefined, requested: DashboardKPIParams): boolean {
-  return Boolean(applied && applied.period === requested.period && applied.branchId === (requested.branchId || null) &&
-    (requested.period !== "CUSTOM" || (applied.startDate === requested.startDate && applied.endDate === requested.endDate)));
-}
-
 export function dashboardRangeCaption(filters: DashboardAppliedFilters): string {
   if (!filters.startDate && !filters.endDate) return "All history";
   return `${filters.startDate ? displayDate(filters.startDate) : "Beginning"} – ${filters.endDate ? displayDate(filters.endDate) : "Present"} (IST, inclusive)`;

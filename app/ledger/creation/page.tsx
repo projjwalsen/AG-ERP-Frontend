@@ -1,6 +1,9 @@
 "use client";
 
 import * as React from "react";
+import { useAppSelector } from "@/app/store/hooks";
+import { hasModulePermission } from "@/lib/usePermissions";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import { Plus, Search, Edit, Trash2, FolderPlus } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -32,6 +35,7 @@ import {
 } from "@/lib/journal-category-branch";
 
 export default function LedgerCreationPage() {
+  const canWrite = hasModulePermission(useAppSelector((state) => state.auth.permissions), "LEDGER_CREATION", "WRITE");
   const { addToast } = useToast();
   const [categories, setCategories] = React.useState<JournalCategory[]>([]);
   const [heads, setHeads] = React.useState<JournalHead[]>([]);
@@ -39,6 +43,7 @@ export default function LedgerCreationPage() {
   const [loading, setLoading] = React.useState(true);
   const [categorySearch, setCategorySearch] = React.useState("");
   const [branchFilter, setBranchFilter] = React.useState("");
+  useDefaultBranch(branches, branchFilter, setBranchFilter);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [editing, setEditing] = React.useState<JournalCategory | null>(null);
   const [editName, setEditName] = React.useState("");
@@ -218,12 +223,14 @@ export default function LedgerCreationPage() {
             <h2 className="text-lg font-semibold text-gray-900">Ledgers</h2>
             <p className="text-sm text-gray-500">Organize journal entries under reusable ledgers</p>
           </div>
+{canWrite && (
           <Link href="/journal/categories/new">
             <Button className="gap-2">
               <Plus className="h-4 w-4" />
               Add Ledger
             </Button>
           </Link>
+)}
         </div>
 
         <div className="flex flex-col md:flex-row gap-3 max-w-3xl">
@@ -292,6 +299,7 @@ export default function LedgerCreationPage() {
                           </Badge>
                         </td>
                         <td className="px-4 py-3 text-right">
+{canWrite && (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -301,6 +309,8 @@ export default function LedgerCreationPage() {
                             <Edit className="h-4 w-4" />
                             Edit
                           </Button>
+)}
+{canWrite && (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -311,6 +321,7 @@ export default function LedgerCreationPage() {
                             <Trash2 className="h-4 w-4" />
                             {deletingId === category.id ? "Deleting..." : "Delete"}
                           </Button>
+)}
                         </td>
                       </tr>
                     ))}

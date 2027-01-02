@@ -44,6 +44,7 @@ import {
 import { branchApi } from "@/app/services/branch.service";
 import { UserService } from "@/app/services/user.service";
 import { hasModulePermission } from "@/lib/usePermissions";
+import { canSelectAmongBranches } from "@/lib/branch-access";
 import { formatDateTime } from "@/lib/utils";
 
 const PAGE_SIZE = 25;
@@ -316,7 +317,7 @@ export default function ActivityLogPage() {
   // Permissions arrive after the profile; an empty list means "not loaded yet",
   // so we only redirect once we actually know the user lacks ACCESS_LOG:VIEW.
   const permissionsLoaded = permissions.length > 0;
-  const isAllBranches = user?.branchAccessType === "ALL";
+  const isAllBranches = canSelectAmongBranches(user);
 
   // Last completed request, tagged with the key of the params it was made for.
   // "Loading" is derived (result.key !== current key), so the fetch effect only

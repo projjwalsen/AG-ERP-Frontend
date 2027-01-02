@@ -12,17 +12,18 @@ async function checkDensity(page,input,button){
  await paste(input,'0.8765');assert.equal(await input.inputValue(),'0.8765');assert.equal(await button.isDisabled(),false);
  await input.fill('');assert.equal(await button.isDisabled(),false);
 }
+async function selectBranch(page){await page.locator('#product-branches').click();await page.getByText('Branch Alpha',{exact:true}).last().click();}
 async function main(){
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe'});
  try{
  const f=await fixture(browser);const {page,requests,settings}=f;
  await page.goto(base+'/inventory/new');
- await page.locator('#name').fill('Created Oil');await page.locator('#sellPricePerUnit').fill('100');
+ await selectBranch(page);await page.locator('#name').fill('Created Oil');await page.locator('#sellPricePerUnit').fill('100');
  await checkDensity(page,page.locator('input[data-density]'),page.getByRole('button',{name:'Create Product',exact:true}));
  await page.getByRole('button',{name:'Create Product',exact:true}).click();await page.getByRole('button',{name:'Yes, Create',exact:true}).click();
  await eventually(()=>requests.some(r=>r.path==='/api/products/create'),'optional blank product not submitted');
  assert.equal(JSON.parse(requests.findLast(r=>r.path==='/api/products/create').body).density,undefined);
- await page.goto(base+'/inventory/new');await page.locator('#name').fill('Created Oil');await page.locator('#sellPricePerUnit').fill('100');await page.locator('input[data-density]').fill('0.8765');
+ await page.goto(base+'/inventory/new');await selectBranch(page);await page.locator('#name').fill('Created Oil');await page.locator('#sellPricePerUnit').fill('100');await page.locator('input[data-density]').fill('0.8765');
  settings.productError=1;await page.getByRole('button',{name:'Create Product',exact:true}).click();await page.getByRole('button',{name:'Yes, Create',exact:true}).click();
  await page.getByRole('alert').filter({hasText:'Backend density validation failed'}).first().waitFor();
  assert.equal(await page.locator('input[data-density]').inputValue(),'0.8765');
@@ -52,7 +53,9 @@ async function main(){
  await eventually(()=>requests.findLast(r=>r.path==='/api/purchase-orders/list')?.query.fromDate==='2024-02-29','F2 did not apply strict date values');
  console.log('PASS F2 date-range shortcut preserves strict manual validation and calendar dates');
  await page.goto(base+'/manufacturing/manufactures/new');
- await page.getByRole('button',{name:'Select Branch',exact:true}).click();await page.getByText('Branch Alpha',{exact:true}).click();
+ await page.getByRole('button',{name:'Select product',exact:true}).waitFor();
+ // The form preselects the user's own branch.
+ assert.equal(await page.getByRole('button',{name:'Select Branch',exact:true}).count(),0);
  await page.getByRole('button',{name:'Select product',exact:true}).click();await page.getByText('Test Oil',{exact:true}).click();
  await page.getByRole('button',{name:'Select manufactured / both product',exact:true}).click();await page.getByText('Blend Output',{exact:true}).click();
  const qty=page.locator('input[type="number"][placeholder="0"]').first();await qty.fill('2');
@@ -63,7 +66,7 @@ async function main(){
  await density.fill('0.8765');await eventually(()=>JSON.parse(requests.findLast(r=>r.path==='/api/manufacturing/preview').body).items[0].density===0.8765,'valid preview missing');
  await density.fill('');await eventually(()=>JSON.parse(requests.findLast(r=>r.path==='/api/manufacturing/preview').body).items[0].density===undefined,'blank override not omitted');
  console.log('PASS blending preview blocks invalid density and preserves decimal/blank override payloads');
- await page.goto(base+'/manufacturing/manufactures');await page.getByRole('tab',{name:'Distillation',exact:true}).click();await page.getByTitle('Approve',{exact:true}).click();
+ await page.goto(base+'/manufacturing/distillations');await page.getByTitle('Approve',{exact:true}).click();
  await checkDensity(page,page.locator('input[data-density]'),page.getByRole('button',{name:'Approve',exact:true}).last());
  console.log('PASS distillation output density validation blocks approval');
  assert.deepEqual(f.errors,[]);await f.context.close();

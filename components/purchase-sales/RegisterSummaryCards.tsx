@@ -26,7 +26,7 @@ export function RegisterSummaryCards({ kind, summary, loading }: {
       <CardContent className="p-4">
         <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{card.title}</p>
         <p className={`mt-1 break-all text-xl font-bold ${card.color}`}>{card.value}</p>
-        {card.title.startsWith("Grand Total") && summary.adjustmentAmount !== 0 && <p className="mt-1 text-[11px] text-gray-500">Other adjustments: {formatCurrency(summary.adjustmentAmount)}</p>}
+       {/* {card.title.startsWith("Grand Total") && summary.adjustmentAmount !== 0 && <p className="mt-1 text-[11px] text-gray-500">Other adjustments: {formatCurrency(summary.adjustmentAmount)}</p>} */}
       </CardContent>
     </Card>)}
   </div>;

@@ -25,8 +25,10 @@ import { ImportButton } from "@/app/components/import/ImportButton";
 import { Purchase, PurchaseStatus } from "@/app/types/purchase";
 import { Sales, SalesStatus } from "@/app/types/sales";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { RcmBillNote, RcmInvoiceSummary } from "@/components/reverse-charge";
 import { saleBatchDisplay } from "@/lib/batch-display";
 import { hasModulePermission } from "@/lib/usePermissions";
+import { canOpenPage } from "@/lib/modules";
 import { openBlobInNewTab } from "@/lib/openAttachment";
 import { CustomizeRegisterExport } from "@/components/exports/customize-register-export";
 import { RegisterSummaryCards } from "@/components/purchase-sales/RegisterSummaryCards";
@@ -64,8 +66,12 @@ function PurchaseSalesContent() {
   // specific tab via ?tab=sale. Defaults to "purchase" otherwise.
   const searchParams = useSearchParams();
   const tabFromUrl = searchParams?.get("tab");
-  const defaultTab = tabFromUrl === "sale" || tabFromUrl === "sales" ? "sales" : "purchase";
   const router = useRouter();
+  const permissions = useAppSelector((state) => state.auth.permissions);
+  const canPurchase = hasModulePermission(permissions, "PURCHASE", "VIEW");
+  const canSale = hasModulePermission(permissions, "SALE", "VIEW");
+  const wantsSales = tabFromUrl === "sale" || tabFromUrl === "sales";
+  const defaultTab = canSale && (wantsSales || !canPurchase) ? "sales" : "purchase";
 
   const handleTabChange = (value: string) => {
     // Reflect the active tab in the URL so back-navigation / refresh
@@ -90,6 +96,7 @@ function PurchaseSalesContent() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {canOpenPage(permissions, "/purchase-order") && (
           <Button
             variant="outline"
             className="w-fit gap-2 border-blue-500 text-blue-600 hover:bg-blue-50"
@@ -98,6 +105,8 @@ function PurchaseSalesContent() {
             <ArrowLeftRight className="h-4 w-4" />
             Purchase Order
           </Button>
+          )}
+          {canOpenPage(permissions, "/sales-order") && (
           <Button
             variant="outline"
             className="w-fit gap-2 border-emerald-500 text-emerald-600 hover:bg-emerald-50"
@@ -106,19 +115,24 @@ function PurchaseSalesContent() {
             <Receipt className="h-4 w-4" />
             Sales Order
           </Button>
+          )}
         </div>
       </div>
 
       <Tabs value={defaultTab} onValueChange={handleTabChange} className="w-full">
         <TabsList className="grid w-full grid-cols-2 max-w-md mb-6 bg-gray-100">
+          {canPurchase && (
           <TabsTrigger value="purchase" className="flex items-center gap-2">
             <ShoppingCart className="h-4 w-4" />
             Purchase
           </TabsTrigger>
+          )}
+          {canSale && (
           <TabsTrigger value="sales" className="flex items-center gap-2">
             <Receipt className="h-4 w-4" />
             Sales
           </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="purchase">
@@ -400,6 +414,7 @@ function PurchaseTab() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <span className="text-sm font-semibold text-green-600">{formatCurrency(Number(purchase.grandTotal || 0))}</span>
+                        <RcmBillNote invoice={purchase} />
                       </td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[purchase.status]?.bg} ${statusColors[purchase.status]?.text}`}>
@@ -664,6 +679,9 @@ function PurchaseTab() {
                 ))}
               </div>
 
+              {viewModal.purchase.isRcm || viewModal.purchase.voucherType === "RCM_PURCHASE" ? (
+                <RcmInvoiceSummary kind="purchase" invoice={viewModal.purchase} />
+              ) : (
               <div className="bg-gradient-to-r from-green-50 to-blue-50 rounded-lg p-4 border border-green-200">
                 <h4 className="text-sm font-semibold text-gray-900 mb-4">Invoice Summary</h4>
                 <div className="grid grid-cols-3 gap-4">
@@ -681,6 +699,7 @@ function PurchaseTab() {
                   </div>
                 </div>
               </div>
+              )}
 
               <InvoiceAdvanceNote
                 adjustment={viewModal.purchase.advanceAdjustment}
@@ -1051,7 +1070,10 @@ function SalesTab() {
                       </td>
                       <td className="px-4 py-3 text-right text-sm font-medium">{formatCurrency(Number(sale.subTotalAmount || sale.subtotalAmount || 0))}</td>
                       <td className="px-4 py-3 text-right text-sm font-medium text-blue-600">{formatCurrency(Number(sale.totalGSTAmount || 0))}</td>
-                      <td className="px-4 py-3 text-right text-sm font-semibold text-green-600">{formatCurrency(Number(sale.grandTotal || 0))}</td>
+                      <td className="px-4 py-3 text-right text-sm font-semibold text-green-600">
+                        {formatCurrency(Number(sale.grandTotal || 0))}
+                        <RcmBillNote invoice={sale} />
+                      </td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[sale.status]?.bg} ${statusColors[sale.status]?.text}`}>
                           {statusLabels[sale.status] || sale.status}
@@ -1318,7 +1340,7 @@ function SalesTab() {
                         </div>
                         <div>
                           <p className="text-xs text-gray-500">GST %</p>
-                          <p className="text-sm">{item.product.applicableGST || "-"}%</p>
+                          <p className="text-sm">{Number(item.gstPercent ?? item.product.applicableGST ?? 0)}%</p>
                         </div>
                         <div>
                           <p className="text-xs text-gray-500">Density</p>
@@ -1333,6 +1355,28 @@ function SalesTab() {
                   </div>
                 ))}
               </div>
+
+              {viewModal.sale.isRcm ? (
+                <RcmInvoiceSummary kind="sale" invoice={viewModal.sale} />
+              ) : (
+                <div className="bg-gradient-to-r from-green-50 to-blue-50 rounded-lg p-4 border border-green-200">
+                  <h4 className="text-sm font-semibold text-gray-900 mb-4">Invoice Summary</h4>
+                  <div className="grid grid-cols-3 gap-4">
+                    <div className="bg-white rounded-lg p-3">
+                      <p className="text-xs text-gray-500 uppercase mb-1">Subtotal Amount</p>
+                      <p className="text-lg font-semibold text-gray-900">{formatCurrency(Number(viewModal.sale.subTotalAmount || 0))}</p>
+                    </div>
+                    <div className="bg-white rounded-lg p-3">
+                      <p className="text-xs text-gray-500 uppercase mb-1">Total GST</p>
+                      <p className="text-lg font-semibold text-blue-600">{formatCurrency(Number(viewModal.sale.totalGSTAmount || 0))}</p>
+                    </div>
+                    <div className="bg-white rounded-lg p-3">
+                      <p className="text-xs text-gray-500 uppercase mb-1">Grand Total</p>
+                      <p className="text-lg font-semibold text-green-600">{formatCurrency(Number(viewModal.sale.grandTotal || 0))}</p>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <InvoiceAdvanceNote
                 adjustment={viewModal.sale.advanceAdjustment}
@@ -1423,7 +1467,7 @@ function SalesTab() {
         </DialogContent>
       </Dialog>
 
-      {/* PDF Preview Modal â€” view-only, no download */}
+      {/* PDF Preview Modal — view-only, no download */}
       <Dialog
         open={pdfPreview.open}
         onOpenChange={(isOpen) => !isOpen && closePdfPreview()}
@@ -1442,7 +1486,7 @@ function SalesTab() {
                 </span>
               )}
               <span className="ml-auto text-[11px] font-normal text-gray-500 bg-gray-100 border border-gray-200 rounded-full px-2 py-0.5">
-                Preview only â€” download disabled
+                Preview only — download disabled
               </span>
             </DialogTitle>
           </DialogHeader>

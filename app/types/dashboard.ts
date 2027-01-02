@@ -88,6 +88,20 @@ export interface DashboardKPI {
   recentTransactions: RecentKpiTransaction[];
 }
 
+/** Parts of the dashboard the backend can return on their own, requested in page order. */
+export const DASHBOARD_SECTIONS = [
+  "filterOptions", "revenue", "purchases", "sales", "users",
+  "inventoryValues", "outstanding", "stockDistribution", "recentTransactions",
+] as const;
+export type DashboardSection = (typeof DASHBOARD_SECTIONS)[number];
+
+/** The dashboard while its sections are still arriving. */
+export type DashboardPartialKPI = Pick<DashboardKPI, "filters"> &
+  Partial<Omit<DashboardKPI, "filters" | "summary" | "monthlyTrends">> & {
+    summary?: Partial<DashboardSummary>;
+    monthlyTrends?: Partial<DashboardMonthlyTrends>;
+  };
+
 export interface DashboardKPIResponse {
   data: DashboardKPI;
 }

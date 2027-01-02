@@ -19,10 +19,11 @@ import { Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
 import { DashboardFilters, type DashboardFilterValue } from "@/components/dashboard/DashboardFilters";
 import { DashboardTrendCard } from "@/components/dashboard/DashboardTrendCard";
 import { Skeleton } from "@/components/ui/skeleton";
-import { dashboardMatches, dashboardRangeCaption, dashboardRegisterHref, dashboardRevenueHref, dashboardTransactionDate } from "@/lib/dashboard-filters";
+import { dashboardRangeCaption, dashboardRegisterHref, dashboardRevenueHref, dashboardTransactionDate } from "@/lib/dashboard-filters";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
-import { fetchDashboardKPI } from "@/app/store/dashboardSlice";
-import {
+import { fetchDashboardKPI, retryDashboardSection } from "@/app/store/dashboardSlice";
+import type {
+  DashboardSection,
   RecentKpiTransaction,
 } from "@/app/types/dashboard";
 
@@ -67,6 +68,19 @@ function StatsCard({ title, value, icon: Icon, color, scope, href, caption }: {
   return href ? <Link href={href} prefetch={false} aria-label={`View ${title.toLowerCase()} register`} className="block min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{content}</Link> : content;
 }
 
+/** Holds a card's place until its own data arrives, or offers a retry if only that card failed. */
+function CardPlaceholder({ label, className, error, onRetry }: {
+  label: string; className: string; error?: string; onRetry: () => void;
+}) {
+  if (!error) return <Skeleton role="status" aria-label={`Loading ${label} card`} className={cn("rounded-lg", className)} />;
+  return (
+    <Card role="group" aria-label={`${label} unavailable`} className={cn("flex flex-col items-center justify-center gap-2 border-red-200 bg-red-50 p-3 text-center", className)}>
+      <p className="line-clamp-2 text-sm text-red-700" title={error}>Could not load {label}.</p>
+      <Button type="button" variant="outline" size="sm" aria-label={`Retry ${label}`} onClick={onRetry}>Retry</Button>
+    </Card>
+  );
+}
+
 function TransactionRow({ transaction }: { transaction: RecentKpiTransaction }) {
   const isInward = transaction.direction === "INWARD";
   const icon = isInward ? ArrowDownLeft : ArrowUp;
@@ -79,9 +93,9 @@ function TransactionRow({ transaction }: { transaction: RecentKpiTransaction }) 
           {React.createElement(icon, { className: "h-4 w-4" })}
         </div>
         <div className="min-w-0">
-          <p className="text-sm font-medium text-gray-900 truncate">{transaction.agency || "ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â"}</p>
+          <p className="text-sm font-medium text-gray-900 truncate">{transaction.agency || "—"}</p>
           <p className="text-xs text-gray-500 truncate">
-            {transaction.branch} Ãƒâ€šÃ‚Â· {transaction.transactionNo}
+            {transaction.branch} · {transaction.transactionNo}
           </p>
           <time dateTime={transaction.transactionDate} title="Financial transaction date (IST)" className="text-[11px] text-gray-500">
             {dashboardTransactionDate(transaction.transactionDate)}
@@ -110,24 +124,26 @@ export default function DashboardPage() {
 
 function DashboardContent() {
   const dispatch = useAppDispatch();
-  const { kpi: loadedKpi, filterOptions, isLoading, error } = useAppSelector((state) => state.dashboard);
+  const { kpi: loadedKpi, params, filterOptions, sectionErrors, isLoading, error } = useAppSelector((state) => state.dashboard);
   const userName = useAppSelector((state) => state.auth.user?.name?.trim());
   const [filters, setFilters] = React.useState<DashboardFilterValue>({ period: "ALL" });
   const [retry, setRetry] = React.useState(0);
-  const kpi = loadedKpi && !isLoading && !error && dashboardMatches(loadedKpi.filters, filters) ? loadedKpi : null;
+  // The store keeps the filters object it was loaded with, so figures never appear under other filters.
+  const kpi = loadedKpi && !error && params === filters ? loadedKpi : null;
+  // Users limited to one branch get it from the server without choosing it.
+  const assignedBranch = filterOptions && !filterOptions.allowAllBranches ? loadedKpi?.filters.branchId : null;
+  const shownFilters = !filters.branchId && assignedBranch ? { ...filters, branchId: assignedBranch } : filters;
+  const placeholder = (section: DashboardSection) => ({
+    error: params === filters ? sectionErrors[section] : undefined,
+    onRetry: () => { dispatch(retryDashboardSection(section)); },
+  });
 
   React.useEffect(() => {
     const request = dispatch(fetchDashboardKPI(filters));
-    request.unwrap().then((data) => {
-      if (!data.filterOptions.allowAllBranches && data.filters.branchId) {
-        const assigned = data.filters.branchId;
-        setFilters((current) => current.branchId === assigned ? current : { ...current, branchId: assigned });
-      }
-    }).catch(() => { /* The slice owns the error and retry state. */ });
     return () => { request.abort(); };
   }, [dispatch, filters, retry]);
 
-  // Stock distribution donut data ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â counts from API.
+  // Stock distribution donut data — counts from API.
   const stockDistributionData = React.useMemo(() => {
     if (!kpi || !kpi.stockDistribution || ![
       kpi.stockDistribution.healthy,
@@ -169,9 +185,9 @@ function DashboardContent() {
             )
           }
         /></div>
-        <DashboardFilters value={filters} resolvedFilters={loadedKpi?.filters} onChange={setFilters} branches={filterOptions?.branches ?? []}
+        <DashboardFilters value={shownFilters} resolvedFilters={loadedKpi?.filters} onChange={setFilters} branches={filterOptions?.branches ?? []}
           allowAllBranches={filterOptions?.allowAllBranches ?? false} periods={filterOptions?.periods}
-          optionsReady={Boolean(filterOptions)} loading={isLoading} />
+          optionsReady={Boolean(filterOptions)} loading={isLoading && !kpi} />
       </motion.div>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p role="status" className="text-xs text-gray-500" data-dashboard-applied-range>
@@ -180,7 +196,7 @@ function DashboardContent() {
         <div aria-label="Active users count" className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 shadow-sm">
           <Users className="h-4 w-4 text-blue-600" aria-hidden="true" />
           <span className="text-xs font-medium text-gray-600">Users</span>
-          {isReadyNumber(summary?.users) ? <span className="text-sm font-bold tabular-nums text-gray-900">{summary.users}</span> : <Skeleton className="h-5 w-8 rounded" />}
+          {isReadyNumber(summary?.users) ? <span className="text-sm font-bold tabular-nums text-gray-900">{summary.users}</span> : placeholder("users").error ? <button type="button" aria-label="Retry users" title={placeholder("users").error} onClick={placeholder("users").onRetry} className="text-xs font-medium text-red-700 underline">Retry</button> : <Skeleton className="h-5 w-8 rounded" />}
         </div>
       </div>
 
@@ -189,42 +205,42 @@ function DashboardContent() {
         <Button type="button" variant="outline" onClick={() => setRetry((value) => value + 1)}>Retry</Button>
       </CardContent></Card> : <>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
-        {kpi && isReadyNumber(summary?.revenue) && Array.isArray(kpi.monthlyTrends?.revenue) ? <DashboardTrendCard title="Revenue" points={kpi.monthlyTrends.revenue} total={summary.revenue} color="#2563eb" gradient="#3b82f6" href={dashboardRevenueHref(kpi.filters)} /> : <Skeleton role="status" aria-label="Loading revenue card" className="h-[270px] rounded-lg" />}
-        {kpi && isReadyNumber(summary?.purchases) && Array.isArray(kpi.monthlyTrends?.purchases) ? <DashboardTrendCard title="Purchases" points={kpi.monthlyTrends.purchases} total={summary.purchases} color="#d97706" gradient="#f59e0b" href={dashboardRegisterHref(kpi.registerFilters, "purchase")} /> : <Skeleton role="status" aria-label="Loading purchases card" className="h-[270px] rounded-lg" />}
-        {kpi && isReadyNumber(summary?.sales) && Array.isArray(kpi.monthlyTrends?.sales) ? <DashboardTrendCard title="Sales" points={kpi.monthlyTrends.sales} total={summary.sales} color="#7c3aed" gradient="#8b5cf6" href={dashboardRegisterHref(kpi.registerFilters, "sales")} /> : <Skeleton role="status" aria-label="Loading sales card" className="h-[270px] rounded-lg" />}
+        {kpi?.registerFilters && isReadyNumber(summary?.revenue) && Array.isArray(kpi.monthlyTrends?.revenue) ? <motion.div variants={itemVariants} className="min-w-0"><DashboardTrendCard title="Revenue" points={kpi.monthlyTrends.revenue} total={summary.revenue} color="#2563eb" gradient="#3b82f6" href={dashboardRevenueHref(kpi.filters)} /></motion.div> : <CardPlaceholder label="revenue" className="h-[270px]" {...placeholder("revenue")} />}
+        {kpi?.registerFilters && isReadyNumber(summary?.purchases) && Array.isArray(kpi.monthlyTrends?.purchases) ? <motion.div variants={itemVariants} className="min-w-0"><DashboardTrendCard title="Purchases" points={kpi.monthlyTrends.purchases} total={summary.purchases} color="#d97706" gradient="#f59e0b" href={dashboardRegisterHref(kpi.registerFilters, "purchase")} /></motion.div> : <CardPlaceholder label="purchases" className="h-[270px]" {...placeholder("purchases")} />}
+        {kpi?.registerFilters && isReadyNumber(summary?.sales) && Array.isArray(kpi.monthlyTrends?.sales) ? <motion.div variants={itemVariants} className="min-w-0"><DashboardTrendCard title="Sales" points={kpi.monthlyTrends.sales} total={summary.sales} color="#7c3aed" gradient="#8b5cf6" href={dashboardRegisterHref(kpi.registerFilters, "sales")} /></motion.div> : <CardPlaceholder label="sales" className="h-[270px]" {...placeholder("sales")} />}
       </div>
 
       {/* Current snapshot cards */}
       <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {kpi && isReadyNumber(summary?.inventoryValues) ? <StatsCard
-          scope={kpi.metricScopes.inventoryValues}
+          scope={kpi.metricScopes?.inventoryValues}
           title="Inventory Value"
           value={formatCurrency(summary?.inventoryValues ?? 0)}
           icon={Package}
           color="amber"
           href="/inventory-management"
-        /> : <Skeleton role="status" aria-label="Loading inventory value card" className="h-28 rounded-lg" />}
+        /> : <CardPlaceholder label="inventory value" className="h-28" {...placeholder("inventoryValues")} />}
         {kpi && isReadyNumber(summary?.outstanding?.receivable) ? <StatsCard
-          scope={kpi.metricScopes.outstanding}
+          scope={kpi.metricScopes?.outstanding}
           title="Account Receivable"
           value={formatCurrency(summary?.outstanding?.receivable ?? 0)}
           icon={AlertCircle}
           color="red"
           href="/reports/outstanding"
-        /> : <Skeleton role="status" aria-label="Loading account receivable card" className="h-28 rounded-lg" />}
+        /> : <CardPlaceholder label="account receivable" className="h-28" {...placeholder("outstanding")} />}
         {kpi && isReadyNumber(summary?.outstanding?.payable) ? <StatsCard
-          scope={kpi.metricScopes.outstanding}
+          scope={kpi.metricScopes?.outstanding}
           title="Account Payable"
           value={formatCurrency(summary?.outstanding?.payable ?? 0)}
           icon={CreditCard}
           color="blue"
           href="/reports/outstanding?type=AP"
-        /> : <Skeleton role="status" aria-label="Loading account payable card" className="h-28 rounded-lg" />}
+        /> : <CardPlaceholder label="account payable" className="h-28" {...placeholder("outstanding")} />}
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {/* Stock Availability Donut Chart */}
-        {kpi && stockDistributionData.length > 0 ? <Link href="/inventory-management" prefetch={false} aria-label="View inventory stock availability" className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
+        {kpi && stockDistributionData.length > 0 ? <motion.div variants={itemVariants} className="min-w-0"><Link href="/inventory-management" prefetch={false} aria-label="View inventory stock availability" className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
         <Card className="h-full border-0 shadow-sm transition-shadow hover:shadow-md">
           <CardHeader className="border-b border-gray-100 px-4 py-3">
             <div className="flex items-center justify-between">
@@ -233,7 +249,7 @@ function DashboardContent() {
                   <Package className="h-4 w-4 text-purple-600" />
                 </div>
                 <div>
-                  <div className="flex flex-wrap items-center gap-2"><CardTitle className="text-sm font-semibold text-gray-900">Stock Availability</CardTitle>{kpi.metricScopes.stockDistribution === "CURRENT" && <Badge variant="outline" className="text-[10px]">Current</Badge>}</div>
+                  <div className="flex flex-wrap items-center gap-2"><CardTitle className="text-sm font-semibold text-gray-900">Stock Availability</CardTitle>{kpi.metricScopes?.stockDistribution === "CURRENT" && <Badge variant="outline" className="text-[10px]">Current</Badge>}</div>
                 </div>
               </div>
             </div>
@@ -241,11 +257,6 @@ function DashboardContent() {
           <CardContent className="p-4">
             <div className="flex items-center">
               <div className="mx-auto h-36 w-full max-w-[480px]">
-                {isLoading && stockDistributionData.every((d) => d.value === 0) ? (
-                  <div className="h-full flex items-center justify-center text-sm text-gray-400">
-                    LoadingÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦
-                  </div>
-                ) : (
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -278,7 +289,6 @@ function DashboardContent() {
                       />
                     </PieChart>
                   </ResponsiveContainer>
-                )}
               </div>
             </div>
             {/* Legend below chart */}
@@ -295,11 +305,11 @@ function DashboardContent() {
             </div>
           </CardContent>
         </Card>
-        </Link> : <Skeleton role="status" aria-label="Loading stock availability card" className="h-[290px] rounded-lg" />}
+        </Link></motion.div> : <CardPlaceholder label="stock availability" className="h-[290px]" {...placeholder("stockDistribution")} />}
       </div>
 
       {/* Recent Transactions */}
-      {Array.isArray(kpi?.recentTransactions) ? <motion.div variants={itemVariants}>
+      {kpi?.recentTransactions ? <motion.div variants={itemVariants}>
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4 border-b border-gray-100">
             <div className="flex items-center justify-between">
@@ -316,11 +326,7 @@ function DashboardContent() {
           </CardHeader>
           <CardContent>
             <ScrollArea className="h-72">
-              {isLoading && (!kpi || kpi.recentTransactions.length === 0) ? (
-                <div className="h-full flex items-center justify-center text-sm text-gray-400 py-8">
-                  Loading transactionsÃƒÂ¢Ã¢â€šÂ¬Ã‚Â¦
-                </div>
-              ) : !kpi || kpi.recentTransactions.length === 0 ? (
+              {kpi.recentTransactions.length === 0 ? (
                 <div className="h-full flex items-center justify-center text-sm text-gray-400 py-8">
                   No recent transactions
                 </div>
@@ -332,7 +338,7 @@ function DashboardContent() {
             </ScrollArea>
           </CardContent>
         </Card>
-      </motion.div> : <Skeleton role="status" aria-label="Loading recent transactions card" className="h-[390px] rounded-lg" />}
+      </motion.div> : <CardPlaceholder label="recent transactions" className="h-[390px]" {...placeholder("recentTransactions")} />}
 
       </>}
     </motion.div>

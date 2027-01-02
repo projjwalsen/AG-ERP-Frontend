@@ -139,6 +139,8 @@ export interface CreateSalesPayload {
   tcsAmount?: number | null;
   tcsCategoryId?: string | null;
   applyAdvance?: boolean;
+  /** Reverse charge: the customer is billed without the GST. */
+  isRcm?: boolean;
   bankAccountId?: string;
   suppliersRef?: string;
   deliveryNote?: string;
@@ -228,6 +230,7 @@ function normalizeSalesPayload(
     bankAccountId: cleanOptional(payload.bankAccountId),
     salesOrderId: payload.salesOrderId,
     applyAdvance: payload.applyAdvance === true,
+    isRcm: payload.isRcm,
     isTdsApplicable: payload.isTdsApplicable,
     tdsPercent: payload.tdsPercent,
     tdsAmount: payload.tdsAmount,

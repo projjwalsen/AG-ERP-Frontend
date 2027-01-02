@@ -45,6 +45,7 @@ import {
   FifoInvoicePreview,
 } from "@/app/types/transaction";
 import { AgencySelector, SUSPENSE_AGENCY_VALUE } from "./AgencySelector";
+import { agencyAssignedToBranch } from "@/components/branch-picker";
 import {
   AgencyBalanceStrip,
   BalanceMetric,
@@ -698,7 +699,9 @@ export function TransactionForm({
 
             <div>
               <AgencySelector
-                agencies={agencies}
+                agencies={agencies.filter(
+                  (a) => a.id === agencyId || agencyAssignedToBranch(a, branchId)
+                )}
                 value={agencyId}
                 onChange={(v) => {
                   setAgencyId(v);

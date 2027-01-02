@@ -17,6 +17,9 @@ import { createUser, clearUsersError } from "@/app/store/usersSlice";
 import { branchApi } from "@/app/services/branch.service";
 import { Branch } from "@/app/types/branch";
 import { useToast } from "@/components/ui/toast";
+import { BranchAccessFields } from "@/components/users/branch-access-fields";
+import { isAllBranchUser } from "@/lib/branch-access";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 
 const userSchema = z.object({
   name: z.string().min(2, "Min 2 characters"),
@@ -29,9 +32,13 @@ const userSchema = z.object({
     .refine((value) => !value || /^\d{10}$/.test(value.replace(/[\s-]/g, "")), {
       message: "Phone number must be 10 digits",
     }),
-  branchAccessType: z.string().optional(),
-  branchId: z.string().optional(),
-}).refine((data) => data.password === data.confirmPassword, { message: "Passwords don't match", path: ["confirmPassword"] });
+  branchAccessType: z.enum(["ALL", "SELECTED"]).optional(),
+  branchIds: z.array(z.string()).optional(),
+}).refine((data) => data.password === data.confirmPassword, { message: "Passwords don't match", path: ["confirmPassword"] })
+  .refine((data) => data.branchAccessType === "ALL" || (data.branchIds && data.branchIds.length > 0), {
+    message: "Select at least one branch",
+    path: ["branchIds"],
+  });
 
 type UserFormData = z.infer<typeof userSchema>;
 
@@ -39,6 +46,7 @@ export default function CreateUserPage() {
   const router = useRouter();
   const dispatch = useAppDispatch();
   const { isLoading, error } = useAppSelector((state) => state.users);
+  const canGiveAllBranches = isAllBranchUser(useAppSelector((state) => state.auth.user));
   const { addToast } = useToast();
 
   const [showPassword, setShowPassword] = React.useState(false);
@@ -54,10 +62,15 @@ export default function CreateUserPage() {
       password: "",
       confirmPassword: "",
       phone: "",
-      branchAccessType: "ALL",
-      branchId: "",
+      branchAccessType: canGiveAllBranches ? "ALL" : "SELECTED",
+      branchIds: [],
     },
   });
+
+  const selectedBranchIds = watch("branchIds") || [];
+  useDefaultBranch(canGiveAllBranches ? [] : branches, selectedBranchIds[0] ?? "", (branchId) =>
+    setValue("branchIds", [branchId], { shouldValidate: true })
+  );
 
   React.useEffect(() => {
     fetchBranches();
@@ -107,7 +120,8 @@ export default function CreateUserPage() {
         password: data.password,
         phone: data.phone || undefined,
         branchAccessType: data.branchAccessType as "ALL" | "SELECTED" | undefined,
-        branchId: data.branchId || undefined,
+        branchIds: data.branchAccessType === "SELECTED" ? data.branchIds : undefined,
+        branchId: data.branchAccessType === "SELECTED" ? data.branchIds?.[0] : undefined,
       })).unwrap();
 
       addToast("User created successfully", "success");
@@ -185,30 +199,18 @@ export default function CreateUserPage() {
                     disabled={isLoading}
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label className="text-xs">Branch Access *</Label>
-                  <select
-                    className="mt-1 w-full border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
-                    value={watch("branchId") || ""}
-                    onChange={(e) => {
-                      if (e.target.value === "") {
-                        setValue("branchId", "");
-                        setValue("branchAccessType", "ALL");
-                      } else {
-                        setValue("branchId", e.target.value);
-                        setValue("branchAccessType", "SELECTED");
-                      }
-                    }}
-                    disabled={isLoading || loadingBranches}
-                  >
-                    <option value="">All Branches</option>
-                    {branches.map((branch) => (
-                      <option key={branch.id} value={branch.id}>
-                        {branch.name} ({branch.code})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <BranchAccessFields
+                  allowAll={canGiveAllBranches}
+                  branches={branches}
+                  accessType={(watch("branchAccessType") as "ALL" | "SELECTED") || "ALL"}
+                  branchIds={watch("branchIds") || []}
+                  disabled={isLoading || loadingBranches}
+                  error={errors.branchIds?.message}
+                  onChange={({ accessType, branchIds }) => {
+                    setValue("branchAccessType", accessType, { shouldDirty: true, shouldValidate: true });
+                    setValue("branchIds", branchIds, { shouldDirty: true, shouldValidate: true });
+                  }}
+                />
               </CardContent>
             </Card>
 

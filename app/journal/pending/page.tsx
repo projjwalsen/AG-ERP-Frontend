@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -26,6 +27,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/layout";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { JournalGstDetails, JournalRcmTags } from "../components/JournalGstFields";
 import { hasModulePermission } from "@/lib/usePermissions";
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { useAppSelector } from "@/app/store/hooks";
@@ -256,8 +258,18 @@ function ViewJournalInline({ journal }: { journal: Journal }) {
               <p className="font-medium">{journal.paymentThrough}</p>
             </div>
           )}
+          {journal.paymentLedger && (
+            <div className="col-span-2">
+              <p className="text-xs text-gray-500 uppercase">
+                {journal.paymentThrough === "CASH" ? "Cash Account" : "Bank Account"}
+              </p>
+              <p className="font-medium">{journal.paymentLedger.name}</p>
+            </div>
+          )}
         </div>
       </div>
+
+      <JournalGstDetails journal={journal} />
 
       {journal.remarks && (
         <div className="border rounded-lg p-4">
@@ -291,6 +303,7 @@ export default function PendingJournalPage() {
   const [journalHeads, setJournalHeads] = React.useState<JournalHead[]>([]);
   const [search, setSearch] = React.useState<string>("");
   const [branchFilter, setBranchFilter] = React.useState<string>("");
+  useDefaultBranch(branches, branchFilter, setBranchFilter);
   const [headFilter, setHeadFilter] = React.useState<string>("");
 
   const [approveOpen, setApproveOpen] = React.useState<boolean>(false);
@@ -596,6 +609,7 @@ export default function PendingJournalPage() {
                             </div>
                             <span className="text-sm font-medium">
                               {j.journalHead?.name || "-"}
+                              <JournalRcmTags journal={j} />
                             </span>
                           </div>
                         </td>
@@ -628,6 +642,9 @@ export default function PendingJournalPage() {
                                 via {j.paymentThrough}
                               </span>
                             )}
+                            {j.paymentLedger && (
+                              <span className="text-xs text-gray-500">{j.paymentLedger.name}</span>
+                            )}
                           </div>
                         </td>
                         <td className="px-4 py-3">
@@ -646,7 +663,7 @@ export default function PendingJournalPage() {
                               <Eye className="h-3.5 w-3.5" />
                               View
                             </Button>
-                            {canApprove && (
+                            {canApprove && !j.rcmAccount && (
                               <>
                                 <Button
                                   size="sm"

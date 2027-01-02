@@ -15,6 +15,7 @@ import { fetchAllPurchases, approvePurchase, rejectPurchase } from "@/app/store/
 import { purchaseApi } from "@/app/services/purchase.service";
 import { Purchase } from "@/app/types/purchase";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { RcmBillNote, RcmInvoiceSummary } from "@/components/reverse-charge";
 import { hasModulePermission } from "@/lib/usePermissions";
 import { openBlobInNewTab } from "@/lib/openAttachment";
 import { InvoiceAdvanceNote } from "@/app/transactions/components/InvoiceAdvanceNote";
@@ -251,6 +252,7 @@ function PendingPurchasesContent() {
                       </td>
                       <td className="px-4 py-3 text-sm font-semibold text-green-600">
                         {formatCurrency(totalWithGst)}
+                        <RcmBillNote invoice={purchase} />
                       </td>
                       <td className="px-4 py-3 text-sm text-gray-500">
                         {formatDateTime(purchase.createdAt)}
@@ -656,6 +658,9 @@ function PendingPurchasesContent() {
                 ))}
               </div>
 
+              {viewModal.purchase.isRcm || viewModal.purchase.voucherType === "RCM_PURCHASE" ? (
+                <RcmInvoiceSummary kind="purchase" invoice={viewModal.purchase} />
+              ) : (
               <div className="bg-gradient-to-r from-green-50 to-blue-50 rounded-lg p-4 border border-green-200">
                 <h4 className="text-sm font-semibold text-gray-900 mb-4">Invoice Summary</h4>
                 <div className="grid grid-cols-3 gap-4">
@@ -673,6 +678,7 @@ function PendingPurchasesContent() {
                   </div>
                 </div>
               </div>
+              )}
 
               <InvoiceAdvanceNote
                 adjustment={viewModal.purchase.advanceAdjustment}

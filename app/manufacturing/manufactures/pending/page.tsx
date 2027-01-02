@@ -349,8 +349,9 @@ export default function PendingManufacturesPage() {
   const { addToast } = useToast();
   const { permissions } = useAppSelector((state) => state.auth);
 
-  const canView = hasModulePermission(permissions, "PRODUCT", "VIEW");
-  const canWrite = hasModulePermission(permissions, "PRODUCT", "WRITE");
+  const canView = hasModulePermission(permissions, "BLENDING", "VIEW");
+  const canWrite = hasModulePermission(permissions, "BLENDING", "WRITE");
+  const canApprove = hasModulePermission(permissions, "BLENDING", "APPROVE");
 
   const [manufactures, setManufactures] = React.useState<ProductManufacture[]>([]);
   const [branches, setBranches] = React.useState<Branch[]>([]);
@@ -491,7 +492,7 @@ export default function PendingManufacturesPage() {
             </p>
             <p className="text-xs text-gray-500 mt-1">
               Ask your administrator to grant the{" "}
-              <code className="font-mono text-[11px]">PRODUCT:VIEW</code>{" "}
+              <code className="font-mono text-[11px]">BLENDING:VIEW</code>{" "}
               permission.
             </p>
           </CardContent>
@@ -648,7 +649,6 @@ export default function PendingManufacturesPage() {
                             <Eye className="h-4 w-4" />
                           </Button>
                           {canWrite && m.status === "DRAFT" && (
-                            <>
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -659,6 +659,9 @@ export default function PendingManufacturesPage() {
                               >
                                 <Pencil className="h-4 w-4" />
                               </Button>
+                          )}
+                          {canApprove && m.status === "DRAFT" && (
+                            <>
                               <Button
                                 variant="ghost"
                                 size="sm"

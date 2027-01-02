@@ -4,6 +4,8 @@ import { dashboardQuery } from "@/lib/dashboard-filters";
 import {
   DashboardKPI,
   DashboardKPIParams,
+  DashboardPartialKPI,
+  DashboardSection,
 } from "@/app/types/dashboard";
 
 export const dashboardApi = {
@@ -24,5 +26,16 @@ export const dashboardApi = {
     const query = dashboardQuery(params);
     const url = query ? `api/dashboard/kpi?${query}` : "api/dashboard/kpi";
     return apiFetch<DashboardKPI>(url, { signal });
+  },
+
+  /** GET /api/dashboard/kpi?section=… — one section, so each card can load on its own. */
+  async getSection(
+    section: DashboardSection,
+    params?: DashboardKPIParams,
+    signal?: AbortSignal
+  ): Promise<{ success: boolean; message: string; data?: DashboardPartialKPI }> {
+    const query = new URLSearchParams(dashboardQuery(params));
+    query.set("section", section);
+    return apiFetch<DashboardPartialKPI>(`api/dashboard/kpi?${query}`, { signal });
   },
 };

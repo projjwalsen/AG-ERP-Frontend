@@ -25,6 +25,7 @@ import {
   AgencyPartyLedgerGroup,
 } from "@/app/types/ledger";
 import { formatCurrency } from "@/lib/utils";
+import { RcmLedgerBreakdown } from "@/components/reverse-charge";
 import { downloadFile } from "@/lib/download";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 
@@ -511,7 +512,10 @@ function VoucherTable({
               <td className="px-4 py-3">
                 <span className="font-mono text-sm font-medium">{e.voucherNo}</span>
               </td>
-              <td className="px-4 py-3 text-sm text-gray-700">{e.particular}</td>
+              <td className="px-4 py-3 text-sm text-gray-700">
+                {e.particular}
+                <RcmLedgerBreakdown detail={e.rcm} />
+              </td>
               <td className="px-4 py-3 text-right text-sm font-medium text-green-700">
                 {e.debit ? formatCurrency(e.debit) : <span className="text-gray-400">—</span>}
               </td>
@@ -695,7 +699,10 @@ function PartyLedgerTable({
                       <td className="px-3 py-2">
                         <span className="font-mono text-xs">{e.voucherNo}</span>
                       </td>
-                      <td className="px-3 py-2 text-sm text-gray-700">{e.particular}</td>
+                      <td className="px-3 py-2 text-sm text-gray-700">
+                        {e.particular}
+                        <RcmLedgerBreakdown detail={e.rcm} />
+                      </td>
                       <td className="px-3 py-2 text-right text-sm font-medium text-green-700">
                         {e.debit ? formatCurrency(e.debit) : <span className="text-gray-400">—</span>}
                       </td>

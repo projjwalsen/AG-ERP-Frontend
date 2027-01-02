@@ -36,6 +36,7 @@ import {
   remainingMs,
 } from "@/app/types/distillation";
 import { Product, ProductUnit } from "@/app/types/product";
+import { productAssignedToBranch } from "@/components/branch-picker";
 
 function StatusBadge({ status }: { status: DistillationStatus | string }) {
   const config: Record<
@@ -461,9 +462,11 @@ function WastageEditor({
 
 export function DistillationPanel({
   canWrite,
+  canApprove,
   onToast,
 }: {
   canWrite: boolean;
+  canApprove: boolean;
   onToast: (message: string, type?: "success" | "error" | "info") => void;
 }) {
   const router = useRouter();
@@ -805,8 +808,7 @@ export function DistillationPanel({
                               <Ban className="h-4 w-4" />
                             </Button>
                           )}
-                          {canWrite && d.status === "AWAITING_APPROVAL" && (
-                            <>
+                          {canApprove && d.status === "AWAITING_APPROVAL" && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -816,6 +818,8 @@ export function DistillationPanel({
                               >
                                 <CheckCircle2 className="h-4 w-4" />
                               </Button>
+                          )}
+                          {canWrite && d.status === "AWAITING_APPROVAL" && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -825,6 +829,8 @@ export function DistillationPanel({
                               >
                                 <Ban className="h-4 w-4" />
                               </Button>
+                          )}
+                          {canApprove && d.status === "AWAITING_APPROVAL" && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -834,7 +840,6 @@ export function DistillationPanel({
                               >
                                 <XCircle className="h-4 w-4" />
                               </Button>
-                            </>
                           )}
                         </div>
                       </td>
@@ -867,7 +872,11 @@ export function DistillationPanel({
                   : "Record wastage only when input stock was already deducted."}
               </p>
               {terminating && terminating.inputsDeducted !== false && (
-                <WastageEditor rows={wastages} setRows={setWastages} products={products} />
+                <WastageEditor
+                  rows={wastages}
+                  setRows={setWastages}
+                  products={products.filter((p) => productAssignedToBranch(p, terminating.branchId))}
+                />
               )}
               <div className="space-y-2">
                 <Label>Remarks</Label>
@@ -975,7 +984,11 @@ export function DistillationPanel({
                 </div>
               </div>
 
-              <WastageEditor rows={wastages} setRows={setWastages} products={products} />
+              <WastageEditor
+                rows={wastages}
+                setRows={setWastages}
+                products={products.filter((p) => productAssignedToBranch(p, approving?.branchId))}
+              />
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import { Receipt, ArrowLeft, Trash2, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +37,8 @@ import { InvoiceAdvanceNote } from "@/app/transactions/components/InvoiceAdvance
 import { transactionApi } from "@/app/services/transaction.service";
 import type { ApplicableAdvancePreview } from "@/app/types/transaction";
 import { FileDropzone } from "@/components/ui/file-dropzone";
+import { ReverseChargeSection } from "@/components/reverse-charge";
+import { agencyAssignedToBranch, productAssignedToBranch } from "@/components/branch-picker";
 
 /**
  * Per-product card carries a list of (batchId, quantity) allocations.
@@ -174,6 +177,8 @@ export default function NewSalePage() {
     referenceDate: "",
     bankAccountId: "",
   });
+
+  useDefaultBranch(branches, formData.branchId, (branchId) => setFormData((prev) => ({ ...prev, branchId })));
   const [taxFlags, setTaxFlags] = React.useState({
     isTdsApplicable: "" as "" | "yes" | "no",
     tdsPercent: 0,
@@ -182,6 +187,7 @@ export default function NewSalePage() {
     tcsPercent: 0,
     tcsCategoryId: "",
   });
+  const [isRcm, setIsRcm] = React.useState(false);
   const [tdsLedgers, setTdsLedgers] = React.useState<JournalCategory[]>([]);
   const [tcsLedgers, setTcsLedgers] = React.useState<JournalCategory[]>([]);
 
@@ -763,6 +769,7 @@ export default function NewSalePage() {
           qrCodeImage: formData.qrCodeImage.trim() || undefined,
           modeOfPayment: formData.modeOfPayment.trim() || undefined,
           applyAdvance,
+          isRcm,
           referenceNo: formData.referenceNo.trim() || undefined,
           referenceDate: formData.referenceDate || undefined,
           roundOffAmount: summaryTotals.roundOff,
@@ -862,8 +869,11 @@ export default function NewSalePage() {
     // Auto round-off to the nearest whole rupee. Negative when the
     // fraction is < 0.5, positive when ≥ 0.5 (e.g. 1234.43 → -0.43,
     // 1234.78 → +0.22). Surfaced read-only in the summary.
-    const roundedTotal = Math.round(totalWithGST);
-    const roundOff = Number((roundedTotal - totalWithGST).toFixed(2));
+    // A reverse-charge bill is exactly the taxable value, so it is not rounded.
+    const roundedTotal = isRcm ? Number(totalWithGST.toFixed(2)) : Math.round(totalWithGST);
+    const roundOff = isRcm ? 0 : Number((roundedTotal - totalWithGST).toFixed(2));
+    // What the customer owes. Under reverse charge the GST goes to the government.
+    const billValue = isRcm ? Number(totalAmount.toFixed(2)) : roundedTotal;
     const tdsAmount =
       taxFlags.isTdsApplicable === "yes"
         ? Number(((totalWithGST * (taxFlags.tdsPercent || 0)) / 100).toFixed(2))
@@ -882,12 +892,13 @@ export default function NewSalePage() {
       totalWithGST,
       roundOff,
       roundedTotal,
+      billValue,
       tdsAmount,
       tcsAmount,
     };
     // splitGst closes over isIntraState, so it is a dependency via that flag.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, isIntraState, taxFlags, isAssetSale, invoiceEntry]);
+  }, [items, isIntraState, isRcm, taxFlags, isAssetSale, invoiceEntry]);
 
   React.useEffect(() => {
     if (!applyAdvance || !formData.agencyId || !formData.branchId) {
@@ -901,7 +912,7 @@ export default function NewSalePage() {
       branchId: formData.branchId,
       direction: "INWARD",
       salesOrderId: selectedSalesOrderId || undefined,
-      invoiceTotal: summaryTotals.roundedTotal,
+      invoiceTotal: summaryTotals.billValue,
       applyAdvance: true,
     }).then((response) => {
       if (!cancelled) setAdvancePreview(response.data ?? null);
@@ -918,7 +929,7 @@ export default function NewSalePage() {
     formData.agencyId,
     formData.branchId,
     selectedSalesOrderId,
-    summaryTotals.roundedTotal,
+    summaryTotals.billValue,
   ]);
 
   return (
@@ -1072,7 +1083,12 @@ export default function NewSalePage() {
                     clearable
                     panelClassName="w-[420px]"
                     options={agencies
-                      .filter((agency) => agency.id && agency.name)
+                      .filter(
+                        (agency) =>
+                          agency.id &&
+                          agency.name &&
+                          agencyAssignedToBranch(agency, formData.branchId)
+                      )
                       .map<DataSelectOption>((agency) => ({
                         value: agency.id,
                         label: agency.name,
@@ -1215,7 +1231,9 @@ export default function NewSalePage() {
                             searchable
                             triggerClassName="h-10 px-2 text-base"
                             panelClassName="w-[640px]"
-                            options={products.map<DataSelectOption>((product) => ({
+                            options={products
+                              .filter((product) => productAssignedToBranch(product, formData.branchId))
+                              .map<DataSelectOption>((product) => ({
                               value: product.id,
                               label: product.name,
                               badge: product.baseUnit,
@@ -1627,6 +1645,17 @@ export default function NewSalePage() {
                 )}
               </div>
             </div>
+
+            <ReverseChargeSection
+              kind="sale"
+              checked={isRcm}
+              onChange={setIsRcm}
+              taxable={summaryTotals.totalAmount}
+              cgst={summaryTotals.cgstAmount}
+              sgst={summaryTotals.sgstAmount}
+              igst={summaryTotals.igstAmount}
+              tcs={summaryTotals.tcsAmount}
+            />
 
             {/* Transport & Reference */}
             <div className="space-y-4">
