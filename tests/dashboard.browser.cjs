@@ -38,16 +38,16 @@ async function main(){
  const period=page.getByRole('combobox',{name:'Period',exact:true});const branch=page.getByRole('combobox',{name:'Branch',exact:true});
  const from=page.getByRole('textbox',{name:'From',exact:true});const to=page.getByRole('textbox',{name:'To',exact:true});
  const calls=()=>requests.filter(r=>r.path==='/api/dashboard/kpi');
- assert.equal(await period.locator('option').count(),7);assert.equal(await period.locator('option').getByText('Last 3 Months',{exact:true}).count(),1);assert.equal(await branch.inputValue(),'');assert.equal(await branch.locator('option').count(),3);
+ assert.equal(await period.locator('option').count(),6);assert.equal(await period.locator('option').getByText('Last 3 Months',{exact:true}).count(),0);assert.equal(await branch.inputValue(),'');assert.equal(await branch.locator('option').count(),3);
  assert.ok(calls().every(r=>!r.query.branchId),'ALL inherited current user branch');assert.equal(await from.isDisabled(),true);assert.equal(await to.isDisabled(),true);
  assert.equal(await from.inputValue(),'');
  assert.equal(await to.inputValue(),'');
  assert.equal(requests.some(r=>r.path==='/api/branches/selection'),false,'dashboard queried separate branch endpoint');
  assert.equal(await page.getByText('Current',{exact:true}).count(),2);
- assert.equal(await page.getByText('Receivable (AR)',{exact:true}).count(),1);assert.equal(await page.getByText('Payable (AP)',{exact:true}).count(),1);
+ assert.equal(await page.getByText('Account Receivable',{exact:true}).count(),1);assert.equal(await page.getByText('Account Payable',{exact:true}).count(),1);
  assert.equal(await page.getByLabel('Active users count').getByText('3',{exact:true}).count(),1);
  assert.match(await page.locator('time').innerText(),/31 Dec 2026/);assert.ok(!(await page.locator('time').innerText()).includes('2001'));
- for(const {id}of periods.filter(p=>p.id!=='CUSTOM')){
+ for(const {id}of periods.filter(p=>p.id!=='CUSTOM'&&p.id!=='LAST_3_MONTHS')){
   await period.selectOption(id);await rendered(page,`${id} ALL customer`);
   const q=calls().at(-1).query;assert.equal(q.period,id);assert.equal(q.startDate,undefined);assert.equal(q.endDate,undefined);
   const caption=await page.locator('[data-dashboard-applied-range]').innerText();

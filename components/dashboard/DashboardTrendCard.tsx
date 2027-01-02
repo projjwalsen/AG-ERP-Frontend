@@ -72,5 +72,5 @@ export function DashboardTrendCard({ title, points, total, color, gradient, href
       </CardContent>
     </Card>
   );
-  return href ? <Link href={href} aria-label={`View ${title.toLowerCase()} register`} className="block min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{card}</Link> : card;
+  return href ? <Link href={href} prefetch={false} aria-label={`View ${title.toLowerCase()} register`} className="block min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{card}</Link> : card;
 }

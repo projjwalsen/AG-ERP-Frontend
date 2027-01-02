@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { motion } from "framer-motion";
 
@@ -17,7 +18,6 @@ import { PageHeader } from "@/components/layout";
 import { formatCurrency, cn } from "@/lib/utils";
 import { Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
 import { DashboardFilters, type DashboardFilterValue } from "@/components/dashboard/DashboardFilters";
-import { DashboardTrendCard } from "@/components/dashboard/DashboardTrendCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dashboardMatches, dashboardRangeCaption, dashboardRegisterHref, dashboardRevenueHref, dashboardTransactionDate } from "@/lib/dashboard-filters";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
@@ -35,6 +35,15 @@ const itemVariants = {
   hidden: { opacity: 0, y: 10 },
   show: { opacity: 1, y: 0 },
 };
+
+function isReadyNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+const DashboardTrendCard = dynamic(
+  () => import("@/components/dashboard/DashboardTrendCard").then((module) => module.DashboardTrendCard),
+  { loading: () => <Skeleton className="h-[270px] rounded-lg" /> },
+);
 
 function StatsCard({ title, value, icon: Icon, color, scope, href, caption }: {
   title: string; value: React.ReactNode; icon: React.ElementType; color: string; scope?: "PERIOD" | "CURRENT"; href?: string; caption?: string;
@@ -60,15 +69,7 @@ function StatsCard({ title, value, icon: Icon, color, scope, href, caption }: {
       </Card>
     </motion.div>
   );
-  return href ? <Link href={href} aria-label={`View ${title.toLowerCase()} register`} className="block min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{content}</Link> : content;
-}
-
-function DashboardLoading() {
-  return <div role="status" aria-label="Loading dashboard" className="space-y-5">
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-28 rounded-lg" />)}</div>
-    <div className="grid gap-5 lg:grid-cols-2"><Skeleton className="h-80 rounded-lg" /><Skeleton className="h-80 rounded-lg" /></div>
-    <Skeleton className="h-72 rounded-lg" />
-  </div>;
+  return href ? <Link href={href} prefetch={false} aria-label={`View ${title.toLowerCase()} register`} className="block min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{content}</Link> : content;
 }
 
 function TransactionRow({ transaction }: { transaction: RecentKpiTransaction }) {
@@ -133,7 +134,11 @@ function DashboardContent() {
 
   // Stock distribution donut data ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â counts from API.
   const stockDistributionData = React.useMemo(() => {
-    if (!kpi) return [];
+    if (!kpi || !kpi.stockDistribution || ![
+      kpi.stockDistribution.healthy,
+      kpi.stockDistribution.low,
+      kpi.stockDistribution.critical,
+    ].every(isReadyNumber)) return [];
     const { healthy, low, critical } = kpi.stockDistribution;
     const total = healthy + low + critical;
     if (total <= 0) {
@@ -189,42 +194,42 @@ function DashboardContent() {
         <Button type="button" variant="outline" onClick={() => setRetry((value) => value + 1)}>Retry</Button>
       </CardContent></Card> : !kpi ? <DashboardLoading /> : <>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
-        <DashboardTrendCard title="Revenue" points={kpi.monthlyTrends.revenue} total={kpi.summary.revenue} color="#2563eb" gradient="#3b82f6" href={dashboardRevenueHref(kpi.filters)} />
-        <DashboardTrendCard title="Purchases" points={kpi.monthlyTrends.purchases} total={kpi.summary.purchases} color="#d97706" gradient="#f59e0b" href={dashboardRegisterHref(kpi.registerFilters, "purchase")} />
-        <DashboardTrendCard title="Sales" points={kpi.monthlyTrends.sales} total={kpi.summary.sales} color="#7c3aed" gradient="#8b5cf6" href={dashboardRegisterHref(kpi.registerFilters, "sales")} />
+        <LazyDashboardSection minHeight={270} fallback={<Skeleton className="h-[270px] rounded-lg" />}><DashboardTrendCard title="Revenue" points={kpi.monthlyTrends.revenue} total={kpi.summary.revenue} color="#2563eb" gradient="#3b82f6" href={dashboardRevenueHref(kpi.filters)} /></LazyDashboardSection>
+        <LazyDashboardSection minHeight={270} fallback={<Skeleton className="h-[270px] rounded-lg" />}><DashboardTrendCard title="Purchases" points={kpi.monthlyTrends.purchases} total={kpi.summary.purchases} color="#d97706" gradient="#f59e0b" href={dashboardRegisterHref(kpi.registerFilters, "purchase")} /></LazyDashboardSection>
+        <LazyDashboardSection minHeight={270} fallback={<Skeleton className="h-[270px] rounded-lg" />}><DashboardTrendCard title="Sales" points={kpi.monthlyTrends.sales} total={kpi.summary.sales} color="#7c3aed" gradient="#8b5cf6" href={dashboardRegisterHref(kpi.registerFilters, "sales")} /></LazyDashboardSection>
       </div>
 
       {/* Current snapshot cards */}
       <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <StatsCard
+        <LazyDashboardSection minHeight={112} fallback={<Skeleton className="h-28 rounded-lg" />}><StatsCard
           scope={kpi.metricScopes.inventoryValues}
           title="Inventory Value"
           value={summary ? formatCurrency(summary.inventoryValues) : "ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â"}
           icon={Package}
           color="amber"
           href="/inventory-management"
-        />
-        <StatsCard
+        /></LazyDashboardSection>
+        <LazyDashboardSection minHeight={112} fallback={<Skeleton className="h-28 rounded-lg" />}><StatsCard
           scope={kpi.metricScopes.outstanding}
-          title="Receivable (AR)"
+          title="Account Receivable"
           value={summary ? formatCurrency(summary.outstanding.receivable) : "—"}
           icon={AlertCircle}
           color="red"
           href="/reports/outstanding"
-        />
-        <StatsCard
+        /></LazyDashboardSection>
+        <LazyDashboardSection minHeight={112} fallback={<Skeleton className="h-28 rounded-lg" />}><StatsCard
           scope={kpi.metricScopes.outstanding}
-          title="Payable (AP)"
+          title="Account Payable"
           value={summary ? formatCurrency(summary.outstanding.payable) : "—"}
           icon={CreditCard}
           color="blue"
           href="/reports/outstanding?type=AP"
-        />
+        /></LazyDashboardSection>
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {/* Stock Availability Donut Chart */}
-        <Link href="/inventory-management" aria-label="View inventory stock distribution" className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
+        <LazyDashboardSection className="min-w-0 lg:col-span-1" minHeight={290} fallback={<Skeleton className="h-[290px] rounded-lg" />}><Link href="/inventory-management" prefetch={false} aria-label="View inventory stock availability" className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
         <Card className="h-full border-0 shadow-sm transition-shadow hover:shadow-md">
           <CardHeader className="border-b border-gray-100 px-4 py-3">
             <div className="flex items-center justify-between">
@@ -295,11 +300,11 @@ function DashboardContent() {
             </div>
           </CardContent>
         </Card>
-        </Link>
+        </Link></LazyDashboardSection>
       </div>
 
       {/* Recent Transactions */}
-      <motion.div variants={itemVariants}>
+      <LazyDashboardSection minHeight={390} fallback={<Skeleton className="h-[390px] rounded-lg" />}><motion.div variants={itemVariants}>
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4 border-b border-gray-100">
             <div className="flex items-center justify-between">
@@ -309,7 +314,7 @@ function DashboardContent() {
                 </div>
                 <CardTitle className="text-sm font-semibold text-gray-900">Recent Transactions</CardTitle>
               </div>
-              <Link href="/transactions">
+              <Link href="/transactions" prefetch={false}>
                 <Button variant="ghost" size="sm" className="text-emerald-600 text-xs h-7 hover:text-emerald-700 hover:bg-emerald-50">View All</Button>
               </Link>
             </div>
@@ -332,7 +337,7 @@ function DashboardContent() {
             </ScrollArea>
           </CardContent>
         </Card>
-      </motion.div>
+      </motion.div></LazyDashboardSection>
 
       </>}
     </motion.div>
