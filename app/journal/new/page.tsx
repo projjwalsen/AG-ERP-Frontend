@@ -1,4 +1,5 @@
 "use client";
+import { calendarTimestamp } from "@/lib/form-validation";
 
 import * as React from "react";
 import Link from "next/link";
@@ -51,7 +52,7 @@ const paymentThroughLabels: Record<string, string> = {
 // Convert "YYYY-MM-DD" → ISO timestamp the backend expects.
 function dateInputToIso(d: string): string {
   if (!d) return "";
-  return `${d}T00:00:00.000Z`;
+  return calendarTimestamp(d);
 }
 
 interface FormState {

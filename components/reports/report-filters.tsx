@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
+import { dateRangeError } from "@/lib/form-validation";
+import { DateRangeError } from "@/components/filters/date-range-error";
 
 /**
  * Report filter configuration — a config-driven approach so each report
@@ -164,7 +166,8 @@ export function ReportFilters({
             return null;
           })}
 
-          <Button onClick={onApply} className="h-9">
+          <DateRangeError start={values.startDate || ""} end={values.endDate || ""} />
+          <Button onClick={() => { if (!dateRangeError(values.startDate, values.endDate)) onApply(); }} disabled={Boolean(dateRangeError(values.startDate, values.endDate))} className="h-9">
             Apply
           </Button>
 

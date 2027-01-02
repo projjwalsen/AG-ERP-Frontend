@@ -1,6 +1,7 @@
 // Transaction API Service — matches AG-ERP-Backend/src/modules/transaction
 import { apiFetch } from "./api";
 import { fetchBlob } from "@/lib/download";
+import type { RevenueTransactionsResponse } from "@/app/types/revenue";
 import {
   Transaction,
   TransactionsListResponse,
@@ -38,6 +39,26 @@ export interface PreviewFifoParams {
 }
 
 export const transactionApi = {
+  async getRevenue(params: { page?: number; limit?: number; branchId?: string; fromDate?: string; toDate?: string; search?: string }, signal?: AbortSignal): Promise<{ success: boolean; message: string; data?: RevenueTransactionsResponse }> {
+    const query = new URLSearchParams();
+    if (params.page) query.set("page", String(params.page));
+    if (params.limit) query.set("limit", String(params.limit));
+    if (params.branchId) query.set("branchId", params.branchId);
+    if (params.fromDate) query.set("fromDate", params.fromDate);
+    if (params.toDate) query.set("toDate", params.toDate);
+    if (params.search?.trim()) query.set("search", params.search.trim());
+    return apiFetch<RevenueTransactionsResponse>(`api/transactions/revenue?${query.toString()}`, { signal });
+  },
+
+  async exportRevenue(params: { branchId?: string; fromDate?: string; toDate?: string; search?: string }): Promise<{ blob: Blob; filename: string }> {
+    const query = new URLSearchParams({ export: "true" });
+    if (params.branchId) query.set("branchId", params.branchId);
+    if (params.fromDate) query.set("fromDate", params.fromDate);
+    if (params.toDate) query.set("toDate", params.toDate);
+    if (params.search?.trim()) query.set("search", params.search.trim());
+    return fetchBlob(`api/transactions/revenue?${query.toString()}`, "inward_revenue_transactions.xlsx");
+  },
+
   /**
    * GET /api/transactions/all
    * Returns { success, message, data: { data: Transaction[], meta } }
@@ -52,6 +73,9 @@ export const transactionApi = {
     const queryParams = new URLSearchParams();
     if (params?.page) queryParams.append("page", String(params.page));
     if (params?.limit) queryParams.append("limit", String(params.limit));
+    if (params?.fromDate) queryParams.append("fromDate", params.fromDate);
+    if (params?.toDate) queryParams.append("toDate", params.toDate);
+    if (params?.paymentMode) queryParams.append("paymentMode", params.paymentMode);
     if (params?.search) queryParams.append("search", params.search);
     if (params?.branchId) queryParams.append("branchId", params.branchId);
     if (params?.agencyId) queryParams.append("agencyId", params.agencyId);
@@ -238,6 +262,9 @@ export const transactionApi = {
   async exportExcel(params?: Omit<GetTransactionsParams, "page" | "limit">): Promise<{ blob: Blob; filename: string }> {
     const queryParams = new URLSearchParams();
     queryParams.append("export", "true");
+    if (params?.fromDate) queryParams.append("fromDate", params.fromDate);
+    if (params?.toDate) queryParams.append("toDate", params.toDate);
+    if (params?.paymentMode) queryParams.append("paymentMode", params.paymentMode);
     if (params?.search) queryParams.append("search", params.search);
     if (params?.branchId) queryParams.append("branchId", params.branchId);
     if (params?.agencyId) queryParams.append("agencyId", params.agencyId);

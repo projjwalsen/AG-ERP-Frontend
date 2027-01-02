@@ -1,4 +1,5 @@
 "use client";
+import { useDensityFieldError } from "@/lib/use-density-field-error";
 
 import * as React from "react";
 import { Package, ArrowLeft } from "lucide-react";
@@ -13,6 +14,7 @@ import { ProductType, ProductUsage } from "@/app/types/product";
 import { DataSelect, DataSelectOption } from "@/components/ui/data-select";
 import { useRouter } from "next/navigation";
 import { negativeGstError } from "@/lib/validation";
+import { densityError } from "@/lib/form-validation";
 
 // The product category is not user-selectable — every create payload
 // sends the "ALL" enum so backend listing matches regardless of which
@@ -60,6 +62,8 @@ export default function NewProductPage() {
     usageType: "NORMAL",
   });
 
+  const densityField = useDensityFieldError(form.density);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name || !form.category) {
@@ -74,6 +78,8 @@ export default function NewProductPage() {
       addToast("Product type is required", "error");
       return;
     }
+    const densityMessage = densityError(form.density);
+    if (densityMessage) { addToast(densityMessage, "error"); return; }
     const gstError = negativeGstError(form.applicableGST);
     if (gstError) {
       addToast(gstError, "error");
@@ -92,6 +98,7 @@ export default function NewProductPage() {
   );
 
   const handleConfirmCreate = async () => {
+    if (densityError(form.density)) { addToast(densityError(form.density), "error"); return; }
     setShowConfirm(false);
     setLoading(true);
     try {
@@ -101,10 +108,12 @@ export default function NewProductPage() {
         addToast("Product created successfully", "success");
         router.push("/inventory");
       } else {
+        densityField.report(response?.message);
         addToast(response?.message || "Failed to create product", "error");
         setLoading(false);
       }
     } catch (err: unknown) {
+      densityField.report(err);
       const errorMsg =
         err && typeof err === "object" && "response" in err &&
         err.response && typeof err.response === "object" && "data" in err.response &&
@@ -113,6 +122,7 @@ export default function NewProductPage() {
           : err instanceof Error
             ? err.message
             : "Failed to create product";
+      densityField.report(errorMsg);
       addToast(errorMsg, "error");
       setLoading(false);
     }
@@ -286,11 +296,14 @@ export default function NewProductPage() {
             <div className="space-y-2">
               <Label htmlFor="density">Density (kg/L)</Label>
               <Input
+                density
+                error={densityField.error}
+                min="0.0001"
                 id="density"
                 type="number"
-                step="0.01"
+                step="0.0001"
                 value={form.density ?? ""}
-                onChange={(e) => setForm({ ...form, density: e.target.value ? Number(e.target.value) : undefined })}
+                onChange={(e) => setForm({ ...form, density: e.target.value })}
                 placeholder="0.85"
               />
               <p className="text-xs text-gray-500">
@@ -313,7 +326,7 @@ export default function NewProductPage() {
               <Button type="button" variant="outline" onClick={() => router.push("/inventory")}>
                 Cancel
               </Button>
-              <Button type="submit" loading={loading}>
+              <Button disabled={Boolean(densityError(form.density))} type="submit" loading={loading}>
                 Create Product
               </Button>
             </div>

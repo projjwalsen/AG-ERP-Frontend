@@ -1,4 +1,5 @@
 "use client";
+import { dateRangeError } from "@/lib/form-validation";
 
 import * as React from "react";
 import {
@@ -61,7 +62,7 @@ function FinancialLedgerDetailContent() {
 
   const fetchStatement = React.useCallback(
     (page: number) => {
-      if (!ledgerId) return;
+      if (!ledgerId || dateRangeError(startDate, endDate)) return;
       dispatch(
         fetchLedgerStatement({
           ledgerId,

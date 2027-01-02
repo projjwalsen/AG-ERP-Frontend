@@ -1,6 +1,9 @@
 "use client";
+import { dateRangeError } from "@/lib/form-validation";
+import { Input } from "@/components/ui/input";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import { ArrowDownToLine, ArrowUpFromLine, Building2, CalendarRange, CheckCircle2, CircleDollarSign, FileSpreadsheet, List, RefreshCcw, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ReportExportButton } from "@/components/reports/report-export-button";
@@ -22,9 +25,14 @@ const money = (value: number | null | undefined) => formatCurrency(value ?? 0);
 const normalizeName = (value: unknown) => String(value || "").replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim().toUpperCase();
 
 export default function SystemOutstandingReportPage() {
+  return <React.Suspense fallback={<div className="p-6 text-sm text-slate-500">Loading AP/AR report…</div>}><OutstandingReportContent /></React.Suspense>;
+}
+
+function OutstandingReportContent() {
   const { addToast } = useToast();
+  const searchParams = useSearchParams();
   const { branches, selectedBranch, setSelectedBranch } = useReportBranchSelection();
-  const [type, setType] = React.useState<ReportType>("AR");
+  const [type, setType] = React.useState<ReportType>(() => searchParams.get("type")?.toUpperCase() === "AP" ? "AP" : "AR");
   const [startDate, setStartDate] = React.useState(DEFAULT_START_DATE);
   const [endDate, setEndDate] = React.useState(DEFAULT_END_DATE);
   const [view, setView] = React.useState<ViewMode>("ledger");
@@ -34,7 +42,7 @@ export default function SystemOutstandingReportPage() {
   const [branchIdByName, setBranchIdByName] = React.useState<Record<string, string>>({});
   const [branchReady, setBranchReady] = React.useState(false);
   const branchId = branchIdByName[selectedBranch];
-  const datesInvalid = Boolean(startDate && endDate && startDate > endDate);
+  const datesInvalid = Boolean(dateRangeError(startDate, endDate));
 
   React.useEffect(() => {
     let cancelled = false;
@@ -53,7 +61,7 @@ export default function SystemOutstandingReportPage() {
   }, []);
 
   const load = React.useCallback(async () => {
-    if (!startDate || !endDate || startDate > endDate) {
+    if (!startDate || !endDate || dateRangeError(startDate, endDate)) {
       setLoading(false);
       return;
     }
@@ -75,7 +83,8 @@ export default function SystemOutstandingReportPage() {
 
   React.useEffect(() => {
     if (!branchReady) return;
-    void load();
+    const request = window.setTimeout(() => { void load(); }, 0);
+    return () => window.clearTimeout(request);
   }, [branchReady, load]);
 
   const ledgerRows = React.useMemo(() => ((data?.rows ?? []) as unknown[]).filter(isLedgerRow), [data]);
@@ -160,7 +169,7 @@ function ReportContext({ data, branches, selectedBranch, onBranchChange }: { dat
 function ContextItem({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) { return <div className="border-t border-white/10 pt-3 md:border-l md:border-t-0 md:pl-5"><div className="flex items-center gap-2 text-xs text-slate-400">{icon}{label}</div><p className="mt-1 text-sm font-medium text-slate-100">{value}</p></div>; }
 function SegmentedButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) { return <button onClick={onClick} className={cn("inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium transition", active ? "bg-slate-950 text-white shadow-sm" : "text-slate-500 hover:bg-slate-50 hover:text-slate-900")}>{children}</button>; }
 function DateField({ label, value, min, range, onChange }: { label: string; value: string; min?: string; range?: "start" | "end"; onChange: (value: string) => void }) {
-  return <label className="flex items-center gap-2 text-xs font-medium text-slate-500"><span>{label}</span><input type="date" data-date-range={range} value={value} min={min} onChange={(event) => onChange(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-900" /></label>;
+  return <label className="flex items-center gap-2 text-xs font-medium text-slate-500"><span>{label}</span><Input type="date" data-date-range={range} value={value} min={min} onChange={(event) => onChange(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-900" /></label>;
 }
 function ViewButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) { return <button onClick={onClick} className={cn("inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition", active ? "bg-white text-slate-950 shadow-sm" : "text-slate-500 hover:text-slate-900")}>{children}</button>; }
 

@@ -313,6 +313,9 @@ export interface AgencyOutstanding {
 // =================== PAYLOADS ===================
 
 export interface GetTransactionsParams {
+  fromDate?: string;
+  toDate?: string;
+  paymentMode?: PaymentMode;
   page?: number;
   limit?: number;
   search?: string;

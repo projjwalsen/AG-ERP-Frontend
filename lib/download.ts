@@ -1,3 +1,4 @@
+import { validateRequestQuery } from "./form-validation";
 // Shared helper for triggering a file download from a Blob in the browser.
 // Mirrors the download pattern used in `purchase-sales/page.tsx` for invoice PDFs,
 // but generalised for any binary response (xlsx, csv, pdf, ...).
@@ -22,6 +23,7 @@ export async function fetchBlob(
   defaultName: string,
   headers?: Record<string, string>
 ): Promise<{ blob: Blob; filename: string }> {
+  validateRequestQuery(endpoint);
   const cleanEndpoint = endpoint.startsWith("/") ? endpoint.slice(1) : endpoint;
   const url = `${API_BASE_URL}/${cleanEndpoint}`;
 

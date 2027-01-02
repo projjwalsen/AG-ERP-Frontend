@@ -1,6 +1,11 @@
 "use client";
+import { calendarTimestamp } from "@/lib/form-validation";
 
 import * as React from "react";
+import { BranchFilter, useBranchFilter } from "@/components/filters/branch-filter";
+import { DateRangeError } from "@/components/filters/date-range-error";
+import { dateRangeError } from "@/lib/form-validation";
+
 import {
   BookOpen, Plus, Search, Edit, Eye, MoreHorizontal, RefreshCw,
   FileText, Clock, Download,
@@ -28,24 +33,27 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { DataSelect, type DataSelectOption } from "@/components/ui/data-select";
 import { useToast, ToastContainer } from "@/components/ui/toast";
-import { branchApi } from "@/app/services/branch.service";
 import { JournalImportButton } from "@/app/components/import/JournalImportButton";
 import {
   journalApi,
   journalHeadApi,
+  journalCategoryApi,
   CreateJournalPayload,
   UpdateJournalPayload,
 } from "@/app/services/journal.service";
+import { agencyApi } from "@/app/services/agency.service";
 import {
   Journal,
   JournalHead,
   JournalStatus,
+  JournalSummary,
+  JournalCategory,
   PaymentMode,
   PaymentType,
   getJournalHeadPath,
 } from "@/app/types/journal";
 import { Branch } from "@/app/types/branch";
-import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { formatCurrency, formatDate, formatDateTime } from "@/lib/utils";
 import { downloadFile } from "@/lib/download";
 
 // ============== CONSTANTS ==============
@@ -85,13 +93,19 @@ const paymentThroughLabels: Record<string, string> = {
 // Convert "YYYY-MM-DD" → ISO timestamp the backend expects.
 function dateInputToIso(d: string): string {
   if (!d) return "";
-  return `${d}T00:00:00.000Z`;
+  return calendarTimestamp(d);
 }
 
 function isoToDateInput(iso?: string): string {
   if (!iso) return "";
   // Take the YYYY-MM-DD prefix; works for both date and ISO strings.
   return iso.slice(0, 10);
+}
+
+function formatJournalRegisterDate(value: string): string {
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (dateOnly) return formatDate(new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3])));
+  return formatDateTime(value);
 }
 
 export default function JournalPage() {
@@ -130,12 +144,19 @@ function JournalsTab() {
   const { addToast } = useToast();
   const [loading, setLoading] = React.useState(true);
   const [journals, setJournals] = React.useState<Journal[]>([]);
-  const [branches, setBranches] = React.useState<Branch[]>([]);
+  const [summary, setSummary] = React.useState<JournalSummary | null>(null);
+  const [loadError, setLoadError] = React.useState("");
+  const branch = useBranchFilter();
+  const { branches, branchFilter, setBranchFilter, branchReady } = branch;
+  const requestId = React.useRef(0);
   const [journalHeads, setJournalHeads] = React.useState<JournalHead[]>([]);
+  const [categories, setCategories] = React.useState<JournalCategory[]>([]);
+  const [agencies, setAgencies] = React.useState<{ id: string; name: string }[]>([]);
   const [searchTerm, setSearchTerm] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("");
-  const [branchFilter, setBranchFilter] = React.useState("");
   const [headFilter, setHeadFilter] = React.useState("");
+  const [categoryFilter, setCategoryFilter] = React.useState("");
+  const [agencyFilter, setAgencyFilter] = React.useState("");
   const [fromDate, setFromDate] = React.useState("");
   const [toDate, setToDate] = React.useState("");
   const [currentPage, setCurrentPage] = React.useState(1);
@@ -147,53 +168,45 @@ function JournalsTab() {
   const [selectedJournal, setSelectedJournal] = React.useState<Journal | null>(null);
 
   React.useEffect(() => {
-    fetchBranches();
-    fetchJournalHeads();
-  }, []);
+    let cancelled = false;
+    journalHeadApi.list().then((res) => {
+      if (cancelled) return;
+      if (res.success && res.data) setJournalHeads(res.data.journalHeads || []);
+      else addToast(res.message || "Failed to load journal heads", "error");
+    }).catch((error: unknown) => {
+      if (!cancelled) addToast(error instanceof Error ? error.message : "Failed to load journal heads", "error");
+    });
+    return () => { cancelled = true; };
+  }, [addToast]);
 
   React.useEffect(() => {
-    fetchJournals(currentPage);
-  }, [currentPage, statusFilter, branchFilter, headFilter, fromDate, toDate]);
+    let cancelled = false;
+    Promise.all([journalCategoryApi.list({ isActive: true }), agencyApi.getAllPages({ limit: 200 })])
+      .then(([categoryResponse, agencyResponse]) => {
+        if (cancelled) return;
+        if (categoryResponse.success) setCategories(categoryResponse.data?.categories || []);
+        if (agencyResponse.success) setAgencies((agencyResponse.data?.agencies || []).map(({ id, name }) => ({ id, name })));
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) addToast(error instanceof Error ? error.message : "Failed to load journal filters", "error");
+      });
+    return () => { cancelled = true; };
+  }, [addToast]);
 
-  React.useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, statusFilter, branchFilter, headFilter, fromDate, toDate]);
-
-  React.useEffect(() => {
-    fetchJournals(1);
-  }, [searchTerm]);
-
-  const fetchBranches = async () => {
-    try {
-      const res = await branchApi.getActive();
-      if (res.success && res.data) {
-        setBranches(res.data.branches || []);
-      } else {
-        // Make the empty-dropdown case debuggable instead of silently failing.
-        addToast(res.message || "Failed to load branches", "error");
-      }
-    } catch (err: any) {
-      console.error("Failed to fetch branches", err);
-      addToast(err?.message || "Failed to load branches", "error");
+  const fetchJournals = React.useCallback(async (page: number) => {
+    const id = ++requestId.current;
+    const rangeError = dateRangeError(fromDate, toDate);
+    if (!branchReady || rangeError) {
+      setLoading(false);
+      setJournals([]);
+      setSummary(null);
+      setPagination(null);
+      if (rangeError) setLoadError(rangeError);
+      return;
     }
-  };
-
-  const fetchJournalHeads = async () => {
-    try {
-      const res = await journalHeadApi.list();
-      if (res.success && res.data) {
-        setJournalHeads(res.data.journalHeads || []);
-      } else {
-        addToast(res.message || "Failed to load journal heads", "error");
-      }
-    } catch (err: any) {
-      console.error("Failed to fetch journal heads", err);
-      addToast(err?.message || "Failed to load journal heads", "error");
-    }
-  };
-
-  const fetchJournals = async (page: number) => {
     setLoading(true);
+    setLoadError("");
+    setSummary(null);
     try {
       const response = await journalApi.getAll({
         page,
@@ -202,19 +215,35 @@ function JournalsTab() {
         status: (statusFilter as JournalStatus) || undefined,
         branchId: branchFilter || undefined,
         journalHeadId: headFilter || undefined,
+        agencyId: agencyFilter || undefined,
+        categoryId: categoryFilter || undefined,
         fromDate: fromDate || undefined,
         toDate: toDate || undefined,
       });
+      if (id !== requestId.current) return;
       setJournals(response.data?.journals ?? []);
-      if (response.data && "pagination" in response.data) {
-        setPagination((response.data as any).pagination);
-      }
-    } catch (err: any) {
-      addToast(err?.message || "Failed to load journals", "error");
+      setSummary(response.data ? response.data.summary ?? {
+        totalJournals: response.data.meta?.total ?? 0, totalAmount: 0, totalDebitAmount: 0,
+        totalCreditAmount: 0, cgstAmount: 0, sgstAmount: 0, igstAmount: 0, gstAmount: 0, amountIncludingGST: 0,
+      } : null);
+      setPagination(response.data?.meta || response.data?.pagination || null);
+    } catch (err: unknown) {
+      if (id !== requestId.current) return;
+      const message = err instanceof Error ? err.message : "Failed to load journals";
+      setLoadError(message);
+      setJournals([]);
+      setSummary(null);
+      setPagination(null);
+      addToast(message, "error");
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
-  };
+  }, [branchReady, fromDate, toDate, searchTerm, statusFilter, branchFilter, headFilter, agencyFilter, categoryFilter, addToast]);
+
+  React.useEffect(() => {
+    const request = window.setTimeout(() => { void fetchJournals(currentPage); }, 0);
+    return () => window.clearTimeout(request);
+  }, [currentPage, fetchJournals]);
 
   // Create now lives at /journal/new — the form is a dedicated route,
   // not a modal. We only need to keep state for the (rare) edit case
@@ -238,8 +267,8 @@ function JournalsTab() {
       } else {
         addToast(res.message || "Failed to load journal", "error");
       }
-    } catch (err: any) {
-      addToast(err?.message || "Failed to load journal", "error");
+    } catch (err: unknown) {
+      addToast(err instanceof Error ? err.message : "Failed to load journal", "error");
     }
   };
 
@@ -247,14 +276,18 @@ function JournalsTab() {
     setStatusFilter("");
     setBranchFilter("");
     setHeadFilter("");
+    setCategoryFilter("");
+    setAgencyFilter("");
     setFromDate("");
     setToDate("");
     setSearchTerm("");
+    setCurrentPage(1);
   };
 
-  const hasFilters = statusFilter || branchFilter || headFilter || fromDate || toDate || searchTerm;
+  const hasFilters = statusFilter || branchFilter || headFilter || categoryFilter || agencyFilter || fromDate || toDate || searchTerm;
 
   const handleExport = async () => {
+    if (!branchReady || dateRangeError(fromDate, toDate)) return;
     setExporting(true);
     try {
       await downloadFile(
@@ -264,14 +297,16 @@ function JournalsTab() {
           ...(statusFilter ? { status: statusFilter } : {}),
           ...(branchFilter ? { branchId: branchFilter } : {}),
           ...(headFilter ? { journalHeadId: headFilter } : {}),
+          ...(agencyFilter ? { agencyId: agencyFilter } : {}),
+          ...(categoryFilter ? { categoryId: categoryFilter } : {}),
           ...(fromDate ? { fromDate } : {}),
           ...(toDate ? { toDate } : {}),
         }).toString()}`,
         "journals.xlsx"
       );
       addToast("Journals exported successfully", "success");
-    } catch (err: any) {
-      addToast(err?.message || "Failed to export journals", "error");
+    } catch (err: unknown) {
+      addToast(err instanceof Error ? err.message : "Failed to export journals", "error");
     } finally {
       setExporting(false);
     }
@@ -312,40 +347,32 @@ function JournalsTab() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 bg-white p-4 rounded-lg border border-gray-200">
-        <div className="relative flex-1 min-w-55 max-w-sm">
+      <div className="rounded-lg border border-gray-200 bg-white p-3">
+        <div className="grid w-full grid-cols-1 items-center gap-2 sm:grid-cols-2 xl:grid-cols-12">
+        <div className="relative min-w-0 xl:col-span-3">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
           <Input
             placeholder="Search remarks, head, branch..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="pl-10"
+            onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
+            className="h-9 pl-10"
           />
         </div>
         <select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
+          onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}
+          className="h-9 w-full min-w-0 rounded-lg border border-gray-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 xl:col-span-1"
         >
           <option value="">All Status</option>
           <option value="PENDING">Pending</option>
           <option value="APPROVED">Approved</option>
           <option value="REJECTED">Rejected</option>
         </select>
-        <select
-          value={branchFilter}
-          onChange={(e) => setBranchFilter(e.target.value)}
-          className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
-        >
-          <option value="">All Branches</option>
-          {branches.map((b) => (
-            <option key={b.id} value={b.id}>{b.name}</option>
-          ))}
-        </select>
+        <BranchFilter filter={branch} onChange={(id) => { setBranchFilter(id); setCurrentPage(1); }} className="w-full min-w-0 xl:col-span-2" />
         <select
           value={headFilter}
-          onChange={(e) => setHeadFilter(e.target.value)}
-          className="border border-gray-200 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-green-500"
+          onChange={(e) => { setHeadFilter(e.target.value); setCurrentPage(1); }}
+          className="h-9 w-full min-w-0 rounded-lg border border-gray-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 xl:col-span-2"
         >
           <option value="">All Groups</option>
           {journalHeads.map((h) => (
@@ -354,11 +381,29 @@ function JournalsTab() {
             </option>
           ))}
         </select>
+        <select
+          value={agencyFilter}
+          onChange={(e) => { setAgencyFilter(e.target.value); setCurrentPage(1); }}
+          className="h-9 w-full min-w-0 rounded-lg border border-gray-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 xl:col-span-2"
+          aria-label="Filter by agency"
+        >
+          <option value="">All Agencies</option>
+          {agencies.map((agency) => <option key={agency.id} value={agency.id}>{agency.name}</option>)}
+        </select>
+        <select
+          value={categoryFilter}
+          onChange={(e) => { setCategoryFilter(e.target.value); setCurrentPage(1); }}
+          className="h-9 w-full min-w-0 rounded-lg border border-gray-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 xl:col-span-2"
+          aria-label="Filter by category"
+        >
+          <option value="">All Categories</option>
+          {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+        </select>
         <Input
           type="date"
           value={fromDate}
-          onChange={(e) => setFromDate(e.target.value)}
-          className="w-40"
+          onChange={(e) => { setFromDate(e.target.value); setCurrentPage(1); }}
+          className="h-9 w-full min-w-0 xl:col-span-2"
           title="From date"
           aria-label="Start date"
           data-date-range="start"
@@ -366,25 +411,50 @@ function JournalsTab() {
         <Input
           type="date"
           value={toDate}
-          onChange={(e) => setToDate(e.target.value)}
-          className="w-40"
+          onChange={(e) => { setToDate(e.target.value); setCurrentPage(1); }}
+          className="h-9 w-full min-w-0 xl:col-span-2"
           title="To date"
           aria-label="End date"
           data-date-range="end"
         />
-        {hasFilters && (
-          <Button variant="ghost" size="sm" onClick={clearFilters}>
-            Clear
+        <div className="flex flex-wrap items-center justify-end gap-2 xl:col-span-8">
+          <DateRangeError start={fromDate} end={toDate} />
+          {hasFilters && <Button variant="ghost" size="sm" className="h-9 px-3" onClick={clearFilters}>Clear</Button>}
+          <Button variant="outline" size="sm" className="h-9 w-9 p-0" aria-label="Refresh journals" onClick={() => fetchJournals(currentPage)}>
+            <RefreshCw className="h-4 w-4" />
           </Button>
-        )}
-        <Button variant="outline" size="sm" onClick={() => fetchJournals(currentPage)}>
-          <RefreshCw className="h-4 w-4" />
-        </Button>
-        <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExport} loading={exporting}>
-          <Download className="h-3.5 w-3.5" />
-          Export Excel
-        </Button>
+          <Button variant="outline" size="sm" className="h-9 gap-1.5 px-3" onClick={handleExport} loading={exporting}>
+            <Download className="h-3.5 w-3.5" />Export Excel
+          </Button>
+        </div>
+        </div>
       </div>
+
+      {loading ? (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Loading journal summary">
+          {Array.from({ length: 5 }).map((_, index) => <Skeleton key={index} className="h-24 w-full" />)}
+        </div>
+      ) : loadError ? null : summary ? (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <Card title="Count of all journals matching the active filters">
+            <CardContent className="p-4"><p className="text-xs font-medium uppercase tracking-wide text-gray-500">Total Journals</p><p className="mt-1 text-xl font-bold text-gray-900">{summary.totalJournals}</p></CardContent>
+          </Card>
+          <Card title={`Sum of journal amount, excluding GST. Amount including GST: ${formatCurrency(Number(summary.amountIncludingGST) || 0)}.`}>
+            <CardContent className="p-4"><p className="text-xs font-medium uppercase tracking-wide text-gray-500">Total Amount</p><p className="mt-1 text-xl font-bold text-gray-900">{formatCurrency(Number(summary.totalAmount) || 0)}</p></CardContent>
+          </Card>
+          <Card title="Sum of OUTWARD journal amounts across every matching row">
+            <CardContent className="p-4"><p className="text-xs font-medium uppercase tracking-wide text-gray-500">Debit Movement</p><p className="mt-1 text-xl font-bold text-gray-900">{formatCurrency(Number(summary.totalDebitAmount) || 0)}</p></CardContent>
+          </Card>
+          <Card title="Sum of INWARD journal amounts across every matching row">
+            <CardContent className="p-4"><p className="text-xs font-medium uppercase tracking-wide text-gray-500">Credit Movement</p><p className="mt-1 text-xl font-bold text-gray-900">{formatCurrency(Number(summary.totalCreditAmount) || 0)}</p></CardContent>
+          </Card>
+          <Card title={`CGST ${formatCurrency(Number(summary.cgstAmount) || 0)} + SGST ${formatCurrency(Number(summary.sgstAmount) || 0)} + IGST ${formatCurrency(Number(summary.igstAmount) || 0)}. Total including GST: ${formatCurrency(Number(summary.amountIncludingGST) || 0)}`}>
+            <CardContent className="p-4"><p className="text-xs font-medium uppercase tracking-wide text-gray-500">GST</p><p className="mt-1 text-xl font-bold text-gray-900">{formatCurrency(Number(summary.gstAmount) || 0)}</p><p className="mt-1 text-xs text-gray-500">CGST + SGST + IGST</p></CardContent>
+          </Card>
+        </div>
+      ) : null}
+
+      {loadError && <Card className="border-red-200 bg-red-50"><CardContent className="flex items-center justify-between gap-3 p-4"><p role="alert" className="text-sm text-red-700">{loadError}</p><Button variant="outline" onClick={() => fetchJournals(currentPage)}>Retry</Button></CardContent></Card>}
 
       {loading ? (
         <Card>
@@ -417,7 +487,7 @@ function JournalsTab() {
                   {journals.map((j) => (
                     <tr key={j.id} className="hover:bg-gray-50">
                       <td className="px-4 py-3 text-sm">
-                        {formatDateTime(j.journalDate)}
+                        {formatJournalRegisterDate(j.journalDate)}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
@@ -605,42 +675,28 @@ function JournalFormModal({
     journalDate: "",
   });
 
-  // Initialise the form whenever the modal is opened OR the linked journal
-  // changes. We intentionally DON'T depend on `open` here — the picker's
-  // `setOpen(false)` on selection would otherwise wipe the picked values.
+  // Initialise the form when the modal opens or the linked journal changes.
   React.useEffect(() => {
     if (!open) return;
-    if (journal && mode === "edit") {
-      const head = journalHeads.find((h) => h.id === journal.journalHeadId);
-      const direction =
-        journal.direction ||
-        (head?.type === "INWARD" || head?.type === "OUTWARD" ? head.type : "");
-      setForm({
-        branchId: journal.branchId,
-        journalHeadId: journal.journalHeadId,
-        // Drives which heads populate the picker.
-        type: direction,
-        amount: Number(journal.amount) || 0,
-        paymentMode:
-          journal.paymentThrough === "CASH" || journal.paymentThrough === "BANK_DEPOSIT"
-            ? "OFFLINE"
-            : journal.paymentMode,
-        paymentThrough: journal.paymentThrough,
-        remarks: journal.remarks || "",
-        journalDate: isoToDateInput(journal.journalDate),
-      });
-    } else {
-      setForm({
-        branchId: "",
-        journalHeadId: "",
-        type: "",
-        amount: 0,
-        paymentMode: "OFFLINE",
-        paymentThrough: "CASH",
-        remarks: "",
-        journalDate: "",
-      });
-    }
+    const timer = window.setTimeout(() => {
+      if (journal && mode === "edit") {
+        const head = journalHeads.find((h) => h.id === journal.journalHeadId);
+        const direction = journal.direction || (head?.type === "INWARD" || head?.type === "OUTWARD" ? head.type : "");
+        setForm({
+          branchId: journal.branchId,
+          journalHeadId: journal.journalHeadId,
+          type: direction,
+          amount: Number(journal.amount) || 0,
+          paymentMode: journal.paymentThrough === "CASH" || journal.paymentThrough === "BANK_DEPOSIT" ? "OFFLINE" : journal.paymentMode,
+          paymentThrough: journal.paymentThrough,
+          remarks: journal.remarks || "",
+          journalDate: isoToDateInput(journal.journalDate),
+        });
+      } else {
+        setForm({ branchId: "", journalHeadId: "", type: "", amount: 0, paymentMode: "OFFLINE", paymentThrough: "CASH", remarks: "", journalDate: "" });
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [journal, mode, open, journalHeads]);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -698,8 +754,8 @@ function JournalFormModal({
         addToast(res.message || "Failed to save journal", "error");
         setLoading(false);
       }
-    } catch (err: any) {
-      addToast(err?.message || "Failed to save journal", "error");
+    } catch (err: unknown) {
+      addToast(err instanceof Error ? err.message : "Failed to save journal", "error");
       setLoading(false);
     }
   };

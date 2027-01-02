@@ -12,6 +12,7 @@ import {
 } from "../types/purchase-order";
 
 export interface PurchaseOrdersState {
+  listRequestId?: string;
   purchaseOrders: PurchaseOrder[];
   currentPurchaseOrder: PurchaseOrder | null;
   isLoading: boolean;
@@ -116,16 +117,19 @@ const purchaseOrdersSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchAllPurchaseOrders.pending, (state) => {
+      .addCase(fetchAllPurchaseOrders.pending, (state, action) => {
+        state.listRequestId = action.meta.requestId;
         state.isLoading = true;
         state.error = null;
       })
       .addCase(fetchAllPurchaseOrders.fulfilled, (state, action) => {
+        if (state.listRequestId !== action.meta.requestId) return;
         state.isLoading = false;
         state.purchaseOrders = action.payload.data || [];
         state.pagination = action.payload.meta || null;
       })
       .addCase(fetchAllPurchaseOrders.rejected, (state, action) => {
+        if (state.listRequestId !== action.meta.requestId) return;
         state.isLoading = false;
         state.error = action.payload || "Failed to fetch purchase orders";
       })

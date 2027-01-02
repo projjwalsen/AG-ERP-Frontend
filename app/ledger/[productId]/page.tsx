@@ -1,4 +1,5 @@
 "use client";
+import { dateRangeError } from "@/lib/form-validation";
 
 import * as React from "react";
 import {
@@ -143,6 +144,8 @@ function ProductLedgerDetailContent() {
 
   // Apply button: commit draft filters -> applied filters, then refetch.
   const applyFilters = () => {
+    const dateError = dateRangeError(startDate, endDate);
+    if (dateError) { addToast(dateError, "error"); return; }
     setAppliedBranchId(branchId);
     setAppliedStartDate(startDate);
     setAppliedEndDate(endDate);
@@ -160,6 +163,8 @@ function ProductLedgerDetailContent() {
   };
 
   const handleExport = async () => {
+    const dateError = dateRangeError(startDate, endDate);
+    if (dateError) { addToast(dateError, "error"); return; }
     if (!productId) return;
     setExporting(true);
     try {

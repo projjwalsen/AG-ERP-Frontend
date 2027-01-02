@@ -1,4 +1,5 @@
 "use client";
+import { dateRangeError, displayDate, isCalendarDate } from "@/lib/form-validation";
 
 import * as React from "react";
 import { usePathname } from "next/navigation";
@@ -97,7 +98,7 @@ function fieldCaption(input: HTMLInputElement) {
 }
 
 function dateInputs() {
-  return Array.from(document.querySelectorAll<HTMLInputElement>("input[type='date']")).filter((input) =>
+  return Array.from(document.querySelectorAll<HTMLInputElement>("input[data-calendar-date]")).filter((input) =>
     isShown(input)
   );
 }
@@ -125,7 +126,7 @@ function hasRangeMarker(start: HTMLInputElement, end: HTMLInputElement) {
   if (parent && parent === endWrap.parentElement) {
     const text = parent.textContent || "";
     if (/\bto\b/i.test(text) && START_HINT.test(startCaption + " " + endCaption) === false) {
-      const siblings = Array.from(parent.querySelectorAll("input[type='date']"));
+      const siblings = Array.from(parent.querySelectorAll("input[data-calendar-date]"));
       if (siblings.length === 2) return true;
     }
   }
@@ -146,7 +147,7 @@ function findDateRange(): DateRangeFields | null {
 
 function setNativeInputValue(input: HTMLInputElement, value: string) {
   const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
-  descriptor?.set?.call(input, value);
+  descriptor?.set?.call(input, input.dataset.calendarDate ? displayDate(value) : value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
@@ -162,7 +163,7 @@ async function applyDateValues(fields: DateRangeFields, start: string, end: stri
   // would lose the first change if both events fired before React re-renders, so
   // let the page commit one date before setting the other. When moving the period
   // forward past the current end date, set the end first so the range stays valid.
-  const endFirst = Boolean(start && fields.end.value && start > fields.end.value);
+  const endFirst = Boolean(start && fields.end.dataset.dateValue && start > fields.end.dataset.dateValue);
   if (endFirst) {
     setNativeInputValue(fields.end, end);
     await nextTick();
@@ -189,6 +190,7 @@ function findApplyButton(start: HTMLInputElement, end: HTMLInputElement) {
 
 function formatDisplayDate(value: string) {
   if (!value) return "—";
+  if (!isCalendarDate(value)) return value;
   const date = new Date(`${value}T00:00:00`);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleDateString("en-IN", {
@@ -241,8 +243,8 @@ export function PageShortcuts() {
       if (!range) return;
       lastF2Ref.current = now;
       rangeRef.current = range;
-      setStartDate(range.start.value);
-      setEndDate(range.end.value);
+      setStartDate(range.start.dataset.dateValue || "");
+      setEndDate(range.end.dataset.dateValue || "");
       setError("");
       setOpen(true);
     };
@@ -256,8 +258,8 @@ export function PageShortcuts() {
   }, []);
 
   const applyRange = async () => {
-    if (startDate && endDate && startDate > endDate) {
-      setError("Start date must be on or before the end date.");
+    if (dateRangeError(startDate, endDate)) {
+      setError(dateRangeError(startDate, endDate));
       return;
     }
     const stored = rangeRef.current;

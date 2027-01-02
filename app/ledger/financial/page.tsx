@@ -1,4 +1,5 @@
 "use client";
+import { dateRangeError } from "@/lib/form-validation";
 
 import * as React from "react";
 import {
@@ -209,6 +210,7 @@ function FinancialLedgerContent() {
   // ===== Company-ledger fetch =====
   const fetchCompany = React.useCallback(
     async (sd: string, ed: string, page: number) => {
+      if (dateRangeError(sd, ed)) return;
       try {
         await dispatch(
           fetchCompanyLedger({
@@ -306,6 +308,8 @@ function FinancialLedgerContent() {
   // Company-ledger export: streams the same data the user is currently
   // looking at (honours the startDate/endDate filters) as an .xlsx file.
   const handleCompanyExport = async () => {
+    const dateError = dateRangeError(draftStartDate, draftEndDate);
+    if (dateError) { addToast(dateError, "error"); return; }
     setExporting(true);
     try {
       const params = new URLSearchParams();
@@ -328,6 +332,8 @@ function FinancialLedgerContent() {
 
   // Apply: commit draft dates and return to the first result page.
   const applyCompanyFilters = () => {
+    const dateError = dateRangeError(draftStartDate, draftEndDate);
+    if (dateError) { addToast(dateError, "error"); return; }
     setCurrentPage(1);
     setStartDate(draftStartDate);
     setEndDate(draftEndDate);

@@ -14,6 +14,7 @@ import { fetchAllSales, approveSale, rejectSale } from "@/app/store/salesSlice";
 import { salesApi } from "@/app/services/sales.service";
 import { Sales } from "@/app/types/sales";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { saleBatchDisplay } from "@/lib/batch-display";
 import { hasModulePermission } from "@/lib/usePermissions";
 import { openBlobInNewTab } from "@/lib/openAttachment";
 import { InvoiceAdvanceNote } from "@/app/transactions/components/InvoiceAdvanceNote";
@@ -611,7 +612,7 @@ function PendingSalesContent() {
                       {!item.assetName && (
                       <div>
                         <p className="text-xs text-gray-500 uppercase">Batch No</p>
-                        <p className="font-mono font-medium">{item.batch?.batchNo || "-"}</p>
+                        <p className="font-mono font-medium" title={item.batch?.batchNo || undefined}>{saleBatchDisplay(item.batch?.batchNo)}</p>
                       </div>
                       )}
                       <div>

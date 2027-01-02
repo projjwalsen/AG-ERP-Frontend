@@ -1,4 +1,5 @@
 "use client";
+import { dateRangeError } from "@/lib/form-validation";
 
 import * as React from "react";
 import {
@@ -102,6 +103,7 @@ export default function SystemGSTR1ReportPage() {
   }, []);
 
   const load = React.useCallback(() => {
+    if (dateRangeError(filters.startDate, filters.endDate)) return;
     setIsLoading(true);
     setError(null);
     reportApi.getGSTR1Report({

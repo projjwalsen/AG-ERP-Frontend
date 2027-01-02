@@ -1,4 +1,5 @@
 // Sales Types - matches backend API contract
+import type { RegisterSummary } from "./register-summary";
 
 import type { ApplicableAdvancePreview } from "./transaction";
 
@@ -99,6 +100,10 @@ export interface Sales {
   branchId: string;
   branch?: SalesBranch;
   items: SalesItem[];
+  subTotalAmount?: string | number;
+  subtotalAmount?: string | number;
+  totalGSTAmount?: string | number;
+  grandTotal?: string | number;
   status: SalesStatus;
   advanceAdjustment?: ApplicableAdvancePreview | null;
   isTdsApplicable?: boolean | null;
@@ -158,6 +163,7 @@ export interface PaginationMeta {
 export interface SalesListResponse {
   data: Sales[];
   meta: PaginationMeta;
+  summary: RegisterSummary;
 }
 
 export interface SalesResponse {

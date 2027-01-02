@@ -12,6 +12,7 @@ import {
 } from "../types/sales-order";
 
 export interface SalesOrdersState {
+  listRequestId?: string;
   salesOrders: SalesOrder[];
   currentSalesOrder: SalesOrder | null;
   isLoading: boolean;
@@ -116,16 +117,19 @@ const salesOrdersSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchAllSalesOrders.pending, (state) => {
+      .addCase(fetchAllSalesOrders.pending, (state, action) => {
+        state.listRequestId = action.meta.requestId;
         state.isLoading = true;
         state.error = null;
       })
       .addCase(fetchAllSalesOrders.fulfilled, (state, action) => {
+        if (state.listRequestId !== action.meta.requestId) return;
         state.isLoading = false;
         state.salesOrders = action.payload.data || [];
         state.pagination = action.payload.meta || null;
       })
       .addCase(fetchAllSalesOrders.rejected, (state, action) => {
+        if (state.listRequestId !== action.meta.requestId) return;
         state.isLoading = false;
         state.error = action.payload || "Failed to fetch sales orders";
       })

@@ -1,6 +1,7 @@
 // Purchase Types - matches backend API contract
 
 import type { ApplicableAdvancePreview } from "./transaction";
+import type { RegisterSummary } from "./register-summary";
 
 export type PurchaseStatus = "PENDING" | "APPROVED" | "REJECTED";
 export type ProductUnit = "KG" | "LTR" | "MT" | "NOS";
@@ -130,6 +131,7 @@ export interface PaginationMeta {
 export interface PurchasesListResponse {
   data: Purchase[];
   meta: PaginationMeta;
+  summary: RegisterSummary;
 }
 
 export interface PurchaseResponse {
