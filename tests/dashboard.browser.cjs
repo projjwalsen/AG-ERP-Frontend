@@ -20,12 +20,14 @@ async function dashboardFixture(browser,access='ALL'){
    filters:{period,branchId,startDate:dates[0],endDate:dates[1],timeZone:'Asia/Kolkata'},filterOptions:{periods,branches:allowed,allowAllBranches:access==='ALL'},
    metricScopes:{revenue:'PERIOD',purchases:'PERIOD',sales:'PERIOD',recentTransactions:'PERIOD',branchMonthlyRevenue:'PERIOD',monthlyTrends:'PERIOD',inventoryValues:'CURRENT',outstanding:'PERIOD',stockDistribution:'CURRENT',users:'CURRENT'},
    monthlyTrends:{revenue:[{month:'2026-07',amount:amount+1}],purchases:[{month:'2026-07',amount:amount+2}],sales:[{month:'2026-07',amount:amount+3}]},
+   trendGranularity:period==='TODAY'?'DAY':'MONTH',
+   dailyTrends:{revenue:[{date:dates[1]||'2026-12-31',amount:amount+1}],purchases:[{date:dates[1]||'2026-12-31',amount:amount+2}],sales:[{date:dates[1]||'2026-12-31',amount:amount+3}]},
    registerFilters:{branchId,fromDate:dates[0],toDate:dates[1],status:'APPROVED',dateField:'invoiceDate'},
    branchMonthlyRevenue:chartBranches.map(b=>({branchId:b.id,branchName:b.name,monthlyRevenue:[{month:'Jul',year:2026,revenue:amount+10}]})),
    stockDistribution:{healthy:branchBase/100,low:1,critical:0},
    recentTransactions:[{transactionNo:`TX-${period}-${branchLabel}`,agency:`${period} ${branchLabel} customer`,branch:branchLabel,amount:amount+1,direction:'INWARD',paymentMode:'NEFT',transactionDate:'2026-12-30T18:30:00.000Z',createdAt:'2001-01-01T00:00:00.000Z'}]};
-  const {summary,monthlyTrends,filters,metricScopes,registerFilters}=data;const s=q.section;
-  const body=!s?data:{filters,metricScopes,registerFilters,...(s in summary?{summary:{[s]:summary[s]},...(s in monthlyTrends&&{monthlyTrends:{[s]:monthlyTrends[s]}})}:{[s]:data[s]})};
+  const {summary,monthlyTrends,dailyTrends,filters,metricScopes,registerFilters}=data;const s=q.section;
+  const body=!s?data:{filters,metricScopes,registerFilters,trendGranularity:data.trendGranularity,...(s in summary?{summary:{[s]:summary[s]},...(s in monthlyTrends&&{monthlyTrends:{[s]:monthlyTrends[s]}}),...(s in dailyTrends&&{dailyTrends:{[s]:dailyTrends[s]}})}:{[s]:data[s]})};
   await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({success:true,data:body})}).catch(()=>{});
  });
  return{...f,settings};
@@ -38,9 +40,9 @@ async function progressive(browser){
  settings.sectionDelay={sales:700,purchases:1500,outstanding:4000};settings.failSections=['stockDistribution'];
  await page.goto(base+'/dashboard');
  await page.getByText('Revenue Overview',{exact:true}).waitFor();await page.getByText('ALL ALL customer',{exact:true}).waitFor();
- assert.equal(await card('purchases').count(),1);assert.equal(await card('account payable').count(),1);
+ assert.equal(await card('purchases').count(),1);assert.equal(await card('outstanding').count(),1);
  await page.getByText('Sales Overview',{exact:true}).waitFor();assert.equal(await card('purchases').count(),1,'sales finished first, so it shows before purchases');
- await page.getByText('Purchases Overview',{exact:true}).waitFor();assert.equal(await card('account receivable').count(),1,'slow balances must not hold back other cards');
+ await page.getByText('Purchases Overview',{exact:true}).waitFor();assert.equal(await card('outstanding').count(),1,'slow balances must not hold back other cards');
  assert.equal(await page.getByRole('alert').filter({hasText:'Dashboard unavailable'}).count(),0);
  await page.getByText('Account Payable',{exact:true}).waitFor();assert.equal(await page.getByText('Account Receivable',{exact:true}).count(),1);
  const before=requests.length;settings.failSections=[];await page.getByRole('button',{name:'Retry stock availability',exact:true}).click();
@@ -64,12 +66,17 @@ async function main(){
  assert.equal(await from.inputValue(),'');
  assert.equal(await to.inputValue(),'');
  assert.equal(requests.some(r=>r.path==='/api/branches/selection'),false,'dashboard queried separate branch endpoint');
- assert.equal(await page.getByText('Current',{exact:true}).count(),2);
+ assert.equal(await page.getByText('Current',{exact:true}).count(),3);
  assert.equal(await page.getByText('Account Receivable',{exact:true}).count(),1);assert.equal(await page.getByText('Account Payable',{exact:true}).count(),1);
+ const arLink=page.getByRole('link',{name:'Open Account Receivable report'});const apLink=page.getByRole('link',{name:'Open Account Payable report'});
+ for(const link of [arLink,apLink]){const url=new URL(await link.getAttribute('href'),base);assert.equal(url.searchParams.get('startDate'),ranges.ALL[0]);assert.equal(url.searchParams.get('period'),'ALL');assert.equal(url.searchParams.has('branchId'),false);}
+ assert.equal(new URL(await apLink.getAttribute('href'),base).searchParams.get('type'),'AP');assert.equal(new URL(await arLink.getAttribute('href'),base).searchParams.get('type'),'AR');
  assert.equal(await page.getByLabel('Active users count').getByText('3',{exact:true}).count(),1);
  assert.match(await page.locator('time').innerText(),/31 Dec 2026/);assert.ok(!(await page.locator('time').innerText()).includes('2001'));
  for(const {id}of periods.filter(p=>p.id!=='CUSTOM'&&p.id!=='LAST_3_MONTHS')){
   await period.selectOption(id);await rendered(page,`${id} ALL customer`);
+  if(id==='TODAY') assert.equal(await page.getByLabel('Revenue daily trend').count(),1,'short dashboard ranges must use backend daily trends');
+  if(id==='LAST_FINANCIAL_YEAR') {const href=new URL(await page.getByRole('link',{name:'Open Account Payable report'}).getAttribute('href'),base);assert.equal(href.searchParams.get('startDate'),'2025-04-01');assert.equal(href.searchParams.get('endDate'),'2026-03-31');}
   const q=calls().at(-1).query;assert.equal(q.period,id);assert.equal(q.startDate,undefined);assert.equal(q.endDate,undefined);
   const caption=await page.locator('[data-dashboard-applied-range]').innerText();
   assert.equal(await from.evaluate(el=>el.disabled&&el.readOnly),true);assert.equal(await to.evaluate(el=>el.disabled&&el.readOnly),true);
@@ -131,7 +138,7 @@ async function main(){
  assert.deepEqual(r.errors,[]);await r.context.close();console.log('PASS restricted assigned branch, period switch and scoped reset');
  const e=await dashboardFixture(browser);e.settings.fail=true;await e.page.goto(base+'/dashboard');await e.page.getByRole('alert').filter({hasText:'Dashboard unavailable'}).waitFor();
  const count=e.requests.filter(r=>r.path==='/api/dashboard/kpi').length;await e.page.getByRole('combobox',{name:'Period',exact:true}).selectOption('TODAY');
- await eventually(()=>e.requests.filter(r=>r.path==='/api/dashboard/kpi').length>count,'cannot change period after first error');e.settings.fail=false;await e.page.getByRole('button',{name:'Retry',exact:true}).click();await rendered(e.page,'TODAY ALL customer');await e.context.close();console.log('PASS first-load error retains usable controls and retry');
+ await eventually(()=>e.requests.filter(r=>r.path==='/api/dashboard/kpi').length>count,'cannot change period after first error');await e.page.getByRole('alert').filter({hasText:'Dashboard unavailable'}).waitFor();e.settings.fail=false;await e.page.getByRole('button',{name:'Retry',exact:true}).click();await rendered(e.page,'TODAY ALL customer');await e.context.close();console.log('PASS first-load error retains usable controls and retry');
  }finally{await browser.close();}
 }
 module.exports={dashboardFixture};

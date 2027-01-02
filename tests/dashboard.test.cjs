@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 require('./register-typescript.cjs');
 const test=require('node:test');const assert=require('node:assert/strict');
-const {dashboardQuery,dashboardDisplayRange,customDashboardRangeError,allowedDashboardBranch,dashboardRangeCaption,dashboardRegisterHref,dashboardRevenueHref,dashboardTransactionDate,dashboardRevenuePoints,DASHBOARD_PERIODS}=require('../lib/dashboard-filters.ts');
+const {dashboardQuery,dashboardDisplayRange,customDashboardRangeError,allowedDashboardBranch,dashboardRangeCaption,dashboardRegisterHref,dashboardRevenueHref,dashboardOutstandingHref,dashboardTransactionDate,dashboardRevenuePoints,DASHBOARD_PERIODS}=require('../lib/dashboard-filters.ts');
 const A='11111111-1111-4111-8111-111111111111';const B='22222222-2222-4222-8222-222222222222';
 const options={periods:DASHBOARD_PERIODS,branches:[{id:A,name:'Alpha'},{id:B,name:'Beta'}],allowAllBranches:true};
 const data={filters:{period:'ALL',branchId:null,startDate:null,endDate:null,timeZone:'Asia/Kolkata'},filterOptions:options,metricScopes:{inventoryValues:'CURRENT'},registerFilters:{status:'APPROVED',dateField:'invoiceDate',branchId:null,fromDate:null,toDate:null},summary:{revenue:10,purchases:20,sales:30,inventoryValues:40,outstanding:{receivable:25,payable:15},users:6},branchMonthlyRevenue:[],stockDistribution:{healthy:1,low:2,critical:3},recentTransactions:[]};
@@ -53,6 +53,12 @@ test('revenue drilldown links preserve branch and resolved date bounds for every
  const url=new URL(href,'http://localhost');
  assert.equal(url.pathname,'/dashboard/revenue');assert.equal(url.searchParams.get('period'),'ALL');
  assert.equal(url.searchParams.get('branchId'),A);assert.equal(url.searchParams.get('fromDate'),'2025-04-01');assert.equal(url.searchParams.get('toDate'),'2026-12-31');
+});
+
+test('AR/AP dashboard links preserve the selected branch and resolved period bounds',()=>{
+ const filters={period:'LAST_FINANCIAL_YEAR',branchId:A,startDate:'2025-04-01',endDate:'2026-03-31',timeZone:'Asia/Kolkata'};
+ for(const type of ['AR','AP']){const url=new URL(dashboardOutstandingHref(filters,type),'http://frontend.test');assert.equal(url.searchParams.get('type'),type);assert.equal(url.searchParams.get('branchId'),A);assert.equal(url.searchParams.get('startDate'),'2025-04-01');assert.equal(url.searchParams.get('endDate'),'2026-03-31');}
+ const all=new URL(dashboardOutstandingHref({...filters,period:'ALL',branchId:null,startDate:null,endDate:null},'AP'),'http://frontend.test');assert.equal(all.searchParams.get('period'),'ALL');assert.equal(all.searchParams.has('branchId'),false);assert.equal(all.searchParams.has('startDate'),false);assert.equal(all.searchParams.has('endDate'),false);
 });
 
 test('monthly series aggregate and sort backend IST months without client date filtering',()=>{
