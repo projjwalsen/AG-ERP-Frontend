@@ -1,5 +1,5 @@
 "use client";
-import { dateRangeError } from "@/lib/form-validation";
+import { dateRangeError, isCalendarDate } from "@/lib/form-validation";
 import { Input } from "@/components/ui/input";
 
 import * as React from "react";
@@ -13,7 +13,7 @@ import { branchApi } from "@/app/services/branch.service";
 import { reportApi } from "@/app/services/report.service";
 import { OutstandingAgingRow, OutstandingBackendType, OutstandingLedgerRow, OutstandingReportResponse } from "@/app/types/report";
 import { cn, formatCurrency } from "@/lib/utils";
-import { ReportBranchSelect, useReportBranchSelection } from "@/components/reports/report-branch-select";
+import { ALL_REPORT_BRANCHES, ReportBranchSelect, useReportBranchSelection } from "@/components/reports/report-branch-select";
 
 type ReportType = "AR" | "AP";
 type ViewMode = "ledger" | "aging";
@@ -31,17 +31,18 @@ export default function SystemOutstandingReportPage() {
 function OutstandingReportContent() {
   const { addToast } = useToast();
   const searchParams = useSearchParams();
-  const { branches, selectedBranch, setSelectedBranch } = useReportBranchSelection();
+  const reportAllBranches = searchParams.get("period") === "ALL" && !searchParams.get("branchId");
+  const { branches, selectedBranch, setSelectedBranch } = useReportBranchSelection(searchParams.get("branchId") || undefined, reportAllBranches);
   const [type, setType] = React.useState<ReportType>(() => searchParams.get("type")?.toUpperCase() === "AP" ? "AP" : "AR");
-  const [startDate, setStartDate] = React.useState(DEFAULT_START_DATE);
-  const [endDate, setEndDate] = React.useState(DEFAULT_END_DATE);
+  const [startDate, setStartDate] = React.useState(() => searchParams.get("period") === "ALL" ? "" : isCalendarDate(searchParams.get("startDate")) ? searchParams.get("startDate")! : DEFAULT_START_DATE);
+  const [endDate, setEndDate] = React.useState(() => searchParams.get("period") === "ALL" ? "" : isCalendarDate(searchParams.get("endDate")) ? searchParams.get("endDate")! : DEFAULT_END_DATE);
   const [view, setView] = React.useState<ViewMode>("ledger");
   const [data, setData] = React.useState<OutstandingReportResponse | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [branchIdByName, setBranchIdByName] = React.useState<Record<string, string>>({});
   const [branchReady, setBranchReady] = React.useState(false);
-  const branchId = branchIdByName[selectedBranch];
+  const branchId = selectedBranch === ALL_REPORT_BRANCHES ? undefined : branchIdByName[selectedBranch];
   const datesInvalid = Boolean(dateRangeError(startDate, endDate));
 
   React.useEffect(() => {
@@ -61,7 +62,7 @@ function OutstandingReportContent() {
   }, []);
 
   const load = React.useCallback(async () => {
-    if (!startDate || !endDate || dateRangeError(startDate, endDate)) {
+    if (dateRangeError(startDate, endDate)) {
       setLoading(false);
       return;
     }
@@ -69,8 +70,8 @@ function OutstandingReportContent() {
     try {
       const response = await reportApi.getOutstandingReport({
         type: backendType(type),
-        startDate,
-        endDate,
+        ...(startDate ? { startDate } : {}),
+        ...(endDate ? { endDate } : {}),
         ...(branchId ? { branchId } : {}),
       });
       if (!response.success || !response.data) throw new Error(response.message || "Failed to load outstanding report");

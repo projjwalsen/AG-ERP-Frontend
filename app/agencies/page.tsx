@@ -35,7 +35,9 @@ import { metaApi } from "@/app/services/meta.service";
 import { hasModulePermission } from "@/lib/usePermissions";
 import { downloadFile } from "@/lib/download";
 import { mobileNumberError } from "@/lib/validation";
-import { Agency } from "@/app/types/agency";
+import type { Agency, AgencyAddress } from "@/app/types/agency";
+import { AgencyAddressFields } from "@/components/agency-addresses";
+import { agencyAddressesError, formatAgencyAddress } from "@/lib/agency-address";
 import { branchApi } from "@/app/services/branch.service";
 import type { Branch } from "@/app/types/branch";
 import { AssignedBranchNames, BranchFilter, BranchPicker } from "@/components/branch-picker";
@@ -825,6 +827,7 @@ function EditAgencyModal({
   const [loading, setLoading] = React.useState(false);
   const [showConfirm, setShowConfirm] = React.useState(false);
   const [gstinError, setGstinError] = React.useState("");
+  const [mobileError, setMobileError] = React.useState("");
   const [states, setStates] = React.useState<{ name: string; isoCode: string; stateCode: string }[]>([]);
   const [form, setForm] = React.useState<UpdateAgencyPayload>({});
   const [branches, setBranches] = React.useState<Branch[]>([]);
@@ -834,6 +837,7 @@ function EditAgencyModal({
     creditTermsFromAgency(agency)
   );
   const [creditErrors, setCreditErrors] = React.useState<CreditTermsErrors>({});
+  const [addresses, setAddresses] = React.useState<AgencyAddress[]>([]);
 
   React.useEffect(() => {
     fetchStates();
@@ -862,9 +866,11 @@ function EditAgencyModal({
       isTcsApplicable: agency.isTcsApplicable === true,
     });
     setSelectedBranchId(agency.branches?.[0]?.branchId || "");
+    setAddresses(agency.addresses ?? []);
     setCredit(creditTermsFromAgency(agency));
     setCreditErrors({});
     setGstinError("");
+    setMobileError("");
     setShowConfirm(false);
     setLoading(false);
   }, [agency, open]);
@@ -896,9 +902,12 @@ function EditAgencyModal({
     }
     const mobileError = mobileNumberError(form.mobileNumber);
     if (mobileError) {
+      setMobileError(mobileError);
       addToast(mobileError, "error");
+      document.getElementById("edit-mobileNumber")?.focus();
       return;
     }
+    setMobileError("");
     const nextGstinError = validateGstin(form.gstin);
     if (nextGstinError) {
       setGstinError(nextGstinError);
@@ -907,6 +916,11 @@ function EditAgencyModal({
       return;
     }
     setGstinError("");
+    const addressError = agencyAddressesError(addresses);
+    if (addressError) {
+      addToast(addressError, "error");
+      return;
+    }
     const nextCreditErrors = validateCreditTerms(credit);
     setCreditErrors(nextCreditErrors);
     if (rejectCreditTerms(nextCreditErrors)) return;
@@ -957,6 +971,7 @@ function EditAgencyModal({
         ...applyGstinForSave(form, form.gstin, agency.gstin),
         ...creditTermsPayload(credit),
         branches: [{ branchId: selectedBranchId }],
+        addresses,
       });
       if (response.success) {
         addToast("Agency updated successfully", "success");
@@ -1106,8 +1121,14 @@ function EditAgencyModal({
               <Input
                 id="edit-mobileNumber"
                 value={form.mobileNumber || ""}
-                onChange={(e) => setForm({ ...form, mobileNumber: e.target.value.replace(/\D/g, "").slice(0, 10) })}
-                maxLength={10}
+                onChange={(e) => {
+                  const mobileNumber = e.target.value;
+                  setForm((previous) => ({ ...previous, mobileNumber }));
+                  if (mobileError) setMobileError(mobileNumberError(mobileNumber));
+                }}
+                onBlur={(e) => setMobileError(mobileNumberError(e.target.value))}
+                error={mobileError || undefined}
+                aria-invalid={Boolean(mobileError)}
                 placeholder="9876543210"
               />
             </div>
@@ -1173,6 +1194,14 @@ function EditAgencyModal({
               />
             </div>
           </div>
+
+          <AgencyAddressFields
+            idPrefix="edit-agency"
+            value={addresses}
+            onChange={setAddresses}
+            states={states}
+            disabled={loading}
+          />
 
           <BranchPicker
             id="edit-agency-branches"
@@ -1333,6 +1362,24 @@ function ViewAgencyModal({
               {agency.city && agency.state && <>{agency.city}, {agency.state} {agency.pinCode}</>}
             </p>
           </div>
+
+          {Boolean(agency.addresses?.length) && (
+            <div>
+              <p className="text-xs text-gray-500 uppercase">Billing and shipping addresses</p>
+              <ul className="mt-1 space-y-2 text-sm text-gray-700">
+                {agency.addresses?.map((address) => (
+                  <li key={address.id}>
+                    <span className="font-medium">
+                      {address.label || "Address"} (
+                      {address.type === "BOTH" ? "billing and shipping" : address.type.toLowerCase()})
+                    </span>
+                    <br />
+                    {formatAgencyAddress(address)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <div>
             <p className="text-xs text-gray-500 uppercase mb-2">Assigned Branches ({agency.branches?.length || 0})</p>

@@ -19,10 +19,11 @@ import { Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
 import { DashboardFilters, type DashboardFilterValue } from "@/components/dashboard/DashboardFilters";
 import { DashboardTrendCard } from "@/components/dashboard/DashboardTrendCard";
 import { Skeleton } from "@/components/ui/skeleton";
-import { dashboardRangeCaption, dashboardRegisterHref, dashboardRevenueHref, dashboardTransactionDate } from "@/lib/dashboard-filters";
+import { dashboardOutstandingHref, dashboardRangeCaption, dashboardRegisterHref, dashboardRevenueHref, dashboardTransactionDate } from "@/lib/dashboard-filters";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
 import { fetchDashboardKPI, retryDashboardSection } from "@/app/store/dashboardSlice";
 import type {
+  DashboardAppliedFilters,
   DashboardSection,
   RecentKpiTransaction,
 } from "@/app/types/dashboard";
@@ -66,6 +67,27 @@ function StatsCard({ title, value, icon: Icon, color, scope, href, caption }: {
     </motion.div>
   );
   return href ? <Link href={href} prefetch={false} aria-label={`View ${title.toLowerCase()} register`} className="block min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{content}</Link> : content;
+}
+
+function OutstandingCard({ receivable, payable, filters }: { receivable: number; payable: number; filters: DashboardAppliedFilters }) {
+  return <Card className="min-h-[112px] border-gray-200 shadow-sm">
+    <CardContent className="p-4">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Outstanding</p>
+        <AlertCircle className="h-4 w-4 text-red-600" aria-hidden="true" />
+      </div>
+      <div className="mt-3 grid grid-cols-2 divide-x divide-gray-200">
+        <Link href={dashboardOutstandingHref(filters, "AR")} prefetch={false} aria-label="Open Account Receivable report" className="rounded-l-md pr-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">Account Receivable</p>
+          <p className="mt-1 break-all text-base font-bold text-gray-900">{formatCurrency(receivable)}</p>
+        </Link>
+        <Link href={dashboardOutstandingHref(filters, "AP")} prefetch={false} aria-label="Open Account Payable report" className="rounded-r-md pl-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">Account Payable</p>
+          <p className="mt-1 break-all text-base font-bold text-gray-900">{formatCurrency(payable)}</p>
+        </Link>
+      </div>
+    </CardContent>
+  </Card>;
 }
 
 /** Holds a card's place until its own data arrives, or offers a retry if only that card failed. */
@@ -196,6 +218,7 @@ function DashboardContent() {
         <div aria-label="Active users count" className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 shadow-sm">
           <Users className="h-4 w-4 text-blue-600" aria-hidden="true" />
           <span className="text-xs font-medium text-gray-600">Users</span>
+          <Badge variant="outline" className="text-[10px]">Current</Badge>
           {isReadyNumber(summary?.users) ? <span className="text-sm font-bold tabular-nums text-gray-900">{summary.users}</span> : placeholder("users").error ? <button type="button" aria-label="Retry users" title={placeholder("users").error} onClick={placeholder("users").onRetry} className="text-xs font-medium text-red-700 underline">Retry</button> : <Skeleton className="h-5 w-8 rounded" />}
         </div>
       </div>
@@ -205,13 +228,13 @@ function DashboardContent() {
         <Button type="button" variant="outline" onClick={() => setRetry((value) => value + 1)}>Retry</Button>
       </CardContent></Card> : <>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
-        {kpi?.registerFilters && isReadyNumber(summary?.revenue) && Array.isArray(kpi.monthlyTrends?.revenue) ? <motion.div variants={itemVariants} className="min-w-0"><DashboardTrendCard title="Revenue" points={kpi.monthlyTrends.revenue} total={summary.revenue} color="#2563eb" gradient="#3b82f6" href={dashboardRevenueHref(kpi.filters)} /></motion.div> : <CardPlaceholder label="revenue" className="h-[270px]" {...placeholder("revenue")} />}
-        {kpi?.registerFilters && isReadyNumber(summary?.purchases) && Array.isArray(kpi.monthlyTrends?.purchases) ? <motion.div variants={itemVariants} className="min-w-0"><DashboardTrendCard title="Purchases" points={kpi.monthlyTrends.purchases} total={summary.purchases} color="#d97706" gradient="#f59e0b" href={dashboardRegisterHref(kpi.registerFilters, "purchase")} /></motion.div> : <CardPlaceholder label="purchases" className="h-[270px]" {...placeholder("purchases")} />}
-        {kpi?.registerFilters && isReadyNumber(summary?.sales) && Array.isArray(kpi.monthlyTrends?.sales) ? <motion.div variants={itemVariants} className="min-w-0"><DashboardTrendCard title="Sales" points={kpi.monthlyTrends.sales} total={summary.sales} color="#7c3aed" gradient="#8b5cf6" href={dashboardRegisterHref(kpi.registerFilters, "sales")} /></motion.div> : <CardPlaceholder label="sales" className="h-[270px]" {...placeholder("sales")} />}
+        {kpi?.registerFilters && isReadyNumber(summary?.revenue) && (kpi.trendGranularity === "DAY" ? Array.isArray(kpi.dailyTrends?.revenue) : Array.isArray(kpi.monthlyTrends?.revenue)) ? <motion.div variants={itemVariants} className="min-w-0"><DashboardTrendCard title="Revenue" points={kpi.monthlyTrends?.revenue ?? []} dailyPoints={kpi.dailyTrends?.revenue ?? []} granularity={kpi.trendGranularity ?? "MONTH"} total={summary.revenue} color="#2563eb" gradient="#3b82f6" href={dashboardRevenueHref(kpi.filters)} /></motion.div> : <CardPlaceholder label="revenue" className="h-[270px]" {...placeholder("revenue")} />}
+        {kpi?.registerFilters && isReadyNumber(summary?.purchases) && (kpi.trendGranularity === "DAY" ? Array.isArray(kpi.dailyTrends?.purchases) : Array.isArray(kpi.monthlyTrends?.purchases)) ? <motion.div variants={itemVariants} className="min-w-0"><DashboardTrendCard title="Purchases" points={kpi.monthlyTrends?.purchases ?? []} dailyPoints={kpi.dailyTrends?.purchases ?? []} granularity={kpi.trendGranularity ?? "MONTH"} total={summary.purchases} color="#d97706" gradient="#f59e0b" href={dashboardRegisterHref(kpi.registerFilters, "purchase")} /></motion.div> : <CardPlaceholder label="purchases" className="h-[270px]" {...placeholder("purchases")} />}
+        {kpi?.registerFilters && isReadyNumber(summary?.sales) && (kpi.trendGranularity === "DAY" ? Array.isArray(kpi.dailyTrends?.sales) : Array.isArray(kpi.monthlyTrends?.sales)) ? <motion.div variants={itemVariants} className="min-w-0"><DashboardTrendCard title="Sales" points={kpi.monthlyTrends?.sales ?? []} dailyPoints={kpi.dailyTrends?.sales ?? []} granularity={kpi.trendGranularity ?? "MONTH"} total={summary.sales} color="#7c3aed" gradient="#8b5cf6" href={dashboardRegisterHref(kpi.registerFilters, "sales")} /></motion.div> : <CardPlaceholder label="sales" className="h-[270px]" {...placeholder("sales")} />}
       </div>
 
       {/* Current snapshot cards */}
-      <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
         {kpi && isReadyNumber(summary?.inventoryValues) ? <StatsCard
           scope={kpi.metricScopes?.inventoryValues}
           title="Inventory Value"
@@ -220,22 +243,7 @@ function DashboardContent() {
           color="amber"
           href="/inventory-management"
         /> : <CardPlaceholder label="inventory value" className="h-28" {...placeholder("inventoryValues")} />}
-        {kpi && isReadyNumber(summary?.outstanding?.receivable) ? <StatsCard
-          scope={kpi.metricScopes?.outstanding}
-          title="Account Receivable"
-          value={formatCurrency(summary?.outstanding?.receivable ?? 0)}
-          icon={AlertCircle}
-          color="red"
-          href="/reports/outstanding"
-        /> : <CardPlaceholder label="account receivable" className="h-28" {...placeholder("outstanding")} />}
-        {kpi && isReadyNumber(summary?.outstanding?.payable) ? <StatsCard
-          scope={kpi.metricScopes?.outstanding}
-          title="Account Payable"
-          value={formatCurrency(summary?.outstanding?.payable ?? 0)}
-          icon={CreditCard}
-          color="blue"
-          href="/reports/outstanding?type=AP"
-        /> : <CardPlaceholder label="account payable" className="h-28" {...placeholder("outstanding")} />}
+        {kpi?.filters && isReadyNumber(summary?.outstanding?.receivable) && isReadyNumber(summary?.outstanding?.payable) ? <OutstandingCard receivable={summary.outstanding.receivable} payable={summary.outstanding.payable} filters={kpi.filters} /> : <CardPlaceholder label="outstanding" className="h-28" {...placeholder("outstanding")} />}
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">

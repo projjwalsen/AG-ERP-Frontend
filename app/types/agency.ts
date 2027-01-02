@@ -10,6 +10,21 @@ export interface AgencyBranch {
   };
 }
 
+export type AgencyAddressType = "BILLING" | "SHIPPING" | "BOTH";
+
+/** An extra address of an agency, besides the main one on the agency itself. */
+export interface AgencyAddress {
+  id?: string;
+  type: AgencyAddressType;
+  label?: string | null;
+  addressLine1: string;
+  addressLine2?: string | null;
+  city?: string | null;
+  state?: string | null;
+  stateCode?: string | null;
+  pinCode?: string | null;
+}
+
 export interface Agency {
   id: string;
   name: string;
@@ -34,6 +49,7 @@ export interface Agency {
   creditLimit?: number | string | null;
   isActive: boolean;
   branches?: AgencyBranch[];
+  addresses?: AgencyAddress[];
   createdAt?: string;
   updatedAt?: string;
   // Read-only. Returned after save. Do not send on create or update.

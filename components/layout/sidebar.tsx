@@ -10,7 +10,7 @@ import {
   ChevronDown, LogOut, User, CreditCard,
   ChevronRight, BookOpen, Wallet, BarChart3, AlertTriangle, Receipt,
   Calculator, Factory, ClipboardList, ArrowLeftRight, Scale, Upload,
-  Layers, FolderPlus, Moon, Sun,
+  Layers, FolderPlus, Moon, Ruler, Sun,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -220,6 +220,7 @@ const buildSidebarItems = (): SidebarItem[] => [
   { title: "Access Control", href: "/access-control", icon: Shield },
   { title: "Agency Management", href: "/agencies", icon: Briefcase },
   { title: "Product Management", href: "/inventory", icon: Package },
+  { title: "Unit Master", href: "/units", icon: Ruler },
   {
     title: "Manufacturing",
     href: "/manufacturing",

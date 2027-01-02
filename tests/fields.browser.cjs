@@ -18,11 +18,16 @@ async function main(){
  try{
  const f=await fixture(browser);const {page,requests,settings}=f;
  await page.goto(base+'/inventory/new');
+ assert.equal(await page.locator('input[data-density]').inputValue(),'1');assert.equal(await page.locator('#applicableGST').inputValue(),'18');
  await selectBranch(page);await page.locator('#name').fill('Created Oil');await page.locator('#sellPricePerUnit').fill('100');
- await checkDensity(page,page.locator('input[data-density]'),page.getByRole('button',{name:'Create Product',exact:true}));
  await page.getByRole('button',{name:'Create Product',exact:true}).click();await page.getByRole('button',{name:'Yes, Create',exact:true}).click();
- await eventually(()=>requests.some(r=>r.path==='/api/products/create'),'optional blank product not submitted');
- assert.equal(JSON.parse(requests.findLast(r=>r.path==='/api/products/create').body).density,undefined);
+ await eventually(()=>requests.some(r=>r.path==='/api/products/create'),'default product not submitted');
+ let payload=JSON.parse(requests.findLast(r=>r.path==='/api/products/create').body);assert.equal(payload.density,1);assert.equal(payload.applicableGST,18);
+ await page.goto(base+'/inventory/new');await selectBranch(page);await page.locator('#name').fill('Created Oil without overrides');await page.locator('#sellPricePerUnit').fill('100');
+ await checkDensity(page,page.locator('input[data-density]'),page.getByRole('button',{name:'Create Product',exact:true}));await page.locator('#applicableGST').fill('');
+ await page.getByRole('button',{name:'Create Product',exact:true}).click();await page.getByRole('button',{name:'Yes, Create',exact:true}).click();
+ await eventually(()=>requests.filter(r=>r.path==='/api/products/create').length===2,'cleared product fields not submitted');
+ payload=JSON.parse(requests.findLast(r=>r.path==='/api/products/create').body);assert.equal(payload.density,undefined);assert.equal(payload.applicableGST,undefined);
  await page.goto(base+'/inventory/new');await selectBranch(page);await page.locator('#name').fill('Created Oil');await page.locator('#sellPricePerUnit').fill('100');await page.locator('input[data-density]').fill('0.8765');
  settings.productError=1;await page.getByRole('button',{name:'Create Product',exact:true}).click();await page.getByRole('button',{name:'Yes, Create',exact:true}).click();
  await page.getByRole('alert').filter({hasText:'Backend density validation failed'}).first().waitFor();
@@ -32,7 +37,7 @@ async function main(){
  await checkDensity(page,page.locator('input[data-density]'),page.getByRole('button',{name:'Save Changes',exact:true}));
  await page.getByRole('button',{name:'Save Changes',exact:true}).click();await eventually(()=>requests.some(r=>r.path==='/api/products/update/product-1'),'edit not submitted');
  assert.equal(JSON.parse(requests.findLast(r=>r.path==='/api/products/update/product-1').body).density,undefined);
- console.log('PASS product create/edit typed and pasted density, finite precision, optional omission, numeric payload and inline HTTP 400');
+ console.log('PASS product create defaults, cleared density/GST omission, create/edit density precision, numeric payload and inline HTTP 400');
  for(const [path,id]of [['/purchase-sales/new','lrDate'],['/purchase-sales/new-sale','billOfEntryDate']]){
   await page.goto(base+path);const input=page.locator('#'+id);await input.waitFor();
   await input.fill('');await input.pressSequentially('31/04/2025');await input.blur();assert.equal(await input.inputValue(),'31/04/2025');assert.equal(await input.evaluate(n=>n.validity.valid),false);

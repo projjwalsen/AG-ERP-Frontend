@@ -188,13 +188,16 @@ export default function NewPurchasePage() {
       // Agencies: page through VENDOR + BOTH (same pattern as Purchase Order
       // create). A single getAll() page + client filter silently drops vendors
       // that fall outside the first page — dropdown then looks "broken".
-      const [branchesRes, vendorRes, bothRes, productsRes, purchaseOrdersRes] =
+      const [branchesRes, vendorRes, bothRes, productsRes, openOrders] =
         await Promise.all([
           branchApi.getActive(),
           agencyApi.getAllPages({ type: "VENDOR" }),
           agencyApi.getAllPages({ type: "BOTH" }),
           productApi.getActive(),
-          purchaseOrderApi.getAll({ status: "APPROVED", limit: 1000 }),
+          purchaseOrderApi.getInvoiceable().catch((err) => {
+            addToast(err instanceof Error ? err.message : "Failed to load orders", "error");
+            return [];
+          }),
         ]);
 
       if (branchesRes.success && branchesRes.data) {
@@ -226,9 +229,7 @@ export default function NewPurchasePage() {
       if (productsRes.success && productsRes.data) {
         setProducts(Array.isArray(productsRes.data.products) ? productsRes.data.products : []);
       }
-      if (purchaseOrdersRes.success && purchaseOrdersRes.data) {
-        setPurchaseOrders(purchaseOrdersRes.data.data || []);
-      }
+      setPurchaseOrders(openOrders);
     } catch (err) {
       console.error("Failed to fetch data", err);
       addToast(
@@ -436,7 +437,12 @@ export default function NewPurchasePage() {
             taxFlags.isTcsApplicable === "yes" ? taxFlags.tcsCategoryId || null : null,
           transport: compactTransport$1,
           items: isAssetPurchase
-              ? undefined
+              ? items.map((item) => ({
+                purchaseOrderItemId: item.id,
+                quantity: item.quantity,
+                unit: item.unit,
+                purchasePrice: item.purchasePrice,
+              }))
               : validItems.map((item) => ({
                 productId: item.productId,
                 batchNo: item.batchNo.trim(),
@@ -503,13 +509,7 @@ export default function NewPurchasePage() {
     let sgstAmount = 0;
     let igstAmount = 0;
 
-    if (isAssetPurchase && invoiceEntry) {
-      totalAmount = Number(invoiceEntry.subtotalAmount) || 0;
-      cgstAmount = isIntraState ? Number(invoiceEntry.cgstAmount) || 0 : 0;
-      sgstAmount = isIntraState ? Number(invoiceEntry.sgstAmount) || 0 : 0;
-      igstAmount = isIntraState ? 0 : Number(invoiceEntry.igstAmount) || 0;
-      totalGSTAmount = cgstAmount + sgstAmount + igstAmount;
-    } else items.forEach((item) => {
+    items.forEach((item) => {
       const amount = calculateTotalAmount(item.quantity, item.purchasePrice);
       const gstAmount = calculateGSTAmount(amount, item.gst);
       totalAmount += amount;
@@ -555,7 +555,7 @@ export default function NewPurchasePage() {
       tdsAmount,
       tcsAmount,
     };
-  }, [items, isIntraState, isRcm, taxFlags, isAssetPurchase, invoiceEntry]);
+  }, [items, isIntraState, isRcm, taxFlags]);
 
   React.useEffect(() => {
     if (!applyAdvance || !formData.agencyId || !formData.branchId) {
@@ -804,9 +804,31 @@ export default function NewPurchasePage() {
                         return (
                           <tr key={item.id} className="border-b">
                             <td className="px-4 py-3 font-medium">{item.assetName || item.productName}</td>
-                            <td className="px-4 py-3 text-right">{item.quantity}</td>
+                            <td className="px-4 py-3">
+                              <Input
+                                type="number"
+                                min="0.001"
+                                step="0.001"
+                                value={item.quantity || ""}
+                                onChange={(e) => handleItemChange(item.id, "quantity", e.target.value)}
+                                aria-label={`Quantity of ${item.assetName || item.productName}`}
+                                className="min-w-24 text-sm text-right"
+                                required
+                              />
+                            </td>
                             <td className="px-4 py-3">NOS</td>
-                            <td className="px-4 py-3 text-right">₹ {Number(item.purchasePrice || 0).toFixed(2)}</td>
+                            <td className="px-4 py-3">
+                              <Input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={item.purchasePrice || ""}
+                                onChange={(e) => handleItemChange(item.id, "purchasePrice", e.target.value)}
+                                aria-label={`Price of ${item.assetName || item.productName}`}
+                                className="min-w-28 text-sm text-right"
+                                required
+                              />
+                            </td>
                             <td className="px-4 py-3 text-right">₹ {amount.toFixed(2)}</td>
                             <td className="px-4 py-3 text-right">{item.gst ? `${item.gst}%` : "0%"}</td>
                             <td className="px-4 py-3 text-right">₹ {gstAmount.toFixed(2)}</td>
@@ -856,13 +878,13 @@ export default function NewPurchasePage() {
                             />
                           </td>
                           <td className="px-4 py-3">
-                            <Input value={item.hsnNo || ""} readOnly className="text-sm" />
+                            <Input value={item.hsnNo || ""} readOnly className="min-w-24 text-sm" />
                           </td>
                           <td className="px-4 py-3">
                             <Input
                               value={item.batchNo}
                               onChange={(e) => handleItemChange(item.id, "batchNo", e.target.value)}
-                              className="text-sm"
+                              className="min-w-32 text-sm"
                               placeholder="Enter batch no"
                               required
                             />
@@ -870,16 +892,17 @@ export default function NewPurchasePage() {
                           <td className="px-4 py-3">
                             <Input
                               type="number"
-                              min="0.01"
-                              step="0.01"
+                              min="0.001"
+                              step="0.001"
                               value={item.quantity || ""}
-                              className="text-sm text-right"
-                              readOnly
+                              onChange={(e) => handleItemChange(item.id, "quantity", e.target.value)}
+                              aria-label={`Quantity of ${item.productName || "product"}`}
+                              className="min-w-24 text-sm text-right"
                               required
                             />
                           </td>
                           <td className="px-4 py-3">
-                            <Input value={item.unit} readOnly className="text-sm" />
+                            <Input value={item.unit} readOnly className="min-w-16 text-sm" />
                           </td>
                           <td className="px-4 py-3">
                             <Input
@@ -887,8 +910,9 @@ export default function NewPurchasePage() {
                               min="0"
                               step="0.01"
                               value={item.purchasePrice || ""}
-                              className="text-sm text-right"
-                              readOnly
+                              onChange={(e) => handleItemChange(item.id, "purchasePrice", e.target.value)}
+                              aria-label={`Price of ${item.productName || "product"}`}
+                              className="min-w-28 text-sm text-right"
                               required
                             />
                           </td>

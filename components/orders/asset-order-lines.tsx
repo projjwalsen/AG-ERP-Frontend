@@ -9,9 +9,9 @@ import {
   type AssetOrderLine,
   type SubGroupOption,
   lineGstAmount,
-  ORDER_UNITS,
   parseGstPercent,
 } from "@/lib/asset-order";
+import { toStockQuantity, type OrderUnitOption } from "@/lib/order-units";
 import { formatCurrency } from "@/lib/utils";
 
 interface AssetOrderLinesProps {
@@ -19,6 +19,7 @@ interface AssetOrderLinesProps {
   onChange: (lines: AssetOrderLine[]) => void;
   subGroups: SubGroupOption[];
   priceLabel: string;
+  units: OrderUnitOption[];
   groupsLoading?: boolean;
 }
 
@@ -27,6 +28,7 @@ export function AssetOrderLines({
   onChange,
   subGroups,
   priceLabel,
+  units,
   groupsLoading,
 }: AssetOrderLinesProps) {
   const update = (id: string, patch: Partial<AssetOrderLine>) => {
@@ -65,7 +67,8 @@ export function AssetOrderLines({
       </div>
 
       {lines.map((line, index) => {
-        const amounts = lineGstAmount(line.quantity, line.price, parseGstPercent(line.gstPercent));
+        const stock = toStockQuantity(line.quantity, line.unit, units);
+        const amounts = lineGstAmount(stock.quantity, line.price, parseGstPercent(line.gstPercent));
         return (
           <div key={line.id} className="space-y-4 rounded-lg border border-gray-200 bg-white p-4">
             <div className="flex items-center justify-between">
@@ -110,15 +113,21 @@ export function AssetOrderLines({
                 <Label>Unit *</Label>
                 <DataSelect
                   value={line.unit || "NOS"}
-                  onChange={(unit) =>
-                    update(line.id, { unit: unit === "KG" || unit === "LTR" ? unit : "NOS" })
-                  }
+                  onChange={(unit) => update(line.id, { unit })}
                   required
-                  options={ORDER_UNITS}
+                  showDescriptionInTrigger={false}
+                  options={units}
                 />
+                {stock.converted && (
+                  <p className="text-xs text-gray-500">
+                    = {stock.quantity} {stock.unit}
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
-                <Label>{priceLabel} *</Label>
+                <Label>
+                  {priceLabel} {stock.converted && `per ${stock.unit} `}*
+                </Label>
                 <Input
                   type="number"
                   min="0"

@@ -24,9 +24,8 @@ import { densityError } from "@/lib/form-validation";
 // category the user has active.
 const DEFAULT_CATEGORY = "ALL";
 
-// Both the base unit and the operational unit are locked to "KG" on
-// create — they are shown read-only so the user can see the values
-// going into the payload, but cannot change them.
+// New products are always kept in KG. The backend needs both units, so they are
+// sent without being shown on the form.
 const FIXED_UNIT = "KG" as const;
 
 const DEFAULT_PRODUCT_TYPE: ProductType = "PURCHASED";
@@ -57,9 +56,9 @@ export default function NewProductPage() {
     description: "",
     disclaimer: "",
     hsnNo: "",
-    applicableGST: undefined,
+    applicableGST: 18,
     baseUnit: FIXED_UNIT,
-    density: undefined,
+    density: 1,
     operationalUnit: FIXED_UNIT,
     minimumStockKG: undefined,
     sellPricePerUnit: 0,
@@ -294,31 +293,6 @@ export default function NewProductPage() {
                   onChange={(e) => setForm({ ...form, sellPricePerUnit: Number(e.target.value) })}
                   placeholder="100"
                   required
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="baseUnit">Base Unit</Label>
-                <Input
-                  id="baseUnit"
-                  value={form.baseUnit}
-                  readOnly
-                  disabled
-                  className="bg-gray-50 text-gray-600 cursor-not-allowed font-mono"
-                  title="Locked to KG — see inventory list unit column"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="operationalUnit">Operational Unit</Label>
-                <Input
-                  id="operationalUnit"
-                  value={form.operationalUnit}
-                  readOnly
-                  disabled
-                  className="bg-gray-50 text-gray-600 cursor-not-allowed font-mono"
-                  title="Locked to KG — see inventory list unit column"
                 />
               </div>
             </div>

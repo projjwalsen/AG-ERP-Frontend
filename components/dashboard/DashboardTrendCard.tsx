@@ -4,11 +4,13 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatCurrency } from "@/lib/utils";
-import type { DashboardMonthlyTrendPoint } from "@/app/types/dashboard";
+import type { DashboardDailyTrendPoint, DashboardMonthlyTrendPoint } from "@/app/types/dashboard";
 
 type DashboardTrendCardProps = {
   title: "Revenue" | "Purchases" | "Sales";
   points: DashboardMonthlyTrendPoint[];
+  dailyPoints?: DashboardDailyTrendPoint[];
+  granularity?: "DAY" | "MONTH";
   total: number;
   color: string;
   gradient: string;
@@ -22,6 +24,20 @@ function monthLabel(value: string, includeYear = false) {
   return includeYear ? `${label} '${String(year).slice(-2)}` : label;
 }
 
+function dayLabel(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return value;
+  return new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "2-digit", month: "short" })
+    .format(new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))));
+}
+
+function fullDayLabel(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return value;
+  return new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "2-digit", month: "long", year: "numeric" })
+    .format(new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))));
+}
+
 function shortCurrency(value: number) {
   if (value >= 10000000) return `₹${(value / 10000000).toFixed(1)}Cr`;
   if (value >= 100000) return `₹${(value / 100000).toFixed(1)}L`;
@@ -29,8 +45,11 @@ function shortCurrency(value: number) {
   return `₹${Math.round(value)}`;
 }
 
-export function DashboardTrendCard({ title, points, total, color, gradient, href }: DashboardTrendCardProps) {
+export function DashboardTrendCard({ title, points, dailyPoints = [], granularity = "MONTH", total, color, gradient, href }: DashboardTrendCardProps) {
   const chartId = `dashboard-trend-${title.toLowerCase()}`;
+  const chartPoints = granularity === "DAY"
+    ? dailyPoints.map((point) => ({ label: point.date, amount: point.amount }))
+    : points.map((point) => ({ label: point.month, amount: point.amount }));
   const card = (
     <Card className="min-w-0 overflow-hidden border border-slate-200/80 bg-white shadow-sm">
       <CardHeader className="flex-row items-center justify-between space-y-0 px-4 pb-1 pt-3">
@@ -38,12 +57,12 @@ export function DashboardTrendCard({ title, points, total, color, gradient, href
         <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
       </CardHeader>
       <CardContent className="px-2 pb-3 pt-1">
-        <div className="h-40" aria-label={`${title} monthly trend`}>
-          {points.length === 0 ? (
+        <div className="h-40" aria-label={`${title} ${granularity === "DAY" ? "daily" : "monthly"} trend`}>
+          {chartPoints.length === 0 ? (
             <div className="flex h-full items-center justify-center text-xs text-slate-400">No data for this period</div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+              <AreaChart data={chartPoints} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
                 <defs>
                   <linearGradient id={chartId} x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor={gradient} stopOpacity={0.2} />
@@ -51,10 +70,11 @@ export function DashboardTrendCard({ title, points, total, color, gradient, href
                   </linearGradient>
                 </defs>
                 <CartesianGrid vertical={false} stroke="#e2e8f0" />
-                <XAxis dataKey="month" tickFormatter={(value) => monthLabel(String(value), points[0]?.month.slice(0, 4) !== points[points.length - 1]?.month.slice(0, 4))} tick={{ fontSize: 11, fill: "#334155" }} axisLine={false} tickLine={false} minTickGap={10} />
+                <XAxis dataKey="label" tickFormatter={(value) => granularity === "DAY" ? dayLabel(String(value)) : monthLabel(String(value), points[0]?.month.slice(0, 4) !== points[points.length - 1]?.month.slice(0, 4))} tick={{ fontSize: 11, fill: "#334155" }} axisLine={false} tickLine={false} minTickGap={10} />
                 <YAxis width={54} tickFormatter={shortCurrency} tick={{ fontSize: 10, fill: "#334155" }} axisLine={false} tickLine={false} tickCount={3} />
                 <Tooltip
                   labelFormatter={(label) => {
+                    if (granularity === "DAY") return fullDayLabel(String(label));
                     const [year, month] = String(label).split("-").map(Number);
                     return year && month ? new Intl.DateTimeFormat("en", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(year, month - 1, 1))) : String(label);
                   }}

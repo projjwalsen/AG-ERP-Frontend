@@ -32,6 +32,9 @@ import { mobileNumberError } from "@/lib/validation";
 import { branchApi } from "@/app/services/branch.service";
 import type { Branch } from "@/app/types/branch";
 import { BranchPicker } from "@/components/branch-picker";
+import { AgencyAddressFields } from "@/components/agency-addresses";
+import { agencyAddressesError } from "@/lib/agency-address";
+import type { AgencyAddress } from "@/app/types/agency";
 
 function validateMobileNumber(value?: string): string {
   return mobileNumberError(value);
@@ -64,6 +67,8 @@ export default function NewAgencyPage() {
   const [selectedBranchId, setSelectedBranchId] = React.useState("");
   const [credit, setCredit] = React.useState<CreditTermsFormState>(emptyCreditTerms);
   const [creditErrors, setCreditErrors] = React.useState<CreditTermsErrors>({});
+
+  const [addresses, setAddresses] = React.useState<AgencyAddress[]>([]);
 
   const [form, setForm] = React.useState<CreateAgencyPayload>({
     name: "",
@@ -173,6 +178,11 @@ export default function NewAgencyPage() {
         ?.focus();
       return;
     }
+    const addressError = agencyAddressesError(addresses);
+    if (addressError) {
+      addToast(addressError, "error");
+      return;
+    }
     if (rejectCreditTerms(nextCreditErrors)) return;
     setShowConfirm(true);
   };
@@ -200,6 +210,7 @@ export default function NewAgencyPage() {
         ...applyGstinForSave(form, form.gstin),
         ...creditTermsPayload(credit),
         branches: [{ branchId: selectedBranchId }],
+        addresses,
       });
       if (response && response.success) {
         addToast("Agency created successfully", "success");
@@ -399,8 +410,7 @@ export default function NewAgencyPage() {
                   autoComplete="tel"
                   value={form.mobileNumber || ""}
                   onChange={(e) => {
-                    // Keep only digits, +, spaces and hyphens while typing.
-                    const mobileNumber = e.target.value.replace(/\D/g, "").slice(0, 10);
+                    const mobileNumber = e.target.value;
                     setForm({ ...form, mobileNumber });
                     setErrors((prev) =>
                       prev.mobileNumber
@@ -422,7 +432,6 @@ export default function NewAgencyPage() {
                   error={errors.mobileNumber}
                   aria-invalid={Boolean(errors.mobileNumber)}
                   placeholder="9876543210"
-                  maxLength={10}
                 />
               </div>
             </div>
@@ -492,6 +501,14 @@ export default function NewAgencyPage() {
                 />
               </div>
             </div>
+
+            <AgencyAddressFields
+              idPrefix="agency"
+              value={addresses}
+              onChange={setAddresses}
+              states={states}
+              disabled={loading}
+            />
 
             <CreditTermsFields
               idPrefix="credit"
