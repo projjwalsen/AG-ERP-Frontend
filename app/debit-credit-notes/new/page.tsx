@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, FilePlus2, Receipt } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -100,6 +101,7 @@ function NewDebitCreditNoteContent() {
   const [gstMode, setGstMode] = React.useState<GstMode>("CGST_SGST");
   const [agencies, setAgencies] = React.useState<Agency[]>([]);
   const [branches, setBranches] = React.useState<Branch[]>([]);
+  useDefaultBranch(branches, branchId, setBranchId);
 
   const selectedInvoice = React.useMemo(
     () => invoices.find((invoice) => invoice.id === invoiceId) || null,

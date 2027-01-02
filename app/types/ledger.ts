@@ -1,3 +1,5 @@
+import type { RcmLedgerDetail } from "@/components/reverse-charge";
+
 // Product Ledger Types - matches backend API contract
 // (the live product ledger is exposed via the product-ledger endpoints;
 //  the empty ledger.service.ts in /accounting/ledger/ is a placeholder)
@@ -477,6 +479,8 @@ export interface AgencyVoucherEntry {
   debit: number;
   credit: number;
   balance: number;
+  /** Reverse-charge invoices only. */
+  rcm?: RcmLedgerDetail | null;
 }
 
 // Richer statement entry used inside CREDITORS / DEBTORS grouped responses
@@ -638,6 +642,8 @@ export interface FinancialLedgerStatementEntry {
   voucherType: string | null;
   invoiceNo: string | null;
   sourceId: string;
+  /** Reverse-charge invoices only. */
+  rcm?: RcmLedgerDetail | null;
   branch: { id: string; name: string; code: string } | null;
   counterLedgers: { id: string; code: string; name: string }[];
   debit: number;

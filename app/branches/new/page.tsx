@@ -10,6 +10,7 @@ import { useToast, ToastContainer } from "@/components/ui/toast";
 import { branchApi, CreateBranchPayload } from "@/app/services/branch.service";
 import { metaApi } from "@/app/services/meta.service";
 import { useRouter } from "next/navigation";
+import { tenDigitPhoneError } from "@/lib/validation";
 
 export default function NewBranchPage() {
   const router = useRouter();
@@ -67,6 +68,11 @@ export default function NewBranchPage() {
     e.preventDefault();
     if (!form.name || !form.code || !form.gstin || !form.stateCode || !form.addressLine1 || !form.city || !form.state || !form.pinCode) {
       addToast("Please fill all required fields", "error");
+      return;
+    }
+    const phoneError = tenDigitPhoneError(form.phnNumber);
+    if (phoneError) {
+      addToast(phoneError, "error");
       return;
     }
     setShowConfirm(true);
@@ -216,8 +222,9 @@ export default function NewBranchPage() {
                 <Input
                   id="phone"
                   value={form.phnNumber || ""}
-                  onChange={(e) => setForm({ ...form, phnNumber: e.target.value })}
-                  placeholder="+91 9876543210"
+                  onChange={(e) => setForm({ ...form, phnNumber: e.target.value.replace(/\D/g, "").slice(0, 10) })}
+                  placeholder="9876543210"
+                  maxLength={10}
                 />
               </div>
               <div className="space-y-2">

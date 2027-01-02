@@ -97,8 +97,8 @@ function AdvanceListTab({
     (s) => s.transactions
   );
   const permissions = useAppSelector((s) => s.auth.permissions);
-  const canView = hasModulePermission(permissions, "TRANSACTION", "VIEW");
-  const canWrite = hasModulePermission(permissions, "TRANSACTION", "WRITE");
+  const canView = hasModulePermission(permissions, "ADVANCE", "VIEW");
+  const canWrite = hasModulePermission(permissions, "ADVANCE", "WRITE");
 
   const [pageIndex, setPageIndex] = React.useState(0);
   const [search, setSearch] = React.useState("");

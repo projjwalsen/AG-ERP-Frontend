@@ -460,9 +460,11 @@ function WastageEditor({
 
 export function DistillationPanel({
   canWrite,
+  canApprove,
   onToast,
 }: {
   canWrite: boolean;
+  canApprove: boolean;
   onToast: (message: string, type?: "success" | "error" | "info") => void;
 }) {
   const router = useRouter();
@@ -798,8 +800,7 @@ export function DistillationPanel({
                               <Ban className="h-4 w-4" />
                             </Button>
                           )}
-                          {canWrite && d.status === "AWAITING_APPROVAL" && (
-                            <>
+                          {canApprove && d.status === "AWAITING_APPROVAL" && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -809,6 +810,8 @@ export function DistillationPanel({
                               >
                                 <CheckCircle2 className="h-4 w-4" />
                               </Button>
+                          )}
+                          {canWrite && d.status === "AWAITING_APPROVAL" && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -818,6 +821,8 @@ export function DistillationPanel({
                               >
                                 <Ban className="h-4 w-4" />
                               </Button>
+                          )}
+                          {canApprove && d.status === "AWAITING_APPROVAL" && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -827,7 +832,6 @@ export function DistillationPanel({
                               >
                                 <XCircle className="h-4 w-4" />
                               </Button>
-                            </>
                           )}
                         </div>
                       </td>

@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
+import { canOpenPage } from "@/lib/modules";
 import Link from "next/link";
 import { motion } from "framer-motion";
 
@@ -99,15 +101,17 @@ function formatMonthLabel(month: string, year: number) {
 export default function DashboardPage() {
   const dispatch = useAppDispatch();
   const { kpi, isLoading, error } = useAppSelector((state) => state.dashboard);
+  const permissions = useAppSelector((state) => state.auth.permissions);
   const userName = useAppSelector((state) => state.auth.user?.name?.trim());
   const [selectedBranch, setSelectedBranch] = React.useState("all");
   const [branches, setBranches] = React.useState<Branch[]>([]);
+  useDefaultBranch(branches, selectedBranch === "all" ? "" : selectedBranch, setSelectedBranch);
 
   const quickActions = [
     { label: "Add User", icon: Plus, href: "/users/new" },
     { label: "Reports", icon: FileText, href: "/reports" },
     { label: "Settings", icon: Settings, href: "/settings" },
-  ];
+  ].filter((action) => canOpenPage(permissions, action.href));
 
   // Fetch branches for dropdown (used by chart filter)
   React.useEffect(() => {

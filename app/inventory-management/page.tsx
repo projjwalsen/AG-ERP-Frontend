@@ -31,6 +31,7 @@ import {
   ProductBatchHistoryResponse,
 } from "@/app/types/inventory";
 import { Product } from "@/app/types/product";
+import { BranchFilter } from "@/components/branch-picker";
 import { formatDate, formatCurrency, formatDateTime } from "@/lib/utils";
 import { downloadFile } from "@/lib/download";
 
@@ -193,6 +194,7 @@ function BatchWiseTab() {
   const [searchTerm, setSearchTerm] = React.useState("");
   const [productFilter, setProductFilter] = React.useState<string>("");
   const [statusFilter, setStatusFilter] = React.useState<string>("");
+  const [branchFilter, setBranchFilter] = React.useState("");
   const [currentPage, setCurrentPage] = React.useState(1);
   const [exporting, setExporting] = React.useState(false);
 
@@ -205,7 +207,7 @@ function BatchWiseTab() {
 
   React.useEffect(() => {
     fetchInventoryData();
-  }, [currentPage, productFilter, statusFilter]);
+  }, [currentPage, productFilter, statusFilter, branchFilter]);
 
   React.useEffect(() => {
     fetchProducts();
@@ -217,6 +219,7 @@ function BatchWiseTab() {
       if (productFilter) params.productId = productFilter;
       if (statusFilter) params.isActive = statusFilter === "ACTIVE" ? true : statusFilter === "INACTIVE" ? false : undefined;
       if (searchTerm) params.search = searchTerm;
+      if (branchFilter) params.branchId = branchFilter;
       await dispatch(fetchInventory(params)).unwrap();
     } catch (err: any) {
       addToast(err || "Failed to fetch inventory", "error");
@@ -243,6 +246,7 @@ function BatchWiseTab() {
     setSearchTerm("");
     setProductFilter("");
     setStatusFilter("");
+    setBranchFilter("");
     setCurrentPage(1);
     fetchInventoryData();
   };
@@ -251,6 +255,7 @@ function BatchWiseTab() {
     setExporting(true);
     try {
       const queryParams = new URLSearchParams({ export: "true" });
+      if (branchFilter) queryParams.append("branchId", branchFilter);
       if (productFilter) queryParams.append("productId", productFilter);
       if (searchTerm) queryParams.append("search", searchTerm);
       if (statusFilter === "ACTIVE") queryParams.append("isActive", "true");
@@ -368,6 +373,14 @@ function BatchWiseTab() {
           ))}
         </select>
 
+        <BranchFilter
+          value={branchFilter}
+          onChange={(branchId) => {
+            setBranchFilter(branchId);
+            setCurrentPage(1);
+          }}
+        />
+
         <select
           value={statusFilter}
           onChange={(e) => {
@@ -388,7 +401,7 @@ function BatchWiseTab() {
           <Button variant="outline" size="sm" onClick={() => fetchInventoryData()}>
             <RefreshCw className="h-4 w-4" />
           </Button>
-          {(searchTerm || productFilter || statusFilter) && (
+          {(searchTerm || productFilter || statusFilter || branchFilter) && (
             <Button variant="ghost" size="sm" onClick={handleClearFilters}>
               Clear
             </Button>
@@ -693,6 +706,7 @@ function ProductWiseTab() {
   const [currentPage, setCurrentPage] = React.useState(1);
   const [searchTerm, setSearchTerm] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("");
+  const [branchFilter, setBranchFilter] = React.useState("");
   const [exporting, setExporting] = React.useState(false);
 
   const [historyModal, setHistoryModal] = React.useState<{
@@ -705,18 +719,20 @@ function ProductWiseTab() {
 
   React.useEffect(() => {
     fetchSummary(currentPage, searchTerm, statusFilter);
-  }, [currentPage, statusFilter]);
+  }, [currentPage, statusFilter, branchFilter]);
 
   const fetchSummary = async (
     page: number,
     search?: string,
-    status?: string
+    status?: string,
+    branch: string = branchFilter
   ) => {
     setLoading(true);
     try {
       const params: any = { page, limit: 10 };
       if (search) params.search = search;
       if (status) params.status = status;
+      if (branch) params.branchId = branch;
       const response = await inventoryApi.getSummary(params);
       if (response.success && response.data) {
         setSummary(response.data.data || []);
@@ -741,14 +757,16 @@ function ProductWiseTab() {
   const handleClear = () => {
     setSearchTerm("");
     setStatusFilter("");
+    setBranchFilter("");
     setCurrentPage(1);
-    fetchSummary(1, "", "");
+    fetchSummary(1, "", "", "");
   };
 
   const handleExport = async () => {
     setExporting(true);
     try {
       const queryParams = new URLSearchParams({ export: "true" });
+      if (branchFilter) queryParams.append("branchId", branchFilter);
       if (searchTerm) queryParams.append("search", searchTerm);
       if (statusFilter) queryParams.append("status", statusFilter);
 
@@ -805,6 +823,14 @@ function ProductWiseTab() {
           />
         </div>
 
+        <BranchFilter
+          value={branchFilter}
+          onChange={(branchId) => {
+            setBranchFilter(branchId);
+            setCurrentPage(1);
+          }}
+        />
+
         <select
           value={statusFilter}
           onChange={(e) => {
@@ -826,7 +852,7 @@ function ProductWiseTab() {
           <Button variant="outline" size="sm" onClick={() => fetchSummary(currentPage, searchTerm, statusFilter)}>
             <RefreshCw className="h-4 w-4" />
           </Button>
-          {(searchTerm || statusFilter) && (
+          {(searchTerm || statusFilter || branchFilter) && (
             <Button variant="ghost" size="sm" onClick={handleClear}>
               Clear
             </Button>
@@ -968,7 +994,7 @@ function ProductWiseTab() {
           <CardContent className="p-12 text-center">
             <Package className="h-12 w-12 text-gray-300 mx-auto mb-3" />
             <p className="text-gray-500">No inventory summary found</p>
-            {(searchTerm || statusFilter) && (
+            {(searchTerm || statusFilter || branchFilter) && (
               <Button variant="outline" className="mt-4" onClick={handleClear}>
                 Clear Filters
               </Button>

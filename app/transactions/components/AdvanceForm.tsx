@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import { ArrowLeft, Landmark, Layers, Users } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -73,6 +74,7 @@ export function AdvanceForm({ kind }: AdvanceFormProps) {
     React.useState<OrderAdvanceSummary | null>(null);
 
   const [branchId, setBranchId] = React.useState("");
+  useDefaultBranch(branches, branchId, setBranchId);
   const [agencyId, setAgencyId] = React.useState("");
   const [settlementType, setSettlementType] =
     React.useState<AdvanceSettlementType>("LUMPSUM");

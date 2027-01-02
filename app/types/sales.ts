@@ -100,6 +100,13 @@ export interface Sales {
   branch?: SalesBranch;
   items: SalesItem[];
   status: SalesStatus;
+  isRcm?: boolean;
+  grandTotal?: string | number;
+  subTotalAmount?: string | number;
+  totalGSTAmount?: string | number;
+  totalCGSTAmount?: string | number;
+  totalSGSTAmount?: string | number;
+  totalIGSTAmount?: string | number;
   advanceAdjustment?: ApplicableAdvancePreview | null;
   isTdsApplicable?: boolean | null;
   tdsAmount?: string | number | null;

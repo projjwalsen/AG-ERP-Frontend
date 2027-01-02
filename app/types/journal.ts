@@ -76,11 +76,42 @@ export function getJournalHeadPath(head: JournalHead, heads: JournalHead[]): str
   return names.join(" / ");
 }
 
+/** A sale or purchase invoice a journal refers to. */
+export interface ReferenceInvoice {
+  id: string;
+  type: "SALE" | "PURCHASE";
+  invoiceNo: string;
+  invoiceDate?: string | null;
+  agencyName?: string;
+  /** The agency and the branch are in the same GST state. */
+  isSameState?: boolean;
+}
+
+/** A cash or bank account a journal can be paid from or received into. */
+export interface PaymentAccount {
+  id: string;
+  name: string;
+  kind: "CASH" | "BANK";
+  group: string;
+}
+
 export interface Journal {
   id: string;
   branchId: string;
   journalHeadId: string;
   amount: number;
+  gstPercent?: number | string | null;
+  cgstAmount?: number | string | null;
+  sgstAmount?: number | string | null;
+  igstAmount?: number | string | null;
+  /** Reverse charge: the GST is not paid to the party. */
+  isRcm?: boolean;
+  referenceSale?: { id: string; invoiceNo: string } | null;
+  referencePurchase?: { id: string; invoiceNo: string } | null;
+  /** Set on automatic reverse-charge entries, for example "INPUT RCM CGST". */
+  rcmAccount?: string | null;
+  /** The journal an automatic entry belongs to. Empty when it belongs to an invoice. */
+  rcmSourceJournalId?: string | null;
   /** Voucher money direction (INWARD / OUTWARD). */
   direction?: "INWARD" | "OUTWARD" | null;
   isTdsApplicable?: boolean | null;
@@ -95,6 +126,9 @@ export interface Journal {
   tcsCategory?: Pick<JournalCategory, "id" | "name"> | null;
   paymentMode: PaymentMode;
   paymentThrough?: PaymentType;
+  /** Bank or cash account chosen on the form. Empty on older journals. */
+  paymentLedgerId?: string | null;
+  paymentLedger?: { id: string; name: string } | null;
   remarks?: string | null;
   journalDate: string;
   status: JournalStatus;

@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
 import { login, clearError, fetchUserAccess } from "@/app/store/authSlice";
+import { firstAllowedPage } from "@/lib/modules";
 
 function LoginPage() {
   const router = useRouter();
@@ -57,8 +58,8 @@ function LoginPage() {
     try {
       const result = await dispatch(login({ email, password })).unwrap();
       // Fetch user access permissions after successful login
-      dispatch(fetchUserAccess(result.user.id));
-      router.push("/dashboard");
+      const access = await dispatch(fetchUserAccess(result.user.id)).unwrap().catch(() => null);
+      router.push(firstAllowedPage(access?.result.permissions ?? []) ?? "/dashboard");
     } catch (err) {
       // Error is handled by the slice
     }

@@ -57,6 +57,15 @@ interface DataSelectProps {
   disablePortal?: boolean;
   /** When true, always open the list under the trigger. */
   openBelow?: boolean;
+  /**
+   * Called with the search text. When set, the caller does the searching (for
+   * example on the server) and the list shows `options` as they are.
+   */
+  onSearch?: (query: string) => void;
+  /** The chosen option, for when `options` holds only the search results. */
+  selectedOption?: DataSelectOption;
+  /** Shown when the list is empty. */
+  emptyText?: string;
 }
 
 /**
@@ -93,6 +102,9 @@ export const DataSelect = React.forwardRef<HTMLButtonElement, DataSelectProps>(
       disablePortal = false,
       showDescriptionInTrigger = true,
       openBelow = false,
+      onSearch,
+      selectedOption,
+      emptyText = "No matches found",
     },
     ref
   ) {
@@ -125,20 +137,27 @@ export const DataSelect = React.forwardRef<HTMLButtonElement, DataSelectProps>(
     );
 
     const selected = React.useMemo(
-      () => options.find((o) => o.value === value) || null,
-      [options, value]
+      () =>
+        options.find((o) => o.value === value) ||
+        (selectedOption?.value === value ? selectedOption : null) ||
+        null,
+      [options, selectedOption, value]
     );
+
+    React.useEffect(() => {
+      onSearch?.(query);
+    }, [query, onSearch]);
 
     const filtered = React.useMemo(() => {
       const q = query.trim().toLowerCase();
-      if (!q) return options;
+      if (!q || onSearch) return options;
       return options.filter(
         (o) =>
           o.label.toLowerCase().includes(q) ||
           (o.description || "").toLowerCase().includes(q) ||
           (o.badge || "").toLowerCase().includes(q)
       );
-    }, [options, query]);
+    }, [options, query, onSearch]);
 
     // Reset active index when the filter or open state changes.
     React.useEffect(() => {
@@ -347,7 +366,7 @@ export const DataSelect = React.forwardRef<HTMLButtonElement, DataSelectProps>(
 
           {filtered.length === 0 && (
             <div className="px-3 py-6 text-center text-xs text-gray-500">
-              No matches found
+              {emptyText}
             </div>
           )}
 

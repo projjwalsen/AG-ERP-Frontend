@@ -18,6 +18,8 @@ export interface GetPurchasesParams {
   branchId?: string;
   path?: string;
   search?: string;
+  fromDate?: string;
+  toDate?: string;
 }
 
 /**
@@ -110,6 +112,8 @@ export const purchaseApi = {
     if (params?.branchId) queryParams.append("branchId", params.branchId);
     if (params?.search?.trim()) queryParams.append("search", params.search.trim());
     if (params?.path?.trim()) queryParams.append("path", params.path.trim());
+    if (params?.fromDate) queryParams.append("fromDate", params.fromDate);
+    if (params?.toDate) queryParams.append("toDate", params.toDate);
 
     const query = queryParams.toString();
     const url = query ? `api/purchases/get-all?${query}` : "api/purchases/get-all";

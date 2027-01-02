@@ -1,9 +1,12 @@
 "use client";
 
 import * as React from "react";
+import { useAppSelector } from "@/app/store/hooks";
+import { hasModulePermission } from "@/lib/usePermissions";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import {
   BookOpen, Plus, Search, Edit, Eye, MoreHorizontal, RefreshCw,
-  FileText, Clock,
+  FileText, Clock, Download,
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -46,6 +49,18 @@ import {
 } from "@/app/types/journal";
 import { Branch } from "@/app/types/branch";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { downloadFile } from "@/lib/download";
+import {
+  JournalGstDetails,
+  JournalGstFields,
+  JournalRcmTags,
+  emptyJournalGst,
+  journalGstFrom,
+  journalGstPayload,
+  journalGstTotals,
+  type JournalGst,
+} from "./components/JournalGstFields";
+import { PaymentAccountSelect, paymentAccountKind } from "./components/PaymentAccountSelect";
 
 // ============== CONSTANTS ==============
 const statusColors: Record<string, { bg: string; text: string }> = {
@@ -129,16 +144,19 @@ function JournalsTab() {
   const { addToast } = useToast();
   const [loading, setLoading] = React.useState(true);
   const [journals, setJournals] = React.useState<Journal[]>([]);
+  const canWrite = hasModulePermission(useAppSelector((state) => state.auth.permissions), "JOURNAL", "WRITE");
   const [branches, setBranches] = React.useState<Branch[]>([]);
   const [journalHeads, setJournalHeads] = React.useState<JournalHead[]>([]);
   const [searchTerm, setSearchTerm] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("");
   const [branchFilter, setBranchFilter] = React.useState("");
+  useDefaultBranch(branches, branchFilter, setBranchFilter);
   const [headFilter, setHeadFilter] = React.useState("");
   const [fromDate, setFromDate] = React.useState("");
   const [toDate, setToDate] = React.useState("");
   const [currentPage, setCurrentPage] = React.useState(1);
   const [pagination, setPagination] = React.useState<{ total: number; totalPages: number; page: number; limit: number } | null>(null);
+  const [exporting, setExporting] = React.useState(false);
 
   const [editModalOpen, setEditModalOpen] = React.useState(false);
   const [viewModalOpen, setViewModalOpen] = React.useState(false);
@@ -252,6 +270,29 @@ function JournalsTab() {
 
   const hasFilters = statusFilter || branchFilter || headFilter || fromDate || toDate || searchTerm;
 
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await downloadFile(
+        `api/journal/all?${new URLSearchParams({
+          export: "true",
+          ...(searchTerm.trim() ? { search: searchTerm.trim() } : {}),
+          ...(statusFilter ? { status: statusFilter } : {}),
+          ...(branchFilter ? { branchId: branchFilter } : {}),
+          ...(headFilter ? { journalHeadId: headFilter } : {}),
+          ...(fromDate ? { fromDate } : {}),
+          ...(toDate ? { toDate } : {}),
+        }).toString()}`,
+        "journals.xlsx"
+      );
+      addToast("Journals exported successfully", "success");
+    } catch (err: any) {
+      addToast(err?.message || "Failed to export journals", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -266,6 +307,8 @@ function JournalsTab() {
               Pending Approvals
             </Button>
           </Link>
+          {canWrite && (
+            <>
           <JournalImportButton
             label="Import Register"
             variant="outline"
@@ -284,6 +327,8 @@ function JournalsTab() {
               New Journal
             </Button>
           </Link>
+            </>
+          )}
         </div>
       </div>
 
@@ -355,6 +400,10 @@ function JournalsTab() {
         <Button variant="outline" size="sm" onClick={() => fetchJournals(currentPage)}>
           <RefreshCw className="h-4 w-4" />
         </Button>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExport} loading={exporting}>
+          <Download className="h-3.5 w-3.5" />
+          Export Excel
+        </Button>
       </div>
 
       {loading ? (
@@ -395,7 +444,10 @@ function JournalsTab() {
                           <div className="p-1.5 bg-indigo-100 rounded-lg">
                             <FileText className="h-3.5 w-3.5 text-indigo-600" />
                           </div>
-                          <span className="text-sm font-medium">{j.journalHead?.name || "-"}</span>
+                          <span className="text-sm font-medium">
+                            {j.journalHead?.name || "-"}
+                            <JournalRcmTags journal={j} />
+                          </span>
                         </div>
                       </td>
                       <td className="px-4 py-3 text-sm">{j.branch?.name || "-"}</td>
@@ -435,7 +487,7 @@ function JournalsTab() {
                             <DropdownMenuItem onClick={() => handleView(j)}>
                               <Eye className="mr-2 h-4 w-4" />View
                             </DropdownMenuItem>
-                            {j.status === "PENDING" && (
+                            {canWrite && j.status === "PENDING" && !j.rcmAccount && (
                               <DropdownMenuItem onClick={() => handleEdit(j)}>
                                 <Edit className="mr-2 h-4 w-4" />Edit
                               </DropdownMenuItem>
@@ -443,7 +495,7 @@ function JournalsTab() {
                             {/* Approval and rejection live on the dedicated
                                 /journal/pending page so they have a
                                 confirmation flow that's hard to miss. */}
-                            {j.status === "PENDING" && (
+                            {j.status === "PENDING" && !j.rcmAccount && (
                               <DropdownMenuItem asChild>
                                 <Link href="/journal/pending">
                                   <Clock className="mr-2 h-4 w-4" />
@@ -572,9 +624,11 @@ function JournalFormModal({
     amount: 0,
     paymentMode: "OFFLINE",
     paymentThrough: "CASH",
+    paymentAccountId: "",
     remarks: "",
     journalDate: "",
   });
+  const [gst, setGst] = React.useState<JournalGst>(emptyJournalGst);
 
   // Initialise the form whenever the modal is opened OR the linked journal
   // changes. We intentionally DON'T depend on `open` here — the picker's
@@ -597,9 +651,11 @@ function JournalFormModal({
             ? "OFFLINE"
             : journal.paymentMode,
         paymentThrough: journal.paymentThrough,
+        paymentAccountId: journal.paymentLedgerId || "",
         remarks: journal.remarks || "",
         journalDate: isoToDateInput(journal.journalDate),
       });
+      setGst(journalGstFrom(journal));
     } else {
       setForm({
         branchId: "",
@@ -608,9 +664,11 @@ function JournalFormModal({
         amount: 0,
         paymentMode: "OFFLINE",
         paymentThrough: "CASH",
+        paymentAccountId: "",
         remarks: "",
         journalDate: "",
       });
+      setGst(emptyJournalGst);
     }
   }, [journal, mode, open, journalHeads]);
 
@@ -632,6 +690,14 @@ function JournalFormModal({
       addToast("Amount must be greater than 0", "error");
       return;
     }
+    if (!form.paymentAccountId) {
+      addToast(`Select a ${paymentAccountKind(form.paymentThrough) === "CASH" ? "cash" : "bank"} account`, "error");
+      return;
+    }
+    if (gst.isRcm && journalGstTotals(form.amount, gst).gst <= 0) {
+      addToast("Enter the GST % to use reverse charge", "error");
+      return;
+    }
     setShowConfirm(true);
   };
 
@@ -644,11 +710,14 @@ function JournalFormModal({
         journalHeadId: form.journalHeadId,
         direction: form.type as "INWARD" | "OUTWARD",
         amount: Number(form.amount),
+        ...journalGstPayload(form.amount, gst),
         paymentMode:
           form.paymentThrough === "CASH" || form.paymentThrough === "BANK_DEPOSIT"
             ? "OFFLINE"
             : form.paymentMode,
-        paymentThrough: form.paymentThrough,
+        // The form shows an empty value as Cash, so it is saved as Cash.
+        paymentThrough: form.paymentThrough || "CASH",
+        paymentAccountId: form.paymentAccountId,
         remarks: form.remarks?.trim() || undefined,
         journalDate: form.journalDate
           ? dateInputToIso(form.journalDate)
@@ -691,7 +760,13 @@ function JournalFormModal({
             <DataSelect
               id="journal-branch"
               value={form.branchId}
-              onChange={(v) => setForm({ ...form, branchId: v })}
+              onChange={(v) =>
+                setForm({
+                  ...form,
+                  branchId: v,
+                  paymentAccountId: v === form.branchId ? form.paymentAccountId : "",
+                })
+              }
               placeholder="Select Branch"
               required
               searchable
@@ -839,6 +914,11 @@ function JournalFormModal({
                   setForm({
                     ...form,
                     paymentThrough,
+                    // A bank account does not fit a cash payment, and the other way round.
+                    paymentAccountId:
+                      paymentAccountKind(paymentThrough) === paymentAccountKind(form.paymentThrough)
+                        ? form.paymentAccountId
+                        : "",
                     paymentMode:
                       paymentThrough === "CASH" || paymentThrough === "BANK_DEPOSIT"
                         ? "OFFLINE"
@@ -854,6 +934,15 @@ function JournalFormModal({
             </div>
           </div>
 
+          <PaymentAccountSelect
+            branchId={form.branchId}
+            paymentThrough={form.paymentThrough}
+            value={form.paymentAccountId || ""}
+            savedAccount={mode === "edit" ? journal?.paymentLedger : null}
+            onChange={(paymentAccountId) => setForm((prev) => ({ ...prev, paymentAccountId }))}
+            disabled={loading}
+          />
+
           <div className="space-y-2">
             <Label htmlFor="journal-remarks">Remarks</Label>
             <Textarea
@@ -864,6 +953,15 @@ function JournalFormModal({
               placeholder="Optional note..."
             />
           </div>
+
+          <JournalGstFields
+            branchId={form.branchId}
+            direction={form.type}
+            amount={form.amount}
+            value={gst}
+            onChange={setGst}
+            disabled={loading}
+          />
 
           {showConfirm && (
             <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
@@ -973,8 +1071,18 @@ function ViewJournalModal({
                   </p>
                 </div>
               )}
+              {journal.paymentLedger && (
+                <div className="col-span-2">
+                  <p className="text-xs text-gray-500 uppercase">
+                    {journal.paymentThrough === "CASH" ? "Cash Account" : "Bank Account"}
+                  </p>
+                  <p className="font-medium">{journal.paymentLedger.name}</p>
+                </div>
+              )}
             </div>
           </div>
+
+          <JournalGstDetails journal={journal} />
 
           {journal.status === "APPROVED" && (journal.isTdsApplicable || journal.isTcsApplicable) && (
             <div className="border rounded-lg p-4 space-y-3">

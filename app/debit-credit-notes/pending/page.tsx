@@ -53,7 +53,7 @@ function PendingDebitCreditNotesContent() {
   const { notes, isLoading, pagination } = useAppSelector((state) => state.debitCreditNotes);
   const { permissions: userPermissions } = useAppSelector((state) => state.auth);
 
-  const canApprove = hasModulePermission(userPermissions, "SALE", "APPROVE");
+  const canApprove = hasModulePermission(userPermissions, "DRCR_NOTE", "APPROVE");
 
   const tabFromUrl = searchParams?.get("tab");
   // "credit" comes from the main list's Pending Approvals button; "sale" is

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -23,6 +24,7 @@ import { useAppSelector } from "@/app/store/hooks";
 import { hasModulePermission, usePermissions } from "@/lib/usePermissions";
 import { cn, formatCurrency } from "@/lib/utils";
 import { branchApi } from "@/app/services/branch.service";
+import { defaultAssignedBranchId, isSingleBranchUser } from "@/lib/branch-access";
 import { productApi } from "@/app/services/product.service";
 import { inventoryApi } from "@/app/services/inventory.service";
 import { manufacturingApi } from "@/app/services/manufacturing.service";
@@ -251,14 +253,15 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
   const router = useRouter();
   const { addToast } = useToast();
   const { permissions, user } = useAppSelector((state) => state.auth);
-  const { canView, canWrite } = usePermissions("PRODUCT");
+  const { canView, canWrite } = usePermissions("BLENDING");
 
-  const isSingleBranch = user?.branchAccessType === "SELECTED" && !!user?.branchId;
-  const defaultBranchId = isSingleBranch ? user!.branchId! : "";
+  const isSingleBranch = isSingleBranchUser(user);
+  const defaultBranchId = defaultAssignedBranchId(user);
 
   const [branches, setBranches] = React.useState<Branch[]>([]);
   const [products, setProducts] = React.useState<Product[]>([]);
   const [branchId, setBranchId] = React.useState(defaultBranchId);
+  useDefaultBranch(branches, branchId, setBranchId);
   const [remarks, setRemarks] = React.useState("");
   const [overheadCost, setOverheadCost] = React.useState("0");
   const [materials, setMaterials] = React.useState<CompositionMaterial[]>([
@@ -764,7 +767,7 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
     }
   };
 
-  if (!canView && !hasModulePermission(permissions, "PRODUCT", "VIEW")) {
+  if (!canView && !hasModulePermission(permissions, "BLENDING", "VIEW")) {
     return (
       <div className="min-h-screen bg-gray-50 p-6">
         <Card>
@@ -777,7 +780,7 @@ export function BlendingForm({ manufactureId }: { manufactureId?: string }) {
     );
   }
 
-  if (!canWrite && !hasModulePermission(permissions, "PRODUCT", "WRITE")) {
+  if (!canWrite && !hasModulePermission(permissions, "BLENDING", "WRITE")) {
     return (
       <div className="min-h-screen bg-gray-50 p-6">
         <Card>

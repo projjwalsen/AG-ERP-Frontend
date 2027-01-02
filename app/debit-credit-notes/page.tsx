@@ -1,8 +1,10 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
+import { NoteKpiCards } from "./components/NoteKpis";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CheckCircle2, FilePlus2, Receipt, Search } from "lucide-react";
+import { CheckCircle2, Download, FilePlus2, Receipt, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -22,7 +24,7 @@ import {
 import { agencyApi } from "@/app/services/agency.service";
 import { branchApi } from "@/app/services/branch.service";
 import { debitCreditNoteApi } from "@/app/services/debitCreditNote.service";
-import { downloadBlob } from "@/lib/download";
+import { downloadBlob, downloadFile } from "@/lib/download";
 import { hasModulePermission } from "@/lib/usePermissions";
 import type { Agency } from "@/app/types/agency";
 import type { Branch } from "@/app/types/branch";
@@ -51,9 +53,9 @@ function DebitCreditNotesContent() {
   const { notes, invoices, isLoading, invoicesLoading, pagination } = useAppSelector((state) => state.debitCreditNotes);
   const { permissions: userPermissions } = useAppSelector((state) => state.auth);
 
-  const canView = hasModulePermission(userPermissions, "SALE", "VIEW");
-  const canWrite = hasModulePermission(userPermissions, "SALE", "WRITE");
-  const canApprove = hasModulePermission(userPermissions, "SALE", "APPROVE");
+  const canView = hasModulePermission(userPermissions, "DRCR_NOTE", "VIEW");
+  const canWrite = hasModulePermission(userPermissions, "DRCR_NOTE", "WRITE");
+  const canApprove = hasModulePermission(userPermissions, "DRCR_NOTE", "APPROVE");
 
   const initialSourceType = searchParams?.get("sourceType");
   const initialNoteType = searchParams?.get("type");
@@ -77,14 +79,18 @@ function DebitCreditNotesContent() {
   const [agencyFilter, setAgencyFilter] = React.useState(searchParams?.get("agencyId") || "");
   const [branchFilter, setBranchFilter] = React.useState(searchParams?.get("branchId") || "");
   const [invoiceFilter, setInvoiceFilter] = React.useState(searchParams?.get("saleId") || searchParams?.get("purchaseId") || "");
+  const [fromDate, setFromDate] = React.useState(searchParams?.get("fromDate") || "");
+  const [toDate, setToDate] = React.useState(searchParams?.get("toDate") || "");
   const [currentPage, setCurrentPage] = React.useState(Number(searchParams?.get("page")) || 1);
   const [agencies, setAgencies] = React.useState<Agency[]>([]);
   const [branches, setBranches] = React.useState<Branch[]>([]);
+  useDefaultBranch(branches, branchFilter, setBranchFilter);
   const [detailsModal, setDetailsModal] = React.useState<{ open: boolean; note: DebitCreditNote | null }>({ open: false, note: null });
   const [detailsLoading, setDetailsLoading] = React.useState(false);
   const [pdfPreview, setPdfPreview] = React.useState<{ open: boolean; note: DebitCreditNote | null; objectUrl: string | null }>({ open: false, note: null, objectUrl: null });
   const [pdfLoading, setPdfLoading] = React.useState(false);
   const [downloadLoading, setDownloadLoading] = React.useState(false);
+  const [exporting, setExporting] = React.useState(false);
 
   const noteType: DebitCreditNoteType = currentTab === "credit" ? "CREDIT_NOTE" : "DEBIT_NOTE";
 
@@ -127,6 +133,8 @@ function DebitCreditNotesContent() {
           branchId: branchFilter || undefined,
           saleId: sourceTypeFilter === "SALE" && invoiceFilter ? invoiceFilter : undefined,
           purchaseId: sourceTypeFilter === "PURCHASE" && invoiceFilter ? invoiceFilter : undefined,
+          fromDate: fromDate || undefined,
+          toDate: toDate || undefined,
         })
       ).unwrap();
     } catch (err: unknown) {
@@ -163,6 +171,8 @@ function DebitCreditNotesContent() {
     if (invoiceFilter && sourceTypeFilter) {
       params.set(sourceTypeFilter === "SALE" ? "saleId" : "purchaseId", invoiceFilter);
     }
+    if (fromDate) params.set("fromDate", fromDate);
+    if (toDate) params.set("toDate", toDate);
 
     router.replace(`/debit-credit-notes?${params.toString()}`, { scroll: false });
   }
@@ -178,7 +188,7 @@ function DebitCreditNotesContent() {
     void fetchInvoices();
     updateUrl();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canView, noteType, sourceTypeFilter, currentPage, debouncedSearchTerm, statusFilter, agencyFilter, branchFilter, invoiceFilter]);
+  }, [canView, noteType, sourceTypeFilter, currentPage, debouncedSearchTerm, statusFilter, agencyFilter, branchFilter, invoiceFilter, fromDate, toDate]);
 
   React.useEffect(() => {
     return () => {
@@ -200,6 +210,8 @@ function DebitCreditNotesContent() {
     setAgencyFilter("");
     setBranchFilter("");
     setInvoiceFilter("");
+    setFromDate("");
+    setToDate("");
     setCurrentPage(1);
   };
 
@@ -255,6 +267,33 @@ function DebitCreditNotesContent() {
       addToast(err instanceof Error ? err.message : "Failed to download debit/credit note PDF", "error");
     } finally {
       setDownloadLoading(false);
+    }
+  };
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await downloadFile(
+        `api/debit-credit-notes?${new URLSearchParams({
+          export: "true",
+          type: noteType,
+          ...(debouncedSearchTerm ? { search: debouncedSearchTerm } : {}),
+          ...(sourceTypeFilter ? { sourceType: sourceTypeFilter } : {}),
+          ...(statusFilter ? { status: statusFilter } : {}),
+          ...(agencyFilter ? { agencyId: agencyFilter } : {}),
+          ...(branchFilter ? { branchId: branchFilter } : {}),
+          ...(sourceTypeFilter === "SALE" && invoiceFilter ? { saleId: invoiceFilter } : {}),
+          ...(sourceTypeFilter === "PURCHASE" && invoiceFilter ? { purchaseId: invoiceFilter } : {}),
+          ...(fromDate ? { fromDate } : {}),
+          ...(toDate ? { toDate } : {}),
+        }).toString()}`,
+        `${currentTab === "credit" ? "credit" : "debit"}-notes.xlsx`
+      );
+      addToast(`${currentTab === "credit" ? "Credit" : "Debit"} notes exported successfully`, "success");
+    } catch (err: unknown) {
+      addToast(err instanceof Error ? err.message : "Failed to export debit/credit notes", "error");
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -326,6 +365,10 @@ function DebitCreditNotesContent() {
         />
       </div>
       <div className="mt-3 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-wrap items-center gap-2">
+          <Input type="date" aria-label="Note start date" title="From date" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setCurrentPage(1); }} className="w-40" />
+          <Input type="date" aria-label="Note end date" title="To date" value={toDate} onChange={(e) => { setToDate(e.target.value); setCurrentPage(1); }} className="w-40" />
+        </div>
         <DataSelect
           value={invoiceFilter}
           onChange={(v) => { setInvoiceFilter(v); setCurrentPage(1); }}
@@ -343,15 +386,37 @@ function DebitCreditNotesContent() {
           options={invoiceOptions}
           className="md:max-w-xl md:flex-1"
         />
-        <Button type="button" variant="outline" onClick={resetFilters}>
-          Clear Filters
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="outline" onClick={resetFilters}>
+            Clear Filters
+          </Button>
+          <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={handleExport} loading={exporting}>
+            <Download className="h-3.5 w-3.5" />
+            Export Excel
+          </Button>
+        </div>
       </div>
     </div>
   );
 
   const notesList = (
     <>
+      <NoteKpiCards
+        noteType={noteType}
+        enabled={canView}
+        canApprove={canApprove}
+        filters={{
+          search: debouncedSearchTerm,
+          sourceType: sourceTypeFilter,
+          agencyId: agencyFilter,
+          branchId: branchFilter,
+          saleId: sourceTypeFilter === "SALE" ? invoiceFilter : undefined,
+          purchaseId: sourceTypeFilter === "PURCHASE" ? invoiceFilter : undefined,
+          fromDate,
+          toDate,
+        }}
+      />
+
       {filterBar}
 
       {isLoading ? (

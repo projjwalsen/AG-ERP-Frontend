@@ -9,6 +9,7 @@ export interface GetAgenciesParams {
   search?: string;
   type?: "VENDOR" | "CLIENT" | "BOTH";
   branch?: string;
+  branchId?: string;
 }
 
 export interface CreateAgencyPayload {
@@ -65,6 +66,7 @@ export const agencyApi = {
     if (params?.search) queryParams.append("search", params.search);
     if (params?.type) queryParams.append("type", params.type);
     if (params?.branch) queryParams.append("branch", params.branch);
+    if (params?.branchId) queryParams.append("branchId", params.branchId);
 
     const query = queryParams.toString();
     const url = query ? `/api/agencies/all?${query}` : "/api/agencies/all";
@@ -138,6 +140,7 @@ export const agencyApi = {
     if (params?.search) queryParams.append("search", params.search);
     if (params?.type) queryParams.append("type", params.type);
     if (params?.branch) queryParams.append("branch", params.branch);
+    if (params?.branchId) queryParams.append("branchId", params.branchId);
 
     return fetchBlob(`api/agencies/all?${queryParams.toString()}`, "agencies.xlsx");
   },

@@ -70,7 +70,7 @@ function fifoQuantities(batches: AvailableBatch[], unit: ProductUnit, target: nu
 export default function NewDistillationPage() {
   const router = useRouter();
   const { addToast } = useToast();
-  const { canWrite } = usePermissions("PRODUCT");
+  const { canWrite } = usePermissions("DISTILLATION");
 
   const [branches, setBranches] = React.useState<Branch[]>([]);
   const [products, setProducts] = React.useState<Product[]>([]);
@@ -190,7 +190,7 @@ export default function NewDistillationPage() {
       });
       if (res.success) {
         addToast("Distillation sent for approval. Inventory will be deducted after approval.", "success");
-        router.push("/manufacturing/manufactures?tab=distillation");
+        router.push("/manufacturing/distillations");
       } else {
         addToast(res.message || "Failed to start distillation", "error");
       }
@@ -230,7 +230,7 @@ export default function NewDistillationPage() {
       <Button
         variant="ghost"
         className="gap-2 mb-4"
-        onClick={() => router.push("/manufacturing/manufactures?tab=distillation")}
+        onClick={() => router.push("/manufacturing/distillations")}
       >
         <ArrowLeft className="h-4 w-4" />
         Back
@@ -505,7 +505,7 @@ export default function NewDistillationPage() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => router.push("/manufacturing/manufactures?tab=distillation")}
+                onClick={() => router.push("/manufacturing/distillations")}
               >
                 Cancel
               </Button>

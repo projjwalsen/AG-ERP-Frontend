@@ -16,6 +16,7 @@ export interface GetProductsParams {
   limit?: number;
   search?: string;
   category?: string;
+  branchId?: string;
   /** Optional ProductType filter — used by manufacturing to list
    *  MANUFACTURED/BOTH products only. Backend does not currently
    *  accept this query param; included for forward-compat. */
@@ -83,6 +84,7 @@ export const productApi = {
     if (params?.limit) queryParams.append("limit", String(params.limit));
     if (params?.search) queryParams.append("search", params.search);
     if (params?.category) queryParams.append("category", params.category);
+    if (params?.branchId) queryParams.append("branchId", params.branchId);
     if (params?.productType) queryParams.append("productType", params.productType);
 
     const query = queryParams.toString();
@@ -152,6 +154,7 @@ export const productApi = {
     queryParams.append("export", "true");
     if (params?.search) queryParams.append("search", params.search);
     if (params?.category) queryParams.append("category", params.category);
+    if (params?.branchId) queryParams.append("branchId", params.branchId);
     if (params?.productType) queryParams.append("productType", params.productType);
 
     return fetchBlob(`api/products/all-list?${queryParams.toString()}`, "products.xlsx");

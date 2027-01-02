@@ -18,6 +18,7 @@ import {
 } from "@/app/store/ledgerSlice";
 import { FinancialLedgerType } from "@/app/types/ledger";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import { RcmLedgerBreakdown } from "@/components/reverse-charge";
 import { useParams, useRouter } from "next/navigation";
 
 const CATEGORY_COLORS: Record<FinancialLedgerType, string> = {
@@ -488,6 +489,7 @@ function FinancialLedgerDetailContent() {
                           title={entry.narration || ""}
                         >
                           {entry.narration || <span className="text-gray-400">—</span>}
+                          <RcmLedgerBreakdown detail={entry.rcm} />
                         </td>
                         <td className="px-3 py-2 text-right text-xs font-medium text-green-700">
                           {entry.debit > 0 ? formatCurrency(entry.debit) : <span className="text-gray-400">—</span>}

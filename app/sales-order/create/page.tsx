@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import { ArrowLeft, Plus, Receipt, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ import {
   type AssetOrderLine,
   type SubGroupOption,
 } from "@/lib/asset-order";
+import { negativeGstError } from "@/lib/validation";
 import { agencyAssignedToBranch, productAssignedToBranch } from "@/components/branch-picker";
 import { formatCurrency } from "@/lib/utils";
 
@@ -64,6 +66,8 @@ export default function CreateSalesOrderPage() {
     branchId: "",
     remarks: "",
   });
+
+  useDefaultBranch(branches, formData.branchId, (branchId) => setFormData((prev) => ({ ...prev, branchId })));
   const [items, setItems] = React.useState<SalesOrderFormItem[]>([
     { id: "1", productId: "", quantity: 0, unit: "KG", sellingPrice: 0, gstPercent: 0 },
   ]);
@@ -247,6 +251,11 @@ export default function CreateSalesOrderPage() {
           addToast(`Select a sub group for ${line.assetName.trim()}`, "error");
           return;
         }
+        const gstError = negativeGstError(parseGstPercent(line.gstPercent));
+        if (gstError) {
+          addToast(`${gstError} for ${line.assetName.trim()}`, "error");
+          return;
+        }
       }
       const names = prepared.map((line) => line.assetName.trim().toLowerCase());
       if (new Set(names).size !== names.length) {
@@ -288,6 +297,13 @@ export default function CreateSalesOrderPage() {
     if (!validItems.length) {
       addToast("Please add at least one valid item", "error");
       return;
+    }
+    for (const item of validItems) {
+      const gstError = negativeGstError(item.gstPercent);
+      if (gstError) {
+        addToast(gstError, "error");
+        return;
+      }
     }
 
     const productIds = validItems.map((item) => item.productId);
@@ -340,7 +356,7 @@ export default function CreateSalesOrderPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <form onSubmit={handleSubmit} className="space-y-6" noValidate>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="branch">Branch *</Label>

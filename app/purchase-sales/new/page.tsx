@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
+import { ReverseChargeSection } from "@/components/reverse-charge";
 import { ShoppingCart, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,7 +34,6 @@ import { InvoiceAdvanceNote } from "@/app/transactions/components/InvoiceAdvance
 import { transactionApi } from "@/app/services/transaction.service";
 import type { ApplicableAdvancePreview } from "@/app/types/transaction";
 import { FileDropzone } from "@/components/ui/file-dropzone";
-import { Checkbox } from "@/components/ui/checkbox";
 
 interface PurchaseItem {
   id: string;
@@ -145,6 +146,8 @@ export default function NewPurchasePage() {
     otherReference: "",
     remarks: "",
   });
+
+  useDefaultBranch(branches, formData.branchId, (branchId) => setFormData((prev) => ({ ...prev, branchId })));
   const [taxFlags, setTaxFlags] = React.useState({
     isTdsApplicable: "" as "" | "yes" | "no",
     tdsPercent: 0,
@@ -523,8 +526,11 @@ export default function NewPurchasePage() {
     // ≥ 0.5, negative when it's < 0.5. e.g. 1234.43 → roundOff = -0.43,
     // roundedTotal = 1234; 1234.78 → roundOff = +0.22, roundedTotal =
     // 1235. The user never enters this — it's surfaced read-only.
-    const roundedTotal = Math.round(totalWithGST);
-    const roundOff = Number((roundedTotal - totalWithGST).toFixed(2));
+    // A reverse-charge bill is exactly the taxable value, so it is not rounded.
+    const roundedTotal = isRcm ? Number(totalWithGST.toFixed(2)) : Math.round(totalWithGST);
+    const roundOff = isRcm ? 0 : Number((roundedTotal - totalWithGST).toFixed(2));
+    // What the vendor is paid. Under reverse charge the GST goes to the government.
+    const billValue = isRcm ? Number(totalAmount.toFixed(2)) : roundedTotal;
 
     const tdsAmount =
       taxFlags.isTdsApplicable === "yes"
@@ -544,10 +550,11 @@ export default function NewPurchasePage() {
       totalWithGST,
       roundOff,
       roundedTotal,
+      billValue,
       tdsAmount,
       tcsAmount,
     };
-  }, [items, isIntraState, taxFlags, isAssetPurchase, invoiceEntry]);
+  }, [items, isIntraState, isRcm, taxFlags, isAssetPurchase, invoiceEntry]);
 
   React.useEffect(() => {
     if (!applyAdvance || !formData.agencyId || !formData.branchId) {
@@ -561,7 +568,7 @@ export default function NewPurchasePage() {
       branchId: formData.branchId,
       direction: "OUTWARD",
       purchaseOrderId: selectedPurchaseOrderId || undefined,
-      invoiceTotal: summaryTotals.roundedTotal,
+      invoiceTotal: summaryTotals.billValue,
       applyAdvance: true,
     }).then((response) => {
       if (!cancelled) setAdvancePreview(response.data ?? null);
@@ -578,7 +585,7 @@ export default function NewPurchasePage() {
     formData.agencyId,
     formData.branchId,
     selectedPurchaseOrderId,
-    summaryTotals.roundedTotal,
+    summaryTotals.billValue,
   ]);
 
   return (
@@ -647,20 +654,6 @@ export default function NewPurchasePage() {
                     setFormData({ ...formData, invoiceNo: e.target.value })
                   }
                 />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="isRcm">RCM Purchase</Label>
-                <label
-                  htmlFor="isRcm"
-                  className="flex h-10 items-center gap-2 rounded-md border border-input bg-background px-3 text-sm"
-                >
-                  <Checkbox
-                    id="isRcm"
-                    checked={isRcm}
-                    onCheckedChange={(checked) => setIsRcm(checked === true)}
-                  />
-                  Reverse charge applicable
-                </label>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="branch">Branch *</Label>
@@ -964,49 +957,6 @@ export default function NewPurchasePage() {
                     </div>
                   )
                 ) : null}
-                {isRcm && (
-                  <>
-                    <div>
-                      <p className="text-gray-600">Reverse GST</p>
-                      <Input
-                        readOnly
-                        value={summaryTotals.totalGSTAmount.toFixed(2)}
-                        className="mt-1 h-9 bg-white text-right font-semibold"
-                      />
-                    </div>
-                    {formData.agencyId && formData.branchId ? (
-                      isIntraState ? (
-                        <>
-                          <div>
-                            <p className="text-gray-600">Reverse CGST</p>
-                            <Input
-                              readOnly
-                              value={summaryTotals.cgstAmount.toFixed(2)}
-                              className="mt-1 h-9 bg-white text-right font-semibold"
-                            />
-                          </div>
-                          <div>
-                            <p className="text-gray-600">Reverse SGST</p>
-                            <Input
-                              readOnly
-                              value={summaryTotals.sgstAmount.toFixed(2)}
-                              className="mt-1 h-9 bg-white text-right font-semibold"
-                            />
-                          </div>
-                        </>
-                      ) : (
-                        <div>
-                          <p className="text-gray-600">Reverse IGST</p>
-                          <Input
-                            readOnly
-                            value={summaryTotals.igstAmount.toFixed(2)}
-                            className="mt-1 h-9 bg-white text-right font-semibold"
-                          />
-                        </div>
-                      )
-                    ) : null}
-                  </>
-                )}
                 <div>
                   <p className="text-gray-600">Total Amount (with GST)</p>
                   <p className="text-lg font-semibold text-green-600">
@@ -1346,6 +1296,16 @@ export default function NewPurchasePage() {
                 )}
               </div>
             </div>
+
+            <ReverseChargeSection
+              kind="purchase"
+              checked={isRcm}
+              onChange={setIsRcm}
+              taxable={summaryTotals.totalAmount}
+              cgst={summaryTotals.cgstAmount}
+              sgst={summaryTotals.sgstAmount}
+              igst={summaryTotals.igstAmount}
+            />
 
             <div className="space-y-2">
               <Label htmlFor="purchaseAttachment">Invoice Attachment (PDF / Excel)</Label>

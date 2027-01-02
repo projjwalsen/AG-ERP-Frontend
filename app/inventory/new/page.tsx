@@ -12,6 +12,7 @@ import { productApi, CreateProductPayload } from "@/app/services/product.service
 import { ProductType, ProductUsage } from "@/app/types/product";
 import { DataSelect, DataSelectOption } from "@/components/ui/data-select";
 import { useRouter } from "next/navigation";
+import { negativeGstError } from "@/lib/validation";
 import { branchApi } from "@/app/services/branch.service";
 import type { Branch } from "@/app/types/branch";
 import { BranchPicker } from "@/components/branch-picker";
@@ -46,7 +47,7 @@ export default function NewProductPage() {
   const [loading, setLoading] = React.useState(false);
   const [showConfirm, setShowConfirm] = React.useState(false);
   const [branches, setBranches] = React.useState<Branch[]>([]);
-  const [selectedBranchIds, setSelectedBranchIds] = React.useState<string[]>([]);
+  const [selectedBranchId, setSelectedBranchId] = React.useState("");
 
   const [form, setForm] = React.useState<CreateProductPayload>({
     name: "",
@@ -71,7 +72,7 @@ export default function NewProductPage() {
         const nextBranches = response.data?.branches || [];
         setBranches(nextBranches);
         if (nextBranches.length === 1) {
-          setSelectedBranchIds([nextBranches[0].id]);
+          setSelectedBranchId(nextBranches[0].id);
         }
       })
       .catch(() => addToast("Failed to load branches", "error"));
@@ -83,8 +84,8 @@ export default function NewProductPage() {
       addToast("Name and category are required", "error");
       return;
     }
-    if (selectedBranchIds.length === 0) {
-      addToast("Select at least one branch", "error");
+    if (!selectedBranchId) {
+      addToast("Select a branch", "error");
       return;
     }
     if (!form.sellPricePerUnit || form.sellPricePerUnit <= 0) {
@@ -93,6 +94,11 @@ export default function NewProductPage() {
     }
     if (!form.productType) {
       addToast("Product type is required", "error");
+      return;
+    }
+    const gstError = negativeGstError(form.applicableGST);
+    if (gstError) {
+      addToast(gstError, "error");
       return;
     }
     setShowConfirm(true);
@@ -111,7 +117,7 @@ export default function NewProductPage() {
     setShowConfirm(false);
     setLoading(true);
     try {
-      const response = await productApi.create({ ...form, branchIds: selectedBranchIds });
+      const response = await productApi.create({ ...form, branchIds: [selectedBranchId] });
       if (response && response.success) {
         setLoading(false);
         addToast("Product created successfully", "success");
@@ -161,8 +167,8 @@ export default function NewProductPage() {
             <BranchPicker
               id="product-branches"
               branches={branches}
-              value={selectedBranchIds}
-              onChange={setSelectedBranchIds}
+              value={selectedBranchId}
+              onChange={setSelectedBranchId}
               disabled={loading}
             />
 
@@ -262,6 +268,8 @@ export default function NewProductPage() {
                 <Input
                   id="applicableGST"
                   type="number"
+                  min="0"
+                  step="0.01"
                   value={form.applicableGST ?? ""}
                   onChange={(e) => setForm({ ...form, applicableGST: e.target.value ? Number(e.target.value) : undefined })}
                   placeholder="18"

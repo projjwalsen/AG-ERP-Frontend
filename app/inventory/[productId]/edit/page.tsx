@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import { useRouter, useParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { productApi } from "@/app/services/product.service";
 import { Product } from "@/app/types/product";
+import { negativeGstError } from "@/lib/validation";
 import { branchApi } from "@/app/services/branch.service";
 import type { Branch } from "@/app/types/branch";
 import { BranchPicker } from "@/components/branch-picker";
@@ -26,7 +28,8 @@ export default function EditProductPage() {
   const [product, setProduct] = React.useState<Product | null>(null);
   const [form, setForm] = React.useState<Record<string, unknown>>({});
   const [branches, setBranches] = React.useState<Branch[]>([]);
-  const [selectedBranchIds, setSelectedBranchIds] = React.useState<string[]>([]);
+  const [selectedBranchId, setSelectedBranchId] = React.useState("");
+  useDefaultBranch(branches, selectedBranchId, setSelectedBranchId);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -70,7 +73,7 @@ export default function EditProductPage() {
         sellPricePerUnit: res.data.product.sellPricePerUnit,
         productType: res.data.product.productType,
       });
-      setSelectedBranchIds((res.data.product.branches || []).map((row) => row.branchId));
+      setSelectedBranchId(res.data.product.branches?.[0]?.branchId || "");
     };
 
     loadProduct();
@@ -90,13 +93,9 @@ export default function EditProductPage() {
   const handleSave = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!product) return;
-    if (selectedBranchIds.length === 0) {
-      addToast("Select at least one branch", "error");
-      return;
-    }
     setLoading(true);
     try {
-      const payload: Record<string, unknown> = { ...form, branchIds: selectedBranchIds };
+      const payload: Record<string, unknown> = { ...form, branchIds: [selectedBranchId] };
       for (const key of ["density", "minimumStockKG", "applicableGST", "hsnNo"]) {
         if (payload[key] === null || payload[key] === "") delete payload[key];
       }
@@ -146,14 +145,14 @@ export default function EditProductPage() {
       <h1 className="text-2xl font-bold text-gray-900">Edit Product</h1>
       <p className="text-gray-500 mt-1">Update master fields. Blending composition is managed under Manufacturing.</p>
 
-      <form onSubmit={handleSave} className="mt-6 space-y-6">
+      <form onSubmit={handleSave} className="mt-6 space-y-6" noValidate>
         <Card>
           <CardContent className="pt-6 space-y-4">
             <BranchPicker
               id="edit-product-branches"
               branches={branches}
-              value={selectedBranchIds}
-              onChange={setSelectedBranchIds}
+              value={selectedBranchId}
+              onChange={setSelectedBranchId}
               disabled={loading}
             />
 
@@ -199,6 +198,8 @@ export default function EditProductPage() {
                 <Label>GST %</Label>
                 <Input
                   type="number"
+                  min="0"
+                  step="0.01"
                   value={form.applicableGST === undefined || form.applicableGST === null ? "" : String(form.applicableGST)}
                   onChange={(e) =>
                     setForm({

@@ -34,8 +34,8 @@ export default function PendingPurchaseOrdersPage() {
   const { purchaseOrders, isLoading, pagination } = useAppSelector((state) => state.purchaseOrders);
   const { permissions } = useAppSelector((state) => state.auth);
 
-  const canApprove = hasModulePermission(permissions, "PURCHASE", "APPROVE");
-  const canView = hasModulePermission(permissions, "PURCHASE", "VIEW");
+  const canApprove = hasModulePermission(permissions, "PURCHASE_ORDER", "APPROVE");
+  const canView = hasModulePermission(permissions, "PURCHASE_ORDER", "VIEW");
 
   const [pageIndex, setPageIndex] = React.useState(0);
   const [searchTerm, setSearchTerm] = React.useState("");

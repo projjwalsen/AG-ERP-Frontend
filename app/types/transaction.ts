@@ -324,6 +324,9 @@ export interface GetTransactionsParams {
   paymentType?: TransactionPaymentType;
   settlementType?: SettlementType;
   suspenseAccount?: boolean;
+  paymentMode?: PaymentMode;
+  fromDate?: string;
+  toDate?: string;
 }
 
 export interface CreateTransactionPayload {

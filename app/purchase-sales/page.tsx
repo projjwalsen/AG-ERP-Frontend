@@ -21,8 +21,11 @@ import { ImportButton } from "@/app/components/import/ImportButton";
 import { Purchase } from "@/app/types/purchase";
 import { Sales } from "@/app/types/sales";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { RcmBillNote, RcmInvoiceSummary } from "@/components/reverse-charge";
 import { hasModulePermission } from "@/lib/usePermissions";
+import { canOpenPage } from "@/lib/modules";
 import { openBlobInNewTab } from "@/lib/openAttachment";
+import { downloadFile } from "@/lib/download";
 import { InvoiceAdvanceNote } from "@/app/transactions/components/InvoiceAdvanceNote";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -52,8 +55,12 @@ function PurchaseSalesContent() {
   // specific tab via ?tab=sale. Defaults to "purchase" otherwise.
   const searchParams = useSearchParams();
   const tabFromUrl = searchParams?.get("tab");
-  const defaultTab = tabFromUrl === "sale" || tabFromUrl === "sales" ? "sales" : "purchase";
   const router = useRouter();
+  const permissions = useAppSelector((state) => state.auth.permissions);
+  const canPurchase = hasModulePermission(permissions, "PURCHASE", "VIEW");
+  const canSale = hasModulePermission(permissions, "SALE", "VIEW");
+  const wantsSales = tabFromUrl === "sale" || tabFromUrl === "sales";
+  const defaultTab = canSale && (wantsSales || !canPurchase) ? "sales" : "purchase";
 
   const handleTabChange = (value: string) => {
     // Reflect the active tab in the URL so back-navigation / refresh
@@ -78,6 +85,7 @@ function PurchaseSalesContent() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {canOpenPage(permissions, "/purchase-order") && (
           <Button
             variant="outline"
             className="w-fit gap-2 border-blue-500 text-blue-600 hover:bg-blue-50"
@@ -86,6 +94,8 @@ function PurchaseSalesContent() {
             <ArrowLeftRight className="h-4 w-4" />
             Purchase Order
           </Button>
+          )}
+          {canOpenPage(permissions, "/sales-order") && (
           <Button
             variant="outline"
             className="w-fit gap-2 border-emerald-500 text-emerald-600 hover:bg-emerald-50"
@@ -94,19 +104,24 @@ function PurchaseSalesContent() {
             <Receipt className="h-4 w-4" />
             Sales Order
           </Button>
+          )}
         </div>
       </div>
 
       <Tabs value={defaultTab} onValueChange={handleTabChange} className="w-full">
         <TabsList className="grid w-full grid-cols-2 max-w-md mb-6 bg-gray-100">
+          {canPurchase && (
           <TabsTrigger value="purchase" className="flex items-center gap-2">
             <ShoppingCart className="h-4 w-4" />
             Purchase
           </TabsTrigger>
+          )}
+          {canSale && (
           <TabsTrigger value="sales" className="flex items-center gap-2">
             <Receipt className="h-4 w-4" />
             Sales
           </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="purchase">
@@ -137,6 +152,8 @@ function PurchaseTab() {
   const [searchTerm, setSearchTerm] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("");
   const [voucherTypeFilter, setVoucherTypeFilter] = React.useState<"PURCHASE" | "RCM_PURCHASE" | "">("");
+  const [fromDate, setFromDate] = React.useState("");
+  const [toDate, setToDate] = React.useState("");
   const [currentPage, setCurrentPage] = React.useState(1);
 
   const [viewModal, setViewModal] = React.useState<{ open: boolean; purchase: Purchase | null }>({
@@ -145,17 +162,20 @@ function PurchaseTab() {
   });
   const [viewLoading, setViewLoading] = React.useState(false);
   const [attachmentLoading, setAttachmentLoading] = React.useState(false);
+  const [exporting, setExporting] = React.useState(false);
 
   React.useEffect(() => {
-    fetchPurchases(currentPage, statusFilter, voucherTypeFilter, searchTerm);
-  }, [currentPage, statusFilter, voucherTypeFilter, searchTerm]);
+    fetchPurchases(currentPage, statusFilter, voucherTypeFilter, searchTerm, fromDate, toDate);
+  }, [currentPage, statusFilter, voucherTypeFilter, searchTerm, fromDate, toDate]);
 
-  const fetchPurchases = async (page = currentPage, status?: string, voucherType?: string, search?: string) => {
+  const fetchPurchases = async (page = currentPage, status?: string, voucherType?: string, search?: string, from = fromDate, to = toDate) => {
     try {
       const params: any = { page, limit: 10 };
       if (status) params.status = status;
       if (voucherType) params.voucherType = voucherType;
       if (search?.trim()) params.search = search.trim();
+      if (from) params.fromDate = from;
+      if (to) params.toDate = to;
       await dispatch(fetchAllPurchases(params)).unwrap();
     } catch (err: any) {
       addToast(err || "Failed to fetch purchases", "error");
@@ -199,6 +219,28 @@ function PurchaseTab() {
   };
 
   const filteredPurchases = purchases;
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await downloadFile(
+        `api/purchases/get-all?${new URLSearchParams({
+          export: "true",
+          ...(searchTerm.trim() ? { search: searchTerm.trim() } : {}),
+          ...(statusFilter ? { status: statusFilter } : {}),
+          ...(voucherTypeFilter ? { voucherType: voucherTypeFilter } : {}),
+          ...(fromDate ? { fromDate } : {}),
+          ...(toDate ? { toDate } : {}),
+        }).toString()}`,
+        "purchases.xlsx"
+      );
+      addToast("Purchases exported successfully", "success");
+    } catch (err: any) {
+      addToast(err?.message || "Failed to export purchases", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -279,8 +321,14 @@ function PurchaseTab() {
           <option value="PURCHASE">Normal Purchase</option>
           <option value="RCM_PURCHASE">RCM Purchase</option>
         </select>
-        <Button variant="outline" size="sm" onClick={() => fetchPurchases(currentPage, statusFilter, voucherTypeFilter, searchTerm)}>
+        <Input type="date" aria-label="Purchase invoice date from" title="Invoice date from" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setCurrentPage(1); }} className="w-40" />
+        <Input type="date" aria-label="Purchase invoice date to" title="Invoice date to" value={toDate} onChange={(e) => { setToDate(e.target.value); setCurrentPage(1); }} className="w-40" />
+        <Button variant="outline" size="sm" onClick={() => fetchPurchases(currentPage, statusFilter, voucherTypeFilter, searchTerm, fromDate, toDate)}>
           <RefreshCw className="h-4 w-4" />
+        </Button>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExport} loading={exporting}>
+          <Download className="h-3.5 w-3.5" />
+          Export Excel
         </Button>
       </div>
 
@@ -308,7 +356,7 @@ function PurchaseTab() {
                     <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase">GST</th>
                     <th className="text-right px-4 py-3 text-xs font-medium text-gray-500 uppercase">Grand Total</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Status</th>
-                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Created At</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Invoice Date</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Actions</th>
                   </tr>
                 </thead>
@@ -345,6 +393,7 @@ function PurchaseTab() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <span className="text-sm font-semibold text-green-600">{formatCurrency(Number(purchase.grandTotal || 0))}</span>
+                        <RcmBillNote invoice={purchase} />
                       </td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[purchase.status]?.bg} ${statusColors[purchase.status]?.text}`}>
@@ -352,7 +401,7 @@ function PurchaseTab() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-sm text-gray-500">
-                        {formatDateTime(purchase.createdAt)}
+                        {formatDateTime(purchase.invoiceDate || purchase.createdAt)}
                       </td>
                       <td className="px-4 py-3">
                         {canPurchaseView && (
@@ -598,6 +647,9 @@ function PurchaseTab() {
                 ))}
               </div>
 
+              {viewModal.purchase.isRcm || viewModal.purchase.voucherType === "RCM_PURCHASE" ? (
+                <RcmInvoiceSummary kind="purchase" invoice={viewModal.purchase} />
+              ) : (
               <div className="bg-gradient-to-r from-green-50 to-blue-50 rounded-lg p-4 border border-green-200">
                 <h4 className="text-sm font-semibold text-gray-900 mb-4">Invoice Summary</h4>
                 <div className="grid grid-cols-3 gap-4">
@@ -615,6 +667,7 @@ function PurchaseTab() {
                   </div>
                 </div>
               </div>
+              )}
 
               <InvoiceAdvanceNote
                 adjustment={viewModal.purchase.advanceAdjustment}
@@ -700,6 +753,8 @@ function SalesTab() {
 
   const [searchTerm, setSearchTerm] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState<string>("");
+  const [fromDate, setFromDate] = React.useState("");
+  const [toDate, setToDate] = React.useState("");
   const [currentPage, setCurrentPage] = React.useState(1);
 
   const [viewModal, setViewModal] = React.useState<{ open: boolean; sale: Sales | null }>({
@@ -717,10 +772,11 @@ function SalesTab() {
   }>({ open: false, loading: false, objectUrl: null, filename: "", saleId: null });
   const [pdfActionLoading, setPdfActionLoading] = React.useState(false);
   const [attachmentLoading, setAttachmentLoading] = React.useState(false);
+  const [exporting, setExporting] = React.useState(false);
 
   React.useEffect(() => {
-    fetchSales(currentPage, statusFilter, searchTerm);
-  }, [currentPage, statusFilter, searchTerm]);
+    fetchSales(currentPage, statusFilter, searchTerm, fromDate, toDate);
+  }, [currentPage, statusFilter, searchTerm, fromDate, toDate]);
 
   // Revoke any active blob URL when the preview closes / component unmounts
   React.useEffect(() => {
@@ -788,11 +844,13 @@ function SalesTab() {
     }
   };
 
-  const fetchSales = async (page = currentPage, status?: string, search?: string) => {
+  const fetchSales = async (page = currentPage, status?: string, search?: string, from = fromDate, to = toDate) => {
     try {
       const params: any = { page, limit: 10 };
       if (status) params.status = status;
       if (search?.trim()) params.search = search.trim();
+      if (from) params.fromDate = from;
+      if (to) params.toDate = to;
       await dispatch(fetchAllSales(params)).unwrap();
     } catch (err: any) {
       addToast(err || "Failed to fetch sales", "error");
@@ -819,6 +877,27 @@ function SalesTab() {
   };
 
   const filteredSales = sales;
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await downloadFile(
+        `api/sales/get-all?${new URLSearchParams({
+          export: "true",
+          ...(searchTerm.trim() ? { search: searchTerm.trim() } : {}),
+          ...(statusFilter ? { status: statusFilter } : {}),
+          ...(fromDate ? { fromDate } : {}),
+          ...(toDate ? { toDate } : {}),
+        }).toString()}`,
+        "sales.xlsx"
+      );
+      addToast("Sales exported successfully", "success");
+    } catch (err: any) {
+      addToast(err?.message || "Failed to export sales", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -878,8 +957,14 @@ function SalesTab() {
           <option value="APPROVED">Approved</option>
           <option value="REJECTED">Rejected</option>
         </select>
-        <Button variant="outline" size="sm" onClick={() => fetchSales(currentPage, statusFilter, searchTerm)}>
+        <Input type="date" aria-label="Sales invoice date from" title="Invoice date from" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setCurrentPage(1); }} className="w-40" />
+        <Input type="date" aria-label="Sales invoice date to" title="Invoice date to" value={toDate} onChange={(e) => { setToDate(e.target.value); setCurrentPage(1); }} className="w-40" />
+        <Button variant="outline" size="sm" onClick={() => fetchSales(currentPage, statusFilter, searchTerm, fromDate, toDate)}>
           <RefreshCw className="h-4 w-4" />
+        </Button>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExport} loading={exporting}>
+          <Download className="h-3.5 w-3.5" />
+          Export Excel
         </Button>
       </div>
 
@@ -906,7 +991,7 @@ function SalesTab() {
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Qty</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Total Amount</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Status</th>
-                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Created At</th>
+                    <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Invoice Date</th>
                     <th className="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Invoice</th>
                   </tr>
                 </thead>
@@ -944,6 +1029,7 @@ function SalesTab() {
                       </td>
                       <td className="px-4 py-3 text-sm text-green-600 font-semibold">
                         {sale.items?.[0]?.totalAmount || 0}
+                        <RcmBillNote invoice={sale} />
                       </td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${statusColors[sale.status]?.bg} ${statusColors[sale.status]?.text}`}>
@@ -951,7 +1037,7 @@ function SalesTab() {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-sm text-gray-500">
-                        {formatDateTime(sale.createdAt)}
+                        {formatDateTime(sale.invoiceDate || sale.createdAt)}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1">
@@ -1200,7 +1286,7 @@ function SalesTab() {
                         </div>
                         <div>
                           <p className="text-xs text-gray-500">GST %</p>
-                          <p className="text-sm">{item.product.applicableGST || "-"}%</p>
+                          <p className="text-sm">{Number(item.gstPercent ?? item.product.applicableGST ?? 0)}%</p>
                         </div>
                         <div>
                           <p className="text-xs text-gray-500">Density</p>
@@ -1215,6 +1301,28 @@ function SalesTab() {
                   </div>
                 ))}
               </div>
+
+              {viewModal.sale.isRcm ? (
+                <RcmInvoiceSummary kind="sale" invoice={viewModal.sale} />
+              ) : (
+                <div className="bg-gradient-to-r from-green-50 to-blue-50 rounded-lg p-4 border border-green-200">
+                  <h4 className="text-sm font-semibold text-gray-900 mb-4">Invoice Summary</h4>
+                  <div className="grid grid-cols-3 gap-4">
+                    <div className="bg-white rounded-lg p-3">
+                      <p className="text-xs text-gray-500 uppercase mb-1">Subtotal Amount</p>
+                      <p className="text-lg font-semibold text-gray-900">{formatCurrency(Number(viewModal.sale.subTotalAmount || 0))}</p>
+                    </div>
+                    <div className="bg-white rounded-lg p-3">
+                      <p className="text-xs text-gray-500 uppercase mb-1">Total GST</p>
+                      <p className="text-lg font-semibold text-blue-600">{formatCurrency(Number(viewModal.sale.totalGSTAmount || 0))}</p>
+                    </div>
+                    <div className="bg-white rounded-lg p-3">
+                      <p className="text-xs text-gray-500 uppercase mb-1">Grand Total</p>
+                      <p className="text-lg font-semibold text-green-600">{formatCurrency(Number(viewModal.sale.grandTotal || 0))}</p>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <InvoiceAdvanceNote
                 adjustment={viewModal.sale.advanceAdjustment}

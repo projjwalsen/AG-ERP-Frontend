@@ -1,10 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { Checkbox } from "@/components/ui/checkbox";
+import { DataSelect } from "@/components/ui/data-select";
 import { Label } from "@/components/ui/label";
+import { branchApi } from "@/app/services/branch.service";
 import type { Branch } from "@/app/types/branch";
 
+/** A product or agency belongs to exactly one branch. */
 export function BranchPicker({
   id,
   branches,
@@ -14,58 +16,67 @@ export function BranchPicker({
 }: {
   id?: string;
   branches: Branch[];
-  value: string[];
-  onChange: (branchIds: string[]) => void;
+  value: string;
+  onChange: (branchId: string) => void;
   disabled?: boolean;
 }) {
-  const toggle = (branchId: string, checked: boolean) => {
-    if (checked) {
-      onChange([...new Set([...value, branchId])]);
-      return;
-    }
-    onChange(value.filter((id) => id !== branchId));
-  };
-
   return (
     <div className="space-y-2">
-      <Label id={id ? `${id}-label` : undefined}>Branch *</Label>
-      <div
+      <Label htmlFor={id}>Branch Name *</Label>
+      <DataSelect
         id={id}
-        role="group"
-        aria-labelledby={id ? `${id}-label` : undefined}
-        className="space-y-2 rounded-lg border border-gray-200 bg-white p-3"
-      >
-        {branches.length === 0 ? (
-          <p className="text-sm text-gray-500">No active branches available</p>
-        ) : (
-          branches.map((branch) => {
-            const checked = value.includes(branch.id);
-            return (
-              <label
-                key={branch.id}
-                className="flex cursor-pointer items-start gap-2 text-sm text-gray-800"
-              >
-                <Checkbox
-                  checked={checked}
-                  disabled={disabled}
-                  onCheckedChange={(next) => toggle(branch.id, next === true)}
-                  className="mt-0.5"
-                />
-                <span>
-                  <span className="font-medium">{branch.name}</span>
-                  {branch.code ? (
-                    <span className="ml-2 text-xs text-gray-500">{branch.code}</span>
-                  ) : null}
-                </span>
-              </label>
-            );
-          })
-        )}
-      </div>
-      <p className="text-xs text-gray-500">
-        Choose one or more branches this record belongs to.
-      </p>
+        value={value}
+        onChange={onChange}
+        options={branches.map((branch) => ({
+          value: branch.id,
+          label: branch.name,
+          description: branch.code,
+        }))}
+        placeholder={branches.length === 0 ? "No active branches available" : "Select branch"}
+        showDescriptionInTrigger={false}
+        disabled={disabled}
+        required
+        disablePortal
+        panelClassName="w-full"
+      />
     </div>
+  );
+}
+
+/** List filter. A user with one branch sees that branch, fixed. */
+export function BranchFilter({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (branchId: string) => void;
+}) {
+  const [branches, setBranches] = React.useState<Branch[]>([]);
+
+  React.useEffect(() => {
+    branchApi
+      .getActive()
+      .then((response) => setBranches(response.data?.branches || []))
+      .catch(() => setBranches([]));
+  }, []);
+
+  if (branches.length === 0) return null;
+  const only = branches.length === 1;
+  return (
+    <select
+      aria-label="Branch"
+      value={only ? branches[0].id : value}
+      disabled={only}
+      onChange={(event) => onChange(event.target.value)}
+      className="max-w-xs disabled:bg-gray-50 disabled:text-gray-600 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
+    >
+      {!only && <option value="">All Branches</option>}
+      {branches.map((branch) => (
+        <option key={branch.id} value={branch.id}>
+          {branch.name}
+        </option>
+      ))}
+    </select>
   );
 }
 

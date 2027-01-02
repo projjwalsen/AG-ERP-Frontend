@@ -25,7 +25,8 @@ import {
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { useAppSelector } from "@/app/store/hooks";
 import { productApi, UpdateProductPayload } from "@/app/services/product.service";
-import { AssignedBranchNames } from "@/components/branch-picker";
+import { AssignedBranchNames, BranchFilter } from "@/components/branch-picker";
+import { ProductKpiCards } from "@/components/masters/master-kpis";
 import {
   importProductMaster,
   ProductImportProgress,
@@ -34,6 +35,7 @@ import { hasModulePermission } from "@/lib/usePermissions";
 import { downloadFile } from "@/lib/download";
 import { Product } from "@/app/types/product";
 import { useRouter } from "next/navigation";
+import { negativeGstError } from "@/lib/validation";
 
 const categoryOptions = [
   "ALL",
@@ -64,6 +66,7 @@ function ProductsTab() {
   const [products, setProducts] = React.useState<Product[]>([]);
   const [searchTerm, setSearchTerm] = React.useState("");
   const [selectedCategory, setSelectedCategory] = React.useState("");
+  const [branchFilter, setBranchFilter] = React.useState("");
   const [currentPage, setCurrentPage] = React.useState(1);
   const [pagination, setPagination] = React.useState<{ total: number; totalPages: number; page: number; limit: number } | null>(null);
   const [editModalOpen, setEditModalOpen] = React.useState(false);
@@ -102,12 +105,12 @@ function ProductsTab() {
     if (canView) {
       fetchProducts(1, searchTerm, selectedCategory);
     }
-  }, [searchTerm, selectedCategory]);
+  }, [searchTerm, selectedCategory, branchFilter]);
 
   const fetchProducts = async (page: number = 1, search?: string, category?: string) => {
     setLoading(true);
     try {
-      const response = await productApi.getAll({ page, limit: 10, search, category });
+      const response = await productApi.getAll({ page, limit: 10, search, category, branchId: branchFilter });
       const productsData = response.data?.products ?? [];
       setProducts(productsData);
       if (response.data && typeof response.data === "object" && "pagination" in response.data) {
@@ -167,6 +170,7 @@ function ProductsTab() {
           export: "true",
           ...(searchTerm ? { search: searchTerm } : {}),
           ...(selectedCategory ? { category: selectedCategory } : {}),
+          ...(branchFilter ? { branchId: branchFilter } : {}),
         }).toString()}`,
         "products.xlsx"
       );
@@ -262,6 +266,11 @@ function ProductsTab() {
         )}
       </div>
 
+      <ProductKpiCards
+        filters={{ search: searchTerm.trim(), category: selectedCategory, branchId: branchFilter }}
+        refreshKey={products}
+      />
+
       <div className="flex items-center gap-4 bg-white p-4 rounded-lg border border-gray-200">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -284,13 +293,15 @@ function ProductsTab() {
             ))}
           </select>
         </div> */}
-        {(searchTerm || selectedCategory) && (
+        <BranchFilter value={branchFilter} onChange={setBranchFilter} />
+        {(searchTerm || selectedCategory || branchFilter) && (
           <Button
             variant="ghost"
             size="sm"
             onClick={() => {
               setSearchTerm("");
               setSelectedCategory("");
+              setBranchFilter("");
             }}
           >
             Clear
@@ -304,7 +315,7 @@ function ProductsTab() {
           loading={exporting}
         >
           <Download className="h-3.5 w-3.5" />
-          Export
+          Export Excel
         </Button>
       </div>
 
@@ -783,6 +794,11 @@ function EditProductModal({
       addToast("Name and category are required", "error");
       return;
     }
+    const gstError = negativeGstError(form.applicableGST);
+    if (gstError) {
+      addToast(gstError, "error");
+      return;
+    }
     setShowConfirm(true);
   };
 
@@ -814,7 +830,7 @@ function EditProductModal({
           </DialogTitle>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div className="space-y-2">
             <Label htmlFor="edit-name">Product Name *</Label>
             <Input
@@ -866,6 +882,8 @@ function EditProductModal({
               <Input
                 id="edit-applicableGST"
                 type="number"
+                min="0"
+                step="0.01"
                 value={form.applicableGST ?? ""}
                 onChange={(e) => setForm({ ...form, applicableGST: e.target.value ? Number(e.target.value) : undefined })}
               />

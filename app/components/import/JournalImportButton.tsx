@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import { FileSpreadsheet, Loader2, Upload, X, AlertTriangle, CheckCircle2 } from "lucide-react";
 import {
   Dialog,
@@ -61,6 +62,7 @@ export function JournalImportButton({
   const [progress, setProgress] =
     React.useState<JournalImportProgress | null>(null);
   const [branchId, setBranchId] = React.useState("");
+  useDefaultBranch(branches, branchId, setBranchId);
   const [openingDate, setOpeningDate] = React.useState("");
 
   const handleSelectFile = (e: React.ChangeEvent<HTMLInputElement>) => {

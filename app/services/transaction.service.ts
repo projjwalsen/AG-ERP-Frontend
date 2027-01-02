@@ -59,6 +59,9 @@ export const transactionApi = {
     if (params?.direction) queryParams.append("direction", params.direction);
     if (params?.paymentType) queryParams.append("paymentType", params.paymentType);
     if (params?.settlementType) queryParams.append("settlementType", params.settlementType);
+    if (params?.paymentMode) queryParams.append("paymentMode", params.paymentMode);
+    if (params?.fromDate) queryParams.append("fromDate", params.fromDate);
+    if (params?.toDate) queryParams.append("toDate", params.toDate);
     if (params?.suspenseAccount !== undefined) {
       queryParams.append("suspenseAccount", String(params.suspenseAccount));
     }

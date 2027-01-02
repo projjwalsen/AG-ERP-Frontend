@@ -1,18 +1,17 @@
 "use client";
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import Link from "next/link";
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Clock,
   Plus,
-  Receipt,
   Search,
   RefreshCcw,
   Download,
   Calendar,
   FileText,
-  AlertCircle,
   Lock,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -23,7 +22,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PageHeader } from "@/components/layout";
 import { useToast, ToastContainer } from "@/components/ui/toast";
-import { formatCurrency } from "@/lib/utils";
 import { hasModulePermission } from "@/lib/usePermissions";
 import { downloadFile } from "@/lib/download";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
@@ -45,93 +43,7 @@ import {
   TransactionStatus,
 } from "@/app/types/transaction";
 import { TransactionTable } from "./components/TransactionTable";
-
-// ============== STAT CARD ==============
-// Module-scope (not inline) so the React reconciler can keep the
-// component identity stable across renders — declaring it inside the
-// parent component would reset its state every render.
-const StatCardLink = ({
-  href,
-  className,
-  children,
-}: {
-  href: string;
-  className?: string;
-  children: React.ReactNode;
-}) => (
-  <Link href={href} className={className}>
-    {children}
-  </Link>
-);
-
-const StatCardBox = ({
-  className,
-  children,
-}: {
-  className?: string;
-  children: React.ReactNode;
-}) => <div className={className}>{children}</div>;
-
-// Union wrapper accepts either shape (with or without `href`). Using
-// `any` here would silence the broader strict-mode checks elsewhere;
-// a small structural union keeps the JSX well-typed.
-// Union wrapper accepts either shape (with or without `href`).
-type StatCardWrapperProps = (
-  | { href: string; className?: string }
-  | { className?: string }
-) & { children?: React.ReactNode };
-
-function StatCard({
-  title,
-  value,
-  hint,
-  icon: Icon,
-  iconBg,
-  iconColor,
-  link,
-}: {
-  title: string;
-  value: string | number;
-  hint?: string;
-  icon: React.ElementType;
-  iconBg: string;
-  iconColor: string;
-  link?: { label: string; href: string };
-}) {
-  const Wrapper: React.ElementType = link ? StatCardLink : StatCardBox;
-  const wrapperProps: StatCardWrapperProps = link
-    ? { href: link.href, className: "block transition-transform hover:-translate-y-0.5" }
-    : { className: "block transition-transform hover:-translate-y-0.5" };
-  return (
-    <Wrapper {...wrapperProps}>
-      <Card className="border-0 shadow-sm hover:shadow-md transition-shadow h-full">
-        <CardContent className="p-5">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-medium text-gray-500 uppercase tracking-wide">
-                {title}
-              </p>
-              <p className="text-2xl font-bold text-gray-900 mt-1.5 truncate">
-                {value}
-              </p>
-              {hint && <p className="text-xs text-gray-500 mt-1">{hint}</p>}
-              {link && (
-                <p className="text-xs font-medium text-blue-600 mt-2 hover:underline">
-                  {link.label} →
-                </p>
-              )}
-            </div>
-            <div
-              className={`shrink-0 p-2.5 rounded-xl ${iconBg}`}
-            >
-              <Icon className={`h-5 w-5 ${iconColor}`} />
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </Wrapper>
-  );
-}
+import { TransactionKpiCards } from "./components/TransactionKpis";
 
 // ============== FILTER SELECT ==============
 function FilterSelect({
@@ -258,6 +170,7 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
 
   const [search, setSearch] = React.useState<string>("");
   const [branchFilter, setBranchFilter] = React.useState<string>("");
+  useDefaultBranch(branches, branchFilter, setBranchFilter);
   const [paymentModeFilter, setPaymentModeFilter] = React.useState<string>("");
   const [settlementFilter, setSettlementFilter] = React.useState<string>("");
   const [statusFilter, setStatusFilter] = React.useState<string>("");
@@ -302,8 +215,11 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
     if (branchFilter) params.branchId = branchFilter;
     if (statusFilter) params.status = statusFilter as TransactionStatus;
     if (settlementFilter) params.settlementType = settlementFilter as SettlementType;
+    if (paymentModeFilter) params.paymentMode = paymentModeFilter as PaymentMode;
+    if (dateFrom) params.fromDate = dateFrom;
+    if (dateTo) params.toDate = dateTo;
     dispatch(fetchAllTransactions(params));
-  }, [dispatch, currentPage, search, branchFilter, statusFilter, settlementFilter, direction]);
+  }, [dispatch, currentPage, search, branchFilter, statusFilter, settlementFilter, paymentModeFilter, dateFrom, dateTo, direction]);
 
   React.useEffect(() => {
     fetchTransactions();
@@ -320,47 +236,18 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
     if (error) addToast(error, "error");
   }, [error, addToast]);
 
-  // Client-side filters the backend doesn't expose.
-  const filtered = React.useMemo(() => {
-    let list = [...transactions];
-    // Hard-filter by direction as a defence-in-depth measure in case the
-    // backend returns stale rows from before the direction param was sent.
-    list = list.filter((t) => t.direction === direction);
-    if (paymentModeFilter)
-      list = list.filter(
-        (t) => t.paymentMode === (paymentModeFilter as PaymentMode)
-      );
-    if (dateFrom) {
-      const from = new Date(dateFrom).getTime();
-      list = list.filter((t) => new Date(t.createdAt).getTime() >= from);
-    }
-    if (dateTo) {
-      const to = new Date(dateTo).getTime();
-      list = list.filter((t) => new Date(t.createdAt).getTime() <= to);
-    }
-    return list;
-  }, [transactions, paymentModeFilter, dateFrom, dateTo, direction]);
+  // Defence in depth in case the store still holds the other tab's rows.
+  const filtered = React.useMemo(
+    () => transactions.filter((t) => t.direction === direction),
+    [transactions, direction]
+  );
 
   const totalPages = pagination?.totalPages ?? 1;
   const total = pagination?.total ?? 0;
 
-  const totalAmount = transactions.reduce((s, t) => s + t.amount, 0);
-  const pendingAmount = transactions
-    .filter((t) => t.status === "PENDING")
-    .reduce((s, t) => s + t.amount, 0);
-  const suspenseAmount = transactions
-    .filter((t) => t.suspenseAccount)
-    .reduce((s, t) => s + t.amount, 0);
-  const suspenseCount = transactions.filter((t) => t.suspenseAccount).length;
-  const directionCount = transactions.filter((t) => t.direction === direction)
-    .length;
-
   const isInward = direction === "INWARD";
   const DirectionIcon = isInward ? ArrowDownToLine : ArrowUpFromLine;
   const directionLabel = isInward ? "Inward" : "Outward";
-  const directionColor = isInward
-    ? { iconBg: "bg-emerald-50", iconColor: "text-emerald-600" }
-    : { iconBg: "bg-violet-50", iconColor: "text-violet-600" };
   const newButtonLabel = isInward
     ? "New Inward Transaction"
     : "New Outward Transaction";
@@ -394,6 +281,10 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
           ...(search.trim() ? { search: search.trim() } : {}),
           ...(branchFilter ? { branchId: branchFilter } : {}),
           ...(statusFilter ? { status: statusFilter } : {}),
+          ...(settlementFilter ? { settlementType: settlementFilter } : {}),
+          ...(paymentModeFilter ? { paymentMode: paymentModeFilter } : {}),
+          ...(dateFrom ? { fromDate: dateFrom } : {}),
+          ...(dateTo ? { toDate: dateTo } : {}),
         }).toString()}`,
         `transactions_${direction.toLowerCase()}.xlsx`
       );
@@ -483,12 +374,15 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
           )}
           {canWrite && (
             <>
+              {hasModulePermission(permissions, "ADVANCE", "VIEW") && (
               <Link href="/transactions/advances">
                 <Button variant="outline" className="gap-2 border-amber-500 text-amber-700 hover:bg-amber-50">
                   <FileText className="h-4 w-4" />
                   Advances
                 </Button>
               </Link>
+              )}
+              {hasModulePermission(permissions, "ADVANCE", "WRITE") && (
               <Link
                 href={
                   isInward
@@ -501,12 +395,15 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
                   {isInward ? "Advance Receipt" : "Advance Payment"}
                 </Button>
               </Link>
+              )}
+              {hasModulePermission(permissions, "PURCHASE", "WRITE") && (
               <ImportButton
                 registerType="PURCHASE"
                 label="Import Purchase Register"
                 variant="outline"
                 onCompleted={() => fetchTransactions()}
               />
+              )}
               <JournalImportButton
                 label="Import Journal Register"
                 variant="outline"
@@ -523,46 +420,20 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
         </div>
       </div>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <StatCard
-          title={`${directionLabel} Total`}
-          value={total}
-          hint={`${formatCurrency(totalAmount)} on this page`}
-          icon={Receipt}
-          iconBg="bg-blue-50"
-          iconColor="text-blue-600"
-        />
-        <StatCard
-          title="Pending Authentication"
-          value={pendingTotal ?? 0}
-          hint={`${formatCurrency(pendingAmount)} on this page`}
-          icon={Clock}
-          iconBg="bg-amber-50"
-          iconColor="text-amber-600"
-          link={
-            canApprove
-              ? { label: "Review queue", href: "/transactions/pending" }
-              : undefined
-          }
-        />
-        <StatCard
-          title={`${directionLabel} Count`}
-          value={directionCount}
-          hint="On this page"
-          icon={DirectionIcon}
-          iconBg={directionColor.iconBg}
-          iconColor={directionColor.iconColor}
-        />
-        <StatCard
-          title="Suspense Entries"
-          value={suspenseCount}
-          hint={`${formatCurrency(suspenseAmount)} on this page`}
-          icon={AlertCircle}
-          iconBg="bg-rose-50"
-          iconColor="text-rose-600"
-        />
-      </div>
+      <TransactionKpiCards
+        direction={direction}
+        enabled={canView}
+        canApprove={canApprove}
+        refreshKey={transactions}
+        filters={{
+          search: search.trim(),
+          branchId: branchFilter,
+          settlementType: settlementFilter,
+          paymentMode: paymentModeFilter,
+          fromDate: dateFrom,
+          toDate: dateTo,
+        }}
+      />
 
       {/* Filters Bar */}
       <Card className="border-0 shadow-sm">
@@ -660,7 +531,7 @@ function DirectionTab({ direction }: { direction: TransactionDirection }) {
             )}
             <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExport} loading={exporting}>
               <Download className="h-3.5 w-3.5" />
-              Export
+              Export Excel
             </Button>
           </div>
         </CardContent>

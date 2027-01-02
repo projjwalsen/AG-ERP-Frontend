@@ -65,6 +65,35 @@ function isOpeningBookRow(entry: BranchBookEntry): boolean {
   );
 }
 
+function bookEntryDay(entry: BranchBookEntry): string | null {
+  const raw = entry.transactionDate || entry.date;
+  if (!raw) return null;
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(parsed);
+}
+
+function filterBookEntries(
+  entries: BranchBookEntry[],
+  startDate: string,
+  endDate: string
+): BranchBookEntry[] {
+  if (!startDate && !endDate) return entries;
+  return entries.filter((entry) => {
+    if (isOpeningBookRow(entry)) return true;
+    const day = bookEntryDay(entry);
+    if (!day) return true;
+    if (startDate && day < startDate) return false;
+    if (endDate && day > endDate) return false;
+    return true;
+  });
+}
+
 function formatVoucherType(value: string | null | undefined): string {
   if (!value) return "—";
   return value.replace(/_/g, " ");
@@ -446,14 +475,14 @@ function BranchLedgerDetailContent() {
         fetchLedgerByBranchId({
           branchId,
           category: category as BranchLedgerCategory,
-          startDate: startDate || undefined,
-          endDate: endDate || undefined,
+          startDate: startDate || (isBook ? DEFAULT_BOOK_START_DATE : undefined),
+          endDate: endDate || (isBook ? DEFAULT_BOOK_END_DATE : undefined),
         })
       ).unwrap();
     } catch (err: any) {
       addToast(err || "Failed to fetch branch ledgers", "error");
     }
-  }, [dispatch, branchId, category, startDate, endDate, addToast]);
+  }, [dispatch, branchId, category, startDate, endDate, addToast, isBook]);
 
   React.useEffect(() => {
     fetchData();
@@ -474,8 +503,10 @@ function BranchLedgerDetailContent() {
       const params = new URLSearchParams();
       params.append("export", "true");
       if (category) params.append("category", category);
-      if (startDate) params.append("startDate", startDate);
-      if (endDate) params.append("endDate", endDate);
+      const exportStart = startDate || (isBook ? DEFAULT_BOOK_START_DATE : "");
+      const exportEnd = endDate || (isBook ? DEFAULT_BOOK_END_DATE : "");
+      if (exportStart) params.append("startDate", exportStart);
+      if (exportEnd) params.append("endDate", exportEnd);
       await downloadFile(
         `api/ledgers/branch/${branchId}?${params.toString()}`,
         `${isBook ? (category === "BANK" ? "bank_book" : "cash_book") : "ledger_branch"}_${currentBranchDetail?.branch?.name || branchId}.xlsx`
@@ -492,9 +523,18 @@ function BranchLedgerDetailContent() {
   // a refetch via the useEffect on `fetchData`. The same range stays in
   // the URL when switching between Cash Book and Bank Book.
   const applyFilters = () => {
-    setStartDate(draftStartDate);
-    setEndDate(draftEndDate);
-    replaceQuery({ startDate: draftStartDate, endDate: draftEndDate });
+    const nextStart = draftStartDate || (isBook ? DEFAULT_BOOK_START_DATE : "");
+    const nextEnd = draftEndDate || (isBook ? DEFAULT_BOOK_END_DATE : "");
+    if (nextStart && nextEnd && nextStart > nextEnd) {
+      addToast("Start date cannot be after end date", "error");
+      return;
+    }
+    setDraftStartDate(nextStart);
+    setDraftEndDate(nextEnd);
+    setStartDate(nextStart);
+    setEndDate(nextEnd);
+    setOpenLedgerRef(null);
+    replaceQuery({ startDate: nextStart, endDate: nextEnd });
   };
 
   // Reset button: restore default FY period for Cash/Bank Book, or clear for others.
@@ -874,7 +914,7 @@ function BranchLedgerDetailContent() {
       {/* Ledger table */}
       <Card>
         <CardContent className="p-0">
-          {isBranchDetailLoading && (!isBook || !bookLoaded) ? (
+          {isBranchDetailLoading ? (
             <div className="space-y-3 p-4">
               {[1, 2, 3, 4].map((i) => (
                 <Skeleton key={i} className="h-12 w-full" />
@@ -901,7 +941,13 @@ function BranchLedgerDetailContent() {
                     Back to summary
                   </Button>
                 </div>
-                <BookTable entries={openLedger.ledger.entries || []} />
+                <BookTable
+                  entries={filterBookEntries(
+                    openLedger.ledger.entries || [],
+                    startDate || (isBook ? DEFAULT_BOOK_START_DATE : ""),
+                    endDate || (isBook ? DEFAULT_BOOK_END_DATE : "")
+                  )}
+                />
               </div>
             ) : bookGroups.length > 0 ? (
               <BookSummary
@@ -911,7 +957,13 @@ function BranchLedgerDetailContent() {
                 }
               />
             ) : (
-              <BookTable entries={bookEntries} />
+              <BookTable
+                entries={filterBookEntries(
+                  bookEntries,
+                  startDate || (isBook ? DEFAULT_BOOK_START_DATE : ""),
+                  endDate || (isBook ? DEFAULT_BOOK_END_DATE : "")
+                )}
+              />
             )
           ) : isIncomeExpense ? (
             incomeExpenseEntries.length === 0 ? (
