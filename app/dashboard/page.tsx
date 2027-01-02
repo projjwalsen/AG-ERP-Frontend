@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { motion } from "framer-motion";
 
@@ -18,6 +17,7 @@ import { PageHeader } from "@/components/layout";
 import { formatCurrency, cn } from "@/lib/utils";
 import { Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
 import { DashboardFilters, type DashboardFilterValue } from "@/components/dashboard/DashboardFilters";
+import { DashboardTrendCard } from "@/components/dashboard/DashboardTrendCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { dashboardMatches, dashboardRangeCaption, dashboardRegisterHref, dashboardRevenueHref, dashboardTransactionDate } from "@/lib/dashboard-filters";
 import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
@@ -39,11 +39,6 @@ const itemVariants = {
 function isReadyNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
-
-const DashboardTrendCard = dynamic(
-  () => import("@/components/dashboard/DashboardTrendCard").then((module) => module.DashboardTrendCard),
-  { loading: () => <Skeleton className="h-[270px] rounded-lg" /> },
-);
 
 function StatsCard({ title, value, icon: Icon, color, scope, href, caption }: {
   title: string; value: React.ReactNode; icon: React.ElementType; color: string; scope?: "PERIOD" | "CURRENT"; href?: string; caption?: string;
@@ -185,51 +180,51 @@ function DashboardContent() {
         <div aria-label="Active users count" className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 shadow-sm">
           <Users className="h-4 w-4 text-blue-600" aria-hidden="true" />
           <span className="text-xs font-medium text-gray-600">Users</span>
-          <span className="text-sm font-bold tabular-nums text-gray-900">{summary ? summary.users : "—"}</span>
+          {isReadyNumber(summary?.users) ? <span className="text-sm font-bold tabular-nums text-gray-900">{summary.users}</span> : <Skeleton className="h-5 w-8 rounded" />}
         </div>
       </div>
 
       {error ? <Card className="border-red-200 bg-red-50"><CardContent className="space-y-3 p-4">
         <p role="alert" className="text-sm text-red-700">{error}</p>
         <Button type="button" variant="outline" onClick={() => setRetry((value) => value + 1)}>Retry</Button>
-      </CardContent></Card> : !kpi ? <DashboardLoading /> : <>
+      </CardContent></Card> : <>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
-        <LazyDashboardSection minHeight={270} fallback={<Skeleton className="h-[270px] rounded-lg" />}><DashboardTrendCard title="Revenue" points={kpi.monthlyTrends.revenue} total={kpi.summary.revenue} color="#2563eb" gradient="#3b82f6" href={dashboardRevenueHref(kpi.filters)} /></LazyDashboardSection>
-        <LazyDashboardSection minHeight={270} fallback={<Skeleton className="h-[270px] rounded-lg" />}><DashboardTrendCard title="Purchases" points={kpi.monthlyTrends.purchases} total={kpi.summary.purchases} color="#d97706" gradient="#f59e0b" href={dashboardRegisterHref(kpi.registerFilters, "purchase")} /></LazyDashboardSection>
-        <LazyDashboardSection minHeight={270} fallback={<Skeleton className="h-[270px] rounded-lg" />}><DashboardTrendCard title="Sales" points={kpi.monthlyTrends.sales} total={kpi.summary.sales} color="#7c3aed" gradient="#8b5cf6" href={dashboardRegisterHref(kpi.registerFilters, "sales")} /></LazyDashboardSection>
+        {kpi && isReadyNumber(summary?.revenue) && Array.isArray(kpi.monthlyTrends?.revenue) ? <DashboardTrendCard title="Revenue" points={kpi.monthlyTrends.revenue} total={summary.revenue} color="#2563eb" gradient="#3b82f6" href={dashboardRevenueHref(kpi.filters)} /> : <Skeleton role="status" aria-label="Loading revenue card" className="h-[270px] rounded-lg" />}
+        {kpi && isReadyNumber(summary?.purchases) && Array.isArray(kpi.monthlyTrends?.purchases) ? <DashboardTrendCard title="Purchases" points={kpi.monthlyTrends.purchases} total={summary.purchases} color="#d97706" gradient="#f59e0b" href={dashboardRegisterHref(kpi.registerFilters, "purchase")} /> : <Skeleton role="status" aria-label="Loading purchases card" className="h-[270px] rounded-lg" />}
+        {kpi && isReadyNumber(summary?.sales) && Array.isArray(kpi.monthlyTrends?.sales) ? <DashboardTrendCard title="Sales" points={kpi.monthlyTrends.sales} total={summary.sales} color="#7c3aed" gradient="#8b5cf6" href={dashboardRegisterHref(kpi.registerFilters, "sales")} /> : <Skeleton role="status" aria-label="Loading sales card" className="h-[270px] rounded-lg" />}
       </div>
 
       {/* Current snapshot cards */}
       <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <LazyDashboardSection minHeight={112} fallback={<Skeleton className="h-28 rounded-lg" />}><StatsCard
+        {kpi && isReadyNumber(summary?.inventoryValues) ? <StatsCard
           scope={kpi.metricScopes.inventoryValues}
           title="Inventory Value"
-          value={summary ? formatCurrency(summary.inventoryValues) : "ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â"}
+          value={formatCurrency(summary?.inventoryValues ?? 0)}
           icon={Package}
           color="amber"
           href="/inventory-management"
-        /></LazyDashboardSection>
-        <LazyDashboardSection minHeight={112} fallback={<Skeleton className="h-28 rounded-lg" />}><StatsCard
+        /> : <Skeleton role="status" aria-label="Loading inventory value card" className="h-28 rounded-lg" />}
+        {kpi && isReadyNumber(summary?.outstanding?.receivable) ? <StatsCard
           scope={kpi.metricScopes.outstanding}
           title="Account Receivable"
-          value={summary ? formatCurrency(summary.outstanding.receivable) : "—"}
+          value={formatCurrency(summary?.outstanding?.receivable ?? 0)}
           icon={AlertCircle}
           color="red"
           href="/reports/outstanding"
-        /></LazyDashboardSection>
-        <LazyDashboardSection minHeight={112} fallback={<Skeleton className="h-28 rounded-lg" />}><StatsCard
+        /> : <Skeleton role="status" aria-label="Loading account receivable card" className="h-28 rounded-lg" />}
+        {kpi && isReadyNumber(summary?.outstanding?.payable) ? <StatsCard
           scope={kpi.metricScopes.outstanding}
           title="Account Payable"
-          value={summary ? formatCurrency(summary.outstanding.payable) : "—"}
+          value={formatCurrency(summary?.outstanding?.payable ?? 0)}
           icon={CreditCard}
           color="blue"
           href="/reports/outstanding?type=AP"
-        /></LazyDashboardSection>
+        /> : <Skeleton role="status" aria-label="Loading account payable card" className="h-28 rounded-lg" />}
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {/* Stock Availability Donut Chart */}
-        <LazyDashboardSection className="min-w-0 lg:col-span-1" minHeight={290} fallback={<Skeleton className="h-[290px] rounded-lg" />}><Link href="/inventory-management" prefetch={false} aria-label="View inventory stock availability" className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
+        {kpi && stockDistributionData.length > 0 ? <Link href="/inventory-management" prefetch={false} aria-label="View inventory stock availability" className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
         <Card className="h-full border-0 shadow-sm transition-shadow hover:shadow-md">
           <CardHeader className="border-b border-gray-100 px-4 py-3">
             <div className="flex items-center justify-between">
@@ -300,11 +295,11 @@ function DashboardContent() {
             </div>
           </CardContent>
         </Card>
-        </Link></LazyDashboardSection>
+        </Link> : <Skeleton role="status" aria-label="Loading stock availability card" className="h-[290px] rounded-lg" />}
       </div>
 
       {/* Recent Transactions */}
-      <LazyDashboardSection minHeight={390} fallback={<Skeleton className="h-[390px] rounded-lg" />}><motion.div variants={itemVariants}>
+      {Array.isArray(kpi?.recentTransactions) ? <motion.div variants={itemVariants}>
         <Card className="border-0 shadow-sm">
           <CardHeader className="pb-4 border-b border-gray-100">
             <div className="flex items-center justify-between">
@@ -337,7 +332,7 @@ function DashboardContent() {
             </ScrollArea>
           </CardContent>
         </Card>
-      </motion.div></LazyDashboardSection>
+      </motion.div> : <Skeleton role="status" aria-label="Loading recent transactions card" className="h-[390px] rounded-lg" />}
 
       </>}
     </motion.div>

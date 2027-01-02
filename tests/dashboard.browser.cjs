@@ -57,7 +57,7 @@ async function main(){
    assert.equal(await from.inputValue(),ranges[id][0].split('-').reverse().join('/'));assert.equal(await to.inputValue(),ranges[id][1].split('-').reverse().join('/'));
   }
  }
- settings.delay=600;await period.selectOption('LAST_MONTH');await page.getByRole('status',{name:'Loading dashboard',exact:true}).waitFor();
+ settings.delay=600;await period.selectOption('LAST_MONTH');await page.getByRole('status',{name:'Loading revenue card',exact:true}).waitFor();
  assert.equal(await page.getByText('TODAY ALL customer',{exact:true}).count(),0,'old data shown under new filter');assert.equal(await branch.locator('option').count(),3);
  await rendered(page,'LAST_MONTH ALL customer');settings.delay=0;
  await branch.selectOption(A);await eventually(()=>calls().at(-1)?.query.branchId===A,'Alpha request missing');await branch.selectOption(B);await rendered(page,'LAST_MONTH BETA customer');await pause(600);
