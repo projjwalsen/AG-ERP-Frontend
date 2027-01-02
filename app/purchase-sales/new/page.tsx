@@ -1,7 +1,10 @@
 "use client";
+import { calendarTimestamp } from "@/lib/form-validation";
 
 import * as React from "react";
-import { ShoppingCart, ArrowLeft, Plus, Trash2 } from "lucide-react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
+import { ReverseChargeSection } from "@/components/reverse-charge";
+import { ShoppingCart, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -46,20 +49,6 @@ interface PurchaseItem {
   assetName?: string;
 }
 
-const RCM_PRODUCT_NAME = "RCM Purchase";
-
-const emptyRcmItem = (index: number): PurchaseItem => ({
-  id: `rcm-${Date.now()}-${index}`,
-  productId: "",
-  productName: RCM_PRODUCT_NAME,
-  assetName: RCM_PRODUCT_NAME,
-  batchNo: `RCM-${index}`,
-  quantity: 1,
-  unit: "NOS",
-  purchasePrice: 0,
-  gst: 0,
-});
-
 const emptyTransport: PurchaseTransportDetails = {
   purchaseOrderNo: "",
   purchaseOrderDate: "",
@@ -84,7 +73,7 @@ const emptyTransport: PurchaseTransportDetails = {
 // whether to include the field in the payload.
 function dateInputToIso(d: string): string {
   if (!d) return "";
-  return `${d}T00:00:00.000Z`;
+  return calendarTimestamp(d);
 }
 
 const transportDateFields = new Set<keyof PurchaseTransportDetails>([
@@ -147,7 +136,7 @@ export default function NewPurchasePage() {
   const [loading, setLoading] = React.useState(false);
   const [attachmentFile, setAttachmentFile] = React.useState<File | null>(null);
 
-  const [voucherType, setVoucherType] = React.useState<"PURCHASE" | "RCM_PURCHASE">("PURCHASE");
+  const [isRcm, setIsRcm] = React.useState(false);
 
   const [formData, setFormData] = React.useState({
     agencyId: "",
@@ -158,6 +147,8 @@ export default function NewPurchasePage() {
     otherReference: "",
     remarks: "",
   });
+
+  useDefaultBranch(branches, formData.branchId, (branchId) => setFormData((prev) => ({ ...prev, branchId })));
   const [taxFlags, setTaxFlags] = React.useState({
     isTdsApplicable: "" as "" | "yes" | "no",
     tdsPercent: 0,
@@ -188,11 +179,9 @@ export default function NewPurchasePage() {
 
   const [items, setItems] = React.useState<PurchaseItem[]>([]);
 
-  const isRcmPurchase = voucherType === "RCM_PURCHASE";
-  const isAssetPurchase = !isRcmPurchase && invoiceEntry?.orderType === "ASSET";
-  const requiresPurchaseOrder = !isRcmPurchase;
-  // RCM purchases never use a PO — agency/branch are chosen manually.
-  const canSelectPartyManually = isRcmPurchase;
+  const isAssetPurchase = invoiceEntry?.orderType === "ASSET";
+  const requiresPurchaseOrder = true;
+  const canSelectPartyManually = false;
 
   async function fetchData() {
     try {
@@ -392,18 +381,11 @@ export default function NewPurchasePage() {
     const validItems = items.filter(
       (item) => item.productId && item.batchNo && item.quantity && item.purchasePrice
     );
-    const validRcmItems = items.filter(
-      (item) => Number(item.purchasePrice) > 0
-    );
     if (isAssetPurchase && items.length === 0) {
       addToast("Selected purchase order has no asset lines", "error");
       return;
     }
-    if (isRcmPurchase && validRcmItems.length === 0) {
-      addToast("Please add at least one RCM purchase line with amount", "error");
-      return;
-    }
-    if (!isRcmPurchase && !isAssetPurchase && validItems.length === 0) {
+    if (!isAssetPurchase && validItems.length === 0) {
       addToast("Please add at least one valid product item", "error");
       return;
     }
@@ -425,18 +407,17 @@ export default function NewPurchasePage() {
         createPurchase({
           agencyId: formData.agencyId,
           branchId: formData.branchId,
-          purchaseOrderId: isRcmPurchase
-            ? undefined
-            : selectedPurchaseOrderId || undefined,
+          purchaseOrderId: selectedPurchaseOrderId || undefined,
           invoiceNo: formData.invoiceNo.trim(),
           invoiceDate: dateInputToIso(formData.invoiceDate) || undefined,
           supplierInvoiceDate:
             dateInputToIso(formData.supplierInvoiceDate) || undefined,
-          voucherType,
+          voucherType: "PURCHASE",
+          isRcm,
           otherReference: formData.otherReference.trim() || undefined,
           roundOffAmount: summaryTotals.roundOff,
           remarks: formData.remarks.trim() || undefined,
-          applyAdvance: isRcmPurchase ? false : applyAdvance,
+          applyAdvance,
           isTdsApplicable:
             taxFlags.isTdsApplicable === "" ? null : taxFlags.isTdsApplicable === "yes",
           tdsPercent:
@@ -454,17 +435,7 @@ export default function NewPurchasePage() {
           tcsCategoryId:
             taxFlags.isTcsApplicable === "yes" ? taxFlags.tcsCategoryId || null : null,
           transport: compactTransport$1,
-          items: isRcmPurchase
-            ? validRcmItems.map((item, index) => ({
-                assetName: RCM_PRODUCT_NAME,
-                batchNo: item.batchNo.trim() || `RCM-${index + 1}`,
-                quantity: 1,
-                unit: item.unit || "NOS",
-                purchasePrice: Number(item.purchasePrice),
-                taxableAmount: Number(item.purchasePrice),
-                gstPercent: Number(item.gst || 0),
-              }))
-            : isAssetPurchase
+          items: isAssetPurchase
               ? undefined
               : validItems.map((item) => ({
                 productId: item.productId,
@@ -556,8 +527,11 @@ export default function NewPurchasePage() {
     // ≥ 0.5, negative when it's < 0.5. e.g. 1234.43 → roundOff = -0.43,
     // roundedTotal = 1234; 1234.78 → roundOff = +0.22, roundedTotal =
     // 1235. The user never enters this — it's surfaced read-only.
-    const roundedTotal = Math.round(totalWithGST);
-    const roundOff = Number((roundedTotal - totalWithGST).toFixed(2));
+    // A reverse-charge bill is exactly the taxable value, so it is not rounded.
+    const roundedTotal = isRcm ? Number(totalWithGST.toFixed(2)) : Math.round(totalWithGST);
+    const roundOff = isRcm ? 0 : Number((roundedTotal - totalWithGST).toFixed(2));
+    // What the vendor is paid. Under reverse charge the GST goes to the government.
+    const billValue = isRcm ? Number(totalAmount.toFixed(2)) : roundedTotal;
 
     const tdsAmount =
       taxFlags.isTdsApplicable === "yes"
@@ -577,13 +551,14 @@ export default function NewPurchasePage() {
       totalWithGST,
       roundOff,
       roundedTotal,
+      billValue,
       tdsAmount,
       tcsAmount,
     };
-  }, [items, isIntraState, taxFlags, isAssetPurchase, invoiceEntry]);
+  }, [items, isIntraState, isRcm, taxFlags, isAssetPurchase, invoiceEntry]);
 
   React.useEffect(() => {
-    if (!applyAdvance || isRcmPurchase || !formData.agencyId || !formData.branchId) {
+    if (!applyAdvance || !formData.agencyId || !formData.branchId) {
       setAdvancePreview(null);
       return;
     }
@@ -594,7 +569,7 @@ export default function NewPurchasePage() {
       branchId: formData.branchId,
       direction: "OUTWARD",
       purchaseOrderId: selectedPurchaseOrderId || undefined,
-      invoiceTotal: summaryTotals.roundedTotal,
+      invoiceTotal: summaryTotals.billValue,
       applyAdvance: true,
     }).then((response) => {
       if (!cancelled) setAdvancePreview(response.data ?? null);
@@ -608,11 +583,10 @@ export default function NewPurchasePage() {
     };
   }, [
     applyAdvance,
-    isRcmPurchase,
     formData.agencyId,
     formData.branchId,
     selectedPurchaseOrderId,
-    summaryTotals.roundedTotal,
+    summaryTotals.billValue,
   ]);
 
   return (
@@ -628,9 +602,7 @@ export default function NewPurchasePage() {
         </Button>
         <h1 className="text-2xl font-bold text-gray-900">New Purchase Invoice</h1>
         <p className="text-gray-500 mt-1">
-          {isRcmPurchase
-            ? "Create an RCM purchase invoice (no purchase order required)"
-            : "Create a purchase invoice from an approved purchase order"}
+          Create a purchase invoice from an approved purchase order
         </p>
       </div>
 
@@ -645,8 +617,7 @@ export default function NewPurchasePage() {
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Header Section */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {!isRcmPurchase && (
-                <div className="space-y-2 md:col-span-2">
+              <div className="space-y-2 md:col-span-2">
                   <Label htmlFor="purchaseOrder">Purchase Order *</Label>
                   <DataSelect
                     id="purchaseOrder"
@@ -667,17 +638,14 @@ export default function NewPurchasePage() {
                       badge: order.orderType === "ASSET" ? "Asset" : undefined,
                     }))}
                   />
-                </div>
-              )}
-              {!isRcmPurchase && (
-                <ApplyAdvanceChoice
-                  enabled={applyAdvance}
-                  onChange={setApplyAdvance}
-                  preview={advancePreview}
-                  loading={advancePreviewLoading}
-                  kind="purchase"
-                />
-              )}
+              </div>
+              <ApplyAdvanceChoice
+                enabled={applyAdvance}
+                onChange={setApplyAdvance}
+                preview={advancePreview}
+                loading={advancePreviewLoading}
+                kind="purchase"
+              />
               <div className="space-y-2">
                 <Label htmlFor="invoiceNo">Invoice Number *</Label>
                 <Input
@@ -687,40 +655,6 @@ export default function NewPurchasePage() {
                     setFormData({ ...formData, invoiceNo: e.target.value })
                   }
                 />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="voucherType">Voucher Type</Label>
-                <select
-                  id="voucherType"
-                  value={voucherType}
-                  onChange={(e) => {
-                    const nextType = e.target.value as "PURCHASE" | "RCM_PURCHASE";
-                    setVoucherType(nextType);
-                    if (nextType === "RCM_PURCHASE") {
-                      // PO is not used for RCM — clear any prior selection.
-                      setApplyAdvance(false);
-                      setSelectedPurchaseOrderId("");
-                      setInvoiceEntry(null);
-                      setItems([emptyRcmItem(1)]);
-                      setFormData((prev) => ({
-                        ...prev,
-                        agencyId: "",
-                        branchId: "",
-                      }));
-                      setTransport((prev) => ({
-                        ...prev,
-                        purchaseOrderNo: "",
-                        purchaseOrderDate: "",
-                      }));
-                    } else {
-                      setItems([]);
-                    }
-                  }}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <option value="PURCHASE">Normal Purchase</option>
-                  <option value="RCM_PURCHASE">RCM Purchase</option>
-                </select>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="branch">Branch *</Label>
@@ -845,94 +779,9 @@ export default function NewPurchasePage() {
             <div className="space-y-4">
               <div className="flex justify-between items-center">
                 <h3 className="text-lg font-semibold">Purchase Items</h3>
-                {isRcmPurchase && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      setItems((prev) => [
-                        ...prev,
-                        emptyRcmItem(prev.length + 1),
-                      ])
-                    }
-                  >
-                    <Plus className="h-4 w-4 mr-1" />
-                    Add line
-                  </Button>
-                )}
               </div>
 
-              {isRcmPurchase ? (
-                <div className="overflow-x-auto border rounded-lg">
-                  <table className="w-full text-sm">
-                    <thead className="bg-gray-100 border-b">
-                      <tr>
-                        <th className="px-4 py-3 text-left font-semibold min-w-[280px]">Product name</th>
-                        <th className="px-4 py-3 text-right font-semibold text-nowrap">RCM purchase amount</th>
-                        <th className="px-4 py-3 text-right font-semibold text-nowrap">GST percentage</th>
-                        <th className="px-4 py-3 text-right font-semibold text-nowrap">Total with GST</th>
-                        <th className="px-4 py-3" />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {items.map((item) => {
-                        const amount = Number(item.purchasePrice) || 0;
-                        const gstAmount = calculateGSTAmount(amount, item.gst);
-                        const totalWithGST = calculateTotalWithGST(amount, gstAmount);
-                        return (
-                          <tr key={item.id} className="border-b hover:bg-gray-50">
-                            <td className="px-2 py-3 min-w-[280px]">
-                              <Input
-                                value={RCM_PRODUCT_NAME}
-                                readOnly
-                                className="text-sm"
-                              />
-                            </td>
-                            <td className="px-4 py-3">
-                              <Input
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={item.purchasePrice || ""}
-                                onChange={(e) => handleItemChange(item.id, "purchasePrice", e.target.value)}
-                                className="text-sm text-right"
-                                placeholder="0.00"
-                              />
-                            </td>
-                            <td className="px-4 py-3">
-                              <Input
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                value={item.gst ?? ""}
-                                onChange={(e) => handleItemChange(item.id, "gst", e.target.value)}
-                                className="text-sm text-right"
-                                placeholder="0"
-                              />
-                            </td>
-                            <td className="px-4 py-3 text-right font-semibold text-green-600 text-nowrap">
-                              ₹ {totalWithGST.toFixed(2)}
-                            </td>
-                            <td className="px-2 py-3 text-right">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="text-red-600"
-                                disabled={items.length === 1}
-                                onClick={() => setItems((prev) => prev.filter((row) => row.id !== item.id))}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              ) : isAssetPurchase ? (
+              {isAssetPurchase ? (
                 <div className="overflow-x-auto border rounded-lg">
                   <table className="w-full text-sm">
                     <thead className="bg-gray-100 border-b">
@@ -1058,9 +907,7 @@ export default function NewPurchasePage() {
                     {items.length === 0 && (
                       <tr>
                         <td colSpan={9} className="px-4 py-8 text-center text-gray-500">
-                          {isRcmPurchase
-                            ? "Inventory items are not used for RCM Purchase."
-                            : "Select a purchase order to populate items."}
+                          Select a purchase order to populate items.
                         </td>
                       </tr>
                     )}
@@ -1166,17 +1013,15 @@ export default function NewPurchasePage() {
                     required
                   />
                 </div> */}
-                {!isRcmPurchase && (
-                  <div className="space-y-2">
-                    <Label htmlFor="purchaseOrderDate">Purchase Order Date</Label>
-                    <Input
-                      id="purchaseOrderDate"
-                      type="date"
-                      value={transport.purchaseOrderDate ?? ""}
-                      readOnly
-                    />
-                  </div>
-                )}
+                <div className="space-y-2">
+                  <Label htmlFor="purchaseOrderDate">Purchase Order Date</Label>
+                  <Input
+                    id="purchaseOrderDate"
+                    type="date"
+                    value={transport.purchaseOrderDate ?? ""}
+                    readOnly
+                  />
+                </div>
                 <div className="space-y-2">
                   <Label htmlFor="receiptNoteNo">Receipt Note No</Label>
                   <Input
@@ -1452,6 +1297,16 @@ export default function NewPurchasePage() {
                 )}
               </div>
             </div>
+
+            <ReverseChargeSection
+              kind="purchase"
+              checked={isRcm}
+              onChange={setIsRcm}
+              taxable={summaryTotals.totalAmount}
+              cgst={summaryTotals.cgstAmount}
+              sgst={summaryTotals.sgstAmount}
+              igst={summaryTotals.igstAmount}
+            />
 
             <div className="space-y-2">
               <Label htmlFor="purchaseAttachment">Invoice Attachment (PDF / Excel)</Label>

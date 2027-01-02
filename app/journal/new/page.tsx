@@ -1,6 +1,8 @@
 "use client";
+import { calendarTimestamp } from "@/lib/form-validation";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -26,6 +28,14 @@ import {
 import { Branch } from "@/app/types/branch";
 import { formatCurrency } from "@/lib/utils";
 import { journalCategoryVisibleForBranch } from "@/lib/journal-category-branch";
+import {
+  JournalGstFields,
+  emptyJournalGst,
+  journalGstPayload,
+  journalGstTotals,
+  type JournalGst,
+} from "../components/JournalGstFields";
+import { PaymentAccountSelect, paymentAccountKind } from "../components/PaymentAccountSelect";
 
 const paymentModeOptions: PaymentMode[] = ["ONLINE", "OFFLINE"];
 const paymentThroughOptions: PaymentType[] = [
@@ -51,7 +61,7 @@ const paymentThroughLabels: Record<string, string> = {
 // Convert "YYYY-MM-DD" → ISO timestamp the backend expects.
 function dateInputToIso(d: string): string {
   if (!d) return "";
-  return `${d}T00:00:00.000Z`;
+  return calendarTimestamp(d);
 }
 
 interface FormState {
@@ -62,6 +72,7 @@ interface FormState {
   amount: number;
   paymentMode: PaymentMode;
   paymentThrough: PaymentType;
+  paymentAccountId: string;
   remarks: string;
   journalDate: string;
   isTdsApplicable: "" | "yes" | "no";
@@ -80,6 +91,7 @@ const initialForm: FormState = {
   amount: 0,
   paymentMode: "OFFLINE",
   paymentThrough: "CASH",
+  paymentAccountId: "",
   remarks: "",
   journalDate: "",
   isTdsApplicable: "",
@@ -104,6 +116,11 @@ export default function NewJournalPage() {
   const [loadingBranches, setLoadingBranches] = React.useState(true);
   const [loadingHeads, setLoadingHeads] = React.useState(true);
   const [form, setForm] = React.useState<FormState>(initialForm);
+  const [gst, setGst] = React.useState<JournalGst>(emptyJournalGst);
+  const gstTotals = journalGstTotals(form.amount, gst);
+  // What is paid or received: with GST, except under reverse charge.
+  const payableAmount = gst.isRcm ? Number(form.amount) || 0 : gstTotals.total;
+  useDefaultBranch(branches, form.branchId, (branchId) => setForm((prev) => ({ ...prev, branchId })));
 
   React.useEffect(() => {
     fetchBranches();
@@ -186,6 +203,14 @@ export default function NewJournalPage() {
       addToast("Amount must be greater than 0", "error");
       return;
     }
+    if (!form.paymentAccountId) {
+      addToast(`Select a ${paymentAccountKind(form.paymentThrough) === "CASH" ? "cash" : "bank"} account`, "error");
+      return;
+    }
+    if (gst.isRcm && gstTotals.gst <= 0) {
+      addToast("Enter the GST % to use reverse charge", "error");
+      return;
+    }
     if (form.isTdsApplicable === "yes" && !form.tdsCategoryId) {
       addToast("Select a TDS ledger", "error");
       return;
@@ -217,11 +242,13 @@ export default function NewJournalPage() {
         categoryId: form.categoryId || null,
         direction: form.type as "INWARD" | "OUTWARD",
         amount: Number(form.amount),
+        ...journalGstPayload(form.amount, gst),
         paymentMode:
           form.paymentThrough === "CASH" || form.paymentThrough === "BANK_DEPOSIT"
             ? "OFFLINE"
             : form.paymentMode,
         paymentThrough: form.paymentThrough,
+        paymentAccountId: form.paymentAccountId,
         remarks: form.remarks.trim() || undefined,
         journalDate: dateInputToIso(form.journalDate) || undefined,
         isTdsApplicable: form.isTdsApplicable === "" ? null : form.isTdsApplicable === "yes",
@@ -250,7 +277,10 @@ export default function NewJournalPage() {
     }
   };
 
-  const resetForm = () => setForm(initialForm);
+  const resetForm = () => {
+    setForm(initialForm);
+    setGst(emptyJournalGst);
+  };
 
   // Direction (inward/outward) does not filter heads — every head is available.
   const headOptions: DataSelectOption[] = React.useMemo(() => {
@@ -342,7 +372,16 @@ export default function NewJournalPage() {
                   <DataSelect
                     id="journal-branch"
                     value={form.branchId}
-                    onChange={(v) => setForm({ ...form, branchId: v })}
+                    onChange={(v) => {
+                      // The bank and cash accounts belong to the branch.
+                      setForm({
+                        ...form,
+                        branchId: v,
+                        paymentAccountId: v === form.branchId ? form.paymentAccountId : "",
+                      });
+                      // The reference invoice belongs to the branch.
+                      if (v !== form.branchId) setGst((prev) => ({ ...prev, reference: null }));
+                    }}
                     placeholder={
                       loadingBranches ? "Loading branches..." : "Select Branch"
                     }
@@ -550,6 +589,11 @@ export default function NewJournalPage() {
                       setForm({
                         ...form,
                         paymentThrough,
+                        // A bank account does not fit a cash payment, and the other way round.
+                        paymentAccountId:
+                          paymentAccountKind(paymentThrough) === paymentAccountKind(form.paymentThrough)
+                            ? form.paymentAccountId
+                            : "",
                         paymentMode:
                           paymentThrough === "CASH" || paymentThrough === "BANK_DEPOSIT"
                             ? "OFFLINE"
@@ -567,6 +611,14 @@ export default function NewJournalPage() {
                   </select>
                 </div>
               </div>
+
+              <PaymentAccountSelect
+                branchId={form.branchId}
+                paymentThrough={form.paymentThrough}
+                value={form.paymentAccountId}
+                onChange={(paymentAccountId) => setForm((prev) => ({ ...prev, paymentAccountId }))}
+                disabled={loading}
+              />
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
@@ -723,6 +775,25 @@ export default function NewJournalPage() {
             </CardContent>
           </Card>
 
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <FileText className="h-4 w-4 text-indigo-600" />
+                Reference Invoice, GST and RCM
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <JournalGstFields
+                branchId={form.branchId}
+                direction={form.type}
+                amount={form.amount}
+                value={gst}
+                onChange={setGst}
+                disabled={loading}
+              />
+            </CardContent>
+          </Card>
+
           {/* Actions */}
           <Card>
             <CardContent className="pt-5">
@@ -781,6 +852,14 @@ export default function NewJournalPage() {
                     {formatCurrency(Number(form.amount) || 0)}
                   </span>
                   ?
+                  {gstTotals.gst > 0 && (
+                    <span className="mt-2 block text-sm">
+                      GST {formatCurrency(gstTotals.gst)}
+                      {gst.isRcm ? " under reverse charge" : ""}.{" "}
+                      {form.type === "INWARD" ? "Received" : "Paid"}:{" "}
+                      <span className="font-semibold text-gray-900">{formatCurrency(payableAmount)}</span>
+                    </span>
+                  )}
                 </p>
                 <div className="flex justify-end gap-2">
                   <Button

@@ -1,4 +1,5 @@
 "use client";
+import { dateRangeError } from "@/lib/form-validation";
 
 import * as React from "react";
 import { Building2, CalendarRange, CheckCircle2, ChevronDown, ChevronRight, FileSpreadsheet, RefreshCcw, Scale } from "lucide-react";
@@ -94,9 +95,10 @@ export function FinancialStatementReportPage({ kind, load, exportReport, collaps
   React.useEffect(() => { void fetchReport(appliedDates); }, [fetchReport, appliedDates]);
 
   const applyDates = () => {
+    const dateError = dateRangeError(filters.startDate, filters.endDate);
+    if (dateError) { addToast(dateError, "error"); return; }
     const startDate = clampDate(filters.startDate || FY_START_DATE, FY_START_DATE);
-    let endDate = clampDate(filters.endDate || FY_END_DATE, FY_END_DATE);
-    if (endDate < startDate) endDate = startDate;
+    const endDate = clampDate(filters.endDate || FY_END_DATE, FY_END_DATE);
     const next = { startDate, endDate };
     setFilters(next);
     setAppliedDates(next);
@@ -120,7 +122,7 @@ export function FinancialStatementReportPage({ kind, load, exportReport, collaps
     <ReportLayout
       title={data?.reportName || title}
       description={data?.period || "Financial statement"}
-      actions={<ReportExportButton disabled={!data || bodyRows.length === 0} onExport={() => exportReport(appliedDates)} />}
+      actions={<ReportExportButton disabled={!data || bodyRows.length === 0 || Boolean(dateRangeError(filters.startDate, filters.endDate))} onExport={() => exportReport(appliedDates)} />}
       summary={[
         { title: "Left-side total", value: leftTotal === null ? "" : formatCurrency(leftTotal), hint: kind === "BALANCE_SHEET" ? "Liabilities" : "Expenses", icon: Scale, iconBg: "bg-sky-50", iconColor: "text-sky-700" },
         { title: "Right-side total", value: rightTotal === null ? "" : formatCurrency(rightTotal), hint: kind === "BALANCE_SHEET" ? "Assets" : "Income", icon: FileSpreadsheet, iconBg: "bg-emerald-50", iconColor: "text-emerald-700" },

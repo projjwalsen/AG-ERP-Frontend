@@ -138,7 +138,7 @@ const STEPS: StepDef[] = [
     source: "Debit/Credit Note register (Date, Particular, Voucher Type, Voucher No., Debit, Credit, Path)",
     description:
       "Imports inward and outward notes and links each to its approved purchase or sale invoice. Notes already in the ERP are skipped.",
-    modules: ["DRCR_NOTE", "SALE"],
+    modules: ["DRCR_NOTE"],
     icon: FileText,
     streams: false,
   },
@@ -290,11 +290,8 @@ export default function DataImportPage() {
   const abortRef = React.useRef<AbortController | null>(null);
   const decisionRef = React.useRef<((d: Decision) => void) | null>(null);
 
-  // Permissions haven't loaded (or UI-only session) → don't lock anything;
-  // the sidebar follows the same rule.
   const canRun = React.useCallback(
     (def: StepDef) =>
-      permissions.length === 0 ||
       def.modules.some((m) => hasModulePermission(permissions, m, "WRITE")),
     [permissions]
   );

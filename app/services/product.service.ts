@@ -1,3 +1,4 @@
+import { densityError } from "@/lib/form-validation";
 // Product API Service
 import { apiFetch } from "./api";
 import { fetchBlob } from "@/lib/download";
@@ -16,6 +17,7 @@ export interface GetProductsParams {
   limit?: number;
   search?: string;
   category?: string;
+  branchId?: string;
   /** Optional ProductType filter — used by manufacturing to list
    *  MANUFACTURED/BOTH products only. Backend does not currently
    *  accept this query param; included for forward-compat. */
@@ -30,7 +32,7 @@ export interface CreateProductPayload {
   hsnNo?: string;
   applicableGST?: number;
   baseUnit: ProductUnit;
-  density?: number;
+  density?: number | string;
   operationalUnit: ProductUnit;
   minimumStockKG?: number;
   sellPricePerUnit: number;
@@ -42,6 +44,7 @@ export interface CreateProductPayload {
    */
   productType?: ProductType;
   usageType?: ProductUsage;
+  branchIds?: string[];
 }
 
 export interface UpdateProductPayload {
@@ -52,11 +55,12 @@ export interface UpdateProductPayload {
   hsnNo?: string;
   applicableGST?: number;
   baseUnit?: ProductUnit;
-  density?: number;
+  density?: number | string;
   operationalUnit?: ProductUnit;
   minimumStockKG?: number;
   sellPricePerUnit?: number;
   productType?: ProductType;
+  branchIds?: string[];
 }
 
 // Raw API response types
@@ -81,6 +85,7 @@ export const productApi = {
     if (params?.limit) queryParams.append("limit", String(params.limit));
     if (params?.search) queryParams.append("search", params.search);
     if (params?.category) queryParams.append("category", params.category);
+    if (params?.branchId) queryParams.append("branchId", params.branchId);
     if (params?.productType) queryParams.append("productType", params.productType);
 
     const query = queryParams.toString();
@@ -97,8 +102,9 @@ export const productApi = {
   },
 
   // Backend may return active products as either a direct array or wrapped object.
-  async getActive(): Promise<{ success: boolean; message: string; data?: { products: Product[] } }> {
-    const response: RawActiveProductsResponse = await apiFetch(`/api/products/active-list`);
+  async getActive(branchId?: string): Promise<{ success: boolean; message: string; data?: { products: Product[] } }> {
+    const query = branchId ? `?branchId=${encodeURIComponent(branchId)}` : "";
+    const response: RawActiveProductsResponse = await apiFetch(`/api/products/active-list${query}`);
     const rawProducts = Array.isArray(response.data)
       ? response.data
       : response.data?.products ?? [];
@@ -124,14 +130,14 @@ export const productApi = {
   async create(payload: CreateProductPayload): Promise<{ success: boolean; message: string; data?: ProductResponse }> {
     return apiFetch<ProductResponse>("/api/products/create", {
       method: "POST",
-      body: payload,
+      body: productPayload(payload),
     });
   },
 
   async update(productId: string, payload: UpdateProductPayload): Promise<{ success: boolean; message: string; data?: ProductResponse }> {
     return apiFetch<ProductResponse>(`/api/products/update/${productId}`, {
       method: "PATCH",
-      body: payload,
+      body: productPayload(payload),
     });
   },
 
@@ -149,8 +155,15 @@ export const productApi = {
     queryParams.append("export", "true");
     if (params?.search) queryParams.append("search", params.search);
     if (params?.category) queryParams.append("category", params.category);
+    if (params?.branchId) queryParams.append("branchId", params.branchId);
     if (params?.productType) queryParams.append("productType", params.productType);
 
     return fetchBlob(`api/products/all-list?${queryParams.toString()}`, "products.xlsx");
   },
 };
+
+function productPayload<T extends { density?: number | string }>(payload: T) {
+  const error = densityError(payload.density);
+  if (error) throw new Error(error);
+  return { ...payload, density: payload.density == null || payload.density === "" ? undefined : Number(payload.density) };
+}

@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useAppSelector } from "@/app/store/hooks";
+import { canOpenPage } from "@/lib/modules";
 import {
   ArrowRight,
   FileText,
@@ -102,6 +104,7 @@ const REPORT_CARDS: ReportCardData[] = [
 ];
 
 export default function ReportsLandingPage() {
+  const permissions = useAppSelector((state) => state.auth.permissions);
   return (
     <div className="min-h-screen bg-gray-50 space-y-5">
       <PageHeader
@@ -114,7 +117,7 @@ export default function ReportsLandingPage() {
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {REPORT_CARDS.map((card) => {
+        {REPORT_CARDS.filter((card) => canOpenPage(permissions, card.href)).map((card) => {
           const Icon = card.icon;
           return (
             <Card

@@ -78,6 +78,7 @@ export interface LedgerState {
   currentBranchDetail: BranchLedgerDetailResponse | null;
   isBranchDetailLoading: boolean;
   branchDetailError: string | null;
+  branchDetailRequestId: string | null;
 
   currentAgencyDetail: AgencyLedgerDetailResponse | null;
   isAgencyDetailLoading: boolean;
@@ -124,6 +125,7 @@ const initialState: LedgerState = {
   currentBranchDetail: null,
   isBranchDetailLoading: false,
   branchDetailError: null,
+  branchDetailRequestId: null,
   currentAgencyDetail: null,
   isAgencyDetailLoading: false,
   agencyDetailError: null,
@@ -514,15 +516,18 @@ const ledgerSlice = createSlice({
         state.statementError = action.payload || "Failed to fetch ledger statement";
       })
       // ===== Branch Detail =====
-      .addCase(fetchLedgerByBranchId.pending, (state) => {
+      .addCase(fetchLedgerByBranchId.pending, (state, action) => {
         state.isBranchDetailLoading = true;
         state.branchDetailError = null;
+        state.branchDetailRequestId = action.meta.requestId;
       })
       .addCase(fetchLedgerByBranchId.fulfilled, (state, action) => {
+        if (state.branchDetailRequestId !== action.meta.requestId) return;
         state.isBranchDetailLoading = false;
         state.currentBranchDetail = action.payload;
       })
       .addCase(fetchLedgerByBranchId.rejected, (state, action) => {
+        if (state.branchDetailRequestId !== action.meta.requestId) return;
         state.isBranchDetailLoading = false;
         state.branchDetailError = action.payload || "Failed to fetch branch ledgers";
       })

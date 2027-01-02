@@ -19,6 +19,7 @@ const initialState: AuthState = {
   error: null,
   permissions: [],
   roles: [],
+  accessStatus: "idle",
 };
 
 export const login = createAsyncThunk<
@@ -108,6 +109,7 @@ const authSlice = createSlice({
       state.error = null;
       state.permissions = [];
       state.roles = [];
+      state.accessStatus = "idle";
     },
   },
   extraReducers: (builder) => {
@@ -120,6 +122,10 @@ const authSlice = createSlice({
         state.isLoading = false;
         state.user = action.payload.user;
         state.isAuthenticated = true;
+        // Never carry over the previous user's access.
+        state.permissions = [];
+        state.roles = [];
+        state.accessStatus = "idle";
       })
       .addCase(login.rejected, (state, action) => {
         state.isLoading = false;
@@ -150,12 +156,20 @@ const authSlice = createSlice({
         state.error = null;
         state.permissions = [];
         state.roles = [];
+        state.accessStatus = "idle";
       })
       .addCase(logout.rejected, (state, action) => {
         state.isLoading = false;
         state.error = action.payload || "Logout failed";
       })
+      .addCase(fetchUserAccess.pending, (state) => {
+        if (state.accessStatus !== "ready") state.accessStatus = "loading";
+      })
+      .addCase(fetchUserAccess.rejected, (state) => {
+        if (state.accessStatus !== "ready") state.accessStatus = "failed";
+      })
       .addCase(fetchUserAccess.fulfilled, (state, action) => {
+        state.accessStatus = "ready";
         state.permissions = action.payload.result.permissions || [];
         state.roles = action.payload.result.roles || [];
       });

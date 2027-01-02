@@ -24,7 +24,6 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader } from "@/components/layout";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { useAppSelector } from "@/app/store/hooks";
 import { hasModulePermission, usePermissions } from "@/lib/usePermissions";
@@ -38,7 +37,6 @@ import {
   toFiniteNumber,
 } from "@/app/types/manufacturing";
 import { CompositionBreakdown, OutputProductTable } from "./composition-breakdown";
-import { DistillationPanel } from "../distillations/DistillationPanel";
 import { Branch } from "@/app/types/branch";
 
 function ManufactureStatusBadge({ status }: { status: ProductManufactureStatus | string }) {
@@ -320,10 +318,14 @@ function ManufacturesPageContent() {
   const searchParams = useSearchParams();
   const { addToast } = useToast();
   const { permissions } = useAppSelector((state) => state.auth);
-  const { canView, canWrite } = usePermissions("PRODUCT");
-  const initialTab =
-    searchParams.get("tab") === "distillation" ? "distillation" : "blending";
-  const [activeTab, setActiveTab] = React.useState(initialTab);
+  const { canView, canWrite } = usePermissions("BLENDING");
+  const canApprove = hasModulePermission(permissions, "BLENDING", "APPROVE");
+  const movedToDistillation = searchParams.get("tab") === "distillation";
+
+  // Old links used a tab on this page.
+  React.useEffect(() => {
+    if (movedToDistillation) router.replace("/manufacturing/distillations");
+  }, [movedToDistillation, router]);
 
   const [manufactures, setManufactures] = React.useState<ProductManufacture[]>([]);
   const [branches, setBranches] = React.useState<Branch[]>([]);
@@ -423,7 +425,7 @@ function ManufacturesPageContent() {
     );
   }, [manufactures, search]);
 
-  if (!canView && !hasModulePermission(permissions, "PRODUCT", "VIEW")) {
+  if (!canView && !hasModulePermission(permissions, "BLENDING", "VIEW")) {
     return (
       <div className="min-h-screen bg-gray-50 p-6">
         <Card>
@@ -448,35 +450,17 @@ function ManufacturesPageContent() {
       </Button>
 
       <PageHeader
-        title="Manufacturing"
-        description="Blending and distillation process management"
+        title="Blending"
+        description="Blending process management"
       />
 
-      <Tabs
-        value={activeTab}
-        onValueChange={(v) => {
-          setActiveTab(v);
-          router.replace(
-            v === "distillation"
-              ? "/manufacturing/manufactures?tab=distillation"
-              : "/manufacturing/manufactures"
-          );
-        }}
-        className="mt-4"
-      >
-        <TabsList className="mb-4">
-          <TabsTrigger value="blending">Blending</TabsTrigger>
-          <TabsTrigger value="distillation">Distillation</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="blending" className="space-y-4">
+      <div className="mt-4 space-y-4">
           <div className="flex flex-wrap items-center gap-2 justify-end">
             <Button variant="outline" onClick={loadAll} disabled={loading}>
               <RefreshCcw className={`h-4 w-4 mr-2 ${loading ? "animate-spin" : ""}`} />
               Refresh
             </Button>
-            {canWrite && (
-              <>
+            {(canWrite || canApprove) && (
                 <Button
                   variant="outline"
                   onClick={() => router.push("/manufacturing/manufactures/pending")}
@@ -485,11 +469,12 @@ function ManufacturesPageContent() {
                   <ShieldCheck className="h-4 w-4 mr-2" />
                   Pending Approvals
                 </Button>
+            )}
+            {canWrite && (
                 <Button onClick={() => router.push("/manufacturing/manufactures/new")}>
                   <Plus className="h-4 w-4 mr-2" />
                   Create Blending
                 </Button>
-              </>
             )}
           </div>
 
@@ -594,7 +579,6 @@ function ManufacturesPageContent() {
                                 <Eye className="h-4 w-4" />
                               </Button>
                               {canWrite && m.status === "DRAFT" && (
-                                <>
                                   <Button
                                     variant="ghost"
                                     size="sm"
@@ -605,6 +589,9 @@ function ManufacturesPageContent() {
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </Button>
+                              )}
+                              {canApprove && m.status === "DRAFT" && (
+                                <>
                                   <Button
                                     variant="ghost"
                                     size="sm"
@@ -635,12 +622,7 @@ function ManufacturesPageContent() {
               )}
             </CardContent>
           </Card>
-        </TabsContent>
-
-        <TabsContent value="distillation">
-          <DistillationPanel canWrite={!!canWrite} onToast={addToast} />
-        </TabsContent>
-      </Tabs>
+      </div>
 
       <ManufactureDetailModal
         open={!!viewing}

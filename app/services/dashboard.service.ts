@@ -1,8 +1,11 @@
 // Dashboard API Service — matches AG-ERP-Backend/src/modules/dashboard
 import { apiFetch } from "./api";
+import { dashboardQuery } from "@/lib/dashboard-filters";
 import {
   DashboardKPI,
   DashboardKPIParams,
+  DashboardPartialKPI,
+  DashboardSection,
 } from "@/app/types/dashboard";
 
 export const dashboardApi = {
@@ -12,19 +15,27 @@ export const dashboardApi = {
    *
    * Optional query params:
    *   - branchId  string (only honored when actor has ALL branch access)
-   *   - startDate ISO date string (inclusive)
-   *   - endDate   ISO date string (inclusive, defaults to today)
+   *   - startDate calendar date string (inclusive)
+   *   - period    explicit preset, resolved by the backend in Asia/Kolkata
+   *   - endDate   calendar date string (inclusive); All covers all history
    */
   async getKPI(
-    params?: DashboardKPIParams
+    params?: DashboardKPIParams,
+    signal?: AbortSignal
   ): Promise<{ success: boolean; message: string; data?: DashboardKPI }> {
-    const queryParams = new URLSearchParams();
-    if (params?.branchId) queryParams.append("branchId", params.branchId);
-    if (params?.startDate) queryParams.append("startDate", params.startDate);
-    if (params?.endDate) queryParams.append("endDate", params.endDate);
-
-    const query = queryParams.toString();
+    const query = dashboardQuery(params);
     const url = query ? `api/dashboard/kpi?${query}` : "api/dashboard/kpi";
-    return apiFetch<DashboardKPI>(url);
+    return apiFetch<DashboardKPI>(url, { signal });
+  },
+
+  /** GET /api/dashboard/kpi?section=… — one section, so each card can load on its own. */
+  async getSection(
+    section: DashboardSection,
+    params?: DashboardKPIParams,
+    signal?: AbortSignal
+  ): Promise<{ success: boolean; message: string; data?: DashboardPartialKPI }> {
+    const query = new URLSearchParams(dashboardQuery(params));
+    query.set("section", section);
+    return apiFetch<DashboardPartialKPI>(`api/dashboard/kpi?${query}`, { signal });
   },
 };

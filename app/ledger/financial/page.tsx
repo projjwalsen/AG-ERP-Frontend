@@ -1,4 +1,5 @@
 "use client";
+import { dateRangeError } from "@/lib/form-validation";
 
 import * as React from "react";
 import {
@@ -34,6 +35,7 @@ import {
 import { Branch } from "@/app/types/branch";
 import { branchApi } from "@/app/services/branch.service";
 import { formatCurrency } from "@/lib/utils";
+import { defaultAssignedBranchId, isAllBranchUser, isSingleBranchUser } from "@/lib/branch-access";
 import { downloadFile } from "@/lib/download";
 import { useRouter } from "next/navigation";
 
@@ -103,11 +105,11 @@ function FinancialLedgerContent() {
     companyLedgerError,
   } = useAppSelector((state) => state.ledger);
 
-  const isAllBranchAccess = user?.branchAccessType === "ALL";
-  const isFixedBranch = user?.branchAccessType === "SELECTED" && !!user?.branchId;
+  const isAllBranchAccess = isAllBranchUser(user);
+  const isFixedBranch = isSingleBranchUser(user);
   const [branches, setBranches] = React.useState<Branch[]>([]);
   const [agencyBranchId, setAgencyBranchId] = React.useState<string>(
-    () => (isFixedBranch ? user!.branchId! : "")
+    () => (isFixedBranch ? defaultAssignedBranchId(user) : "")
   );
 
   // Three tabs - AGENCY is the default.
@@ -184,8 +186,8 @@ function FinancialLedgerContent() {
         const list = res.success && res.data?.branches ? res.data.branches : [];
         setBranches(list);
 
-        if (isFixedBranch && user?.branchId) {
-          setAgencyBranchId(user.branchId);
+        if (isFixedBranch && defaultAssignedBranchId(user)) {
+          setAgencyBranchId(defaultAssignedBranchId(user));
           return;
         }
 
@@ -196,8 +198,8 @@ function FinancialLedgerContent() {
       })
       .catch(() => {
         /* swallow — dropdown stays empty and backend Maharashtra fallback still applies */
-        if (isFixedBranch && user?.branchId) {
-          setAgencyBranchId(user.branchId);
+        if (isFixedBranch && defaultAssignedBranchId(user)) {
+          setAgencyBranchId(defaultAssignedBranchId(user));
         }
       });
 
@@ -209,6 +211,7 @@ function FinancialLedgerContent() {
   // ===== Company-ledger fetch =====
   const fetchCompany = React.useCallback(
     async (sd: string, ed: string, page: number) => {
+      if (dateRangeError(sd, ed)) return;
       try {
         await dispatch(
           fetchCompanyLedger({
@@ -306,6 +309,8 @@ function FinancialLedgerContent() {
   // Company-ledger export: streams the same data the user is currently
   // looking at (honours the startDate/endDate filters) as an .xlsx file.
   const handleCompanyExport = async () => {
+    const dateError = dateRangeError(draftStartDate, draftEndDate);
+    if (dateError) { addToast(dateError, "error"); return; }
     setExporting(true);
     try {
       const params = new URLSearchParams();
@@ -328,6 +333,8 @@ function FinancialLedgerContent() {
 
   // Apply: commit draft dates and return to the first result page.
   const applyCompanyFilters = () => {
+    const dateError = dateRangeError(draftStartDate, draftEndDate);
+    if (dateError) { addToast(dateError, "error"); return; }
     setCurrentPage(1);
     setStartDate(draftStartDate);
     setEndDate(draftEndDate);
@@ -536,7 +543,7 @@ function FinancialLedgerContent() {
                       <Building2 className="h-3.5 w-3.5 text-gray-500" />
                       <span className="truncate">
                         {branches.find((b) => b.id === agencyBranchId)?.name ||
-                          user?.branchId ||
+                          user?.branch?.name ||
                           "Your branch"}
                       </span>
                     </div>

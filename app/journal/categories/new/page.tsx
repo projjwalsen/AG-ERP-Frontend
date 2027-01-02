@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, FolderPlus, Save } from "lucide-react";
@@ -17,19 +18,21 @@ import { getJournalHeadPath, JournalHead } from "@/app/types/journal";
 import { Branch } from "@/app/types/branch";
 import { useAppSelector } from "@/app/store/hooks";
 import { setJournalCategoryBranchId } from "@/lib/journal-category-branch";
+import { defaultAssignedBranchId, isSingleBranchUser } from "@/lib/branch-access";
 
 export default function NewJournalCategoryPage() {
   const router = useRouter();
   const { addToast } = useToast();
   const { user } = useAppSelector((state) => state.auth);
-  const isSingleBranch = user?.branchAccessType === "SELECTED" && !!user?.branchId;
+  const isSingleBranch = isSingleBranchUser(user);
   const [name, setName] = React.useState("");
   const [journalHeadId, setJournalHeadId] = React.useState("");
-  const [branchId, setBranchId] = React.useState(isSingleBranch ? user!.branchId! : "");
+  const [branchId, setBranchId] = React.useState(defaultAssignedBranchId(user));
   const [isTdsApplicable, setIsTdsApplicable] = React.useState<"" | "yes" | "no">("");
   const [isTcsApplicable, setIsTcsApplicable] = React.useState<"" | "yes" | "no">("");
   const [heads, setHeads] = React.useState<JournalHead[]>([]);
   const [branches, setBranches] = React.useState<Branch[]>([]);
+  useDefaultBranch(branches, branchId, setBranchId);
   const [loadingHeads, setLoadingHeads] = React.useState(true);
   const [loadingBranches, setLoadingBranches] = React.useState(true);
   const [loading, setLoading] = React.useState(false);

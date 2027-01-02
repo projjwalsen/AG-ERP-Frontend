@@ -1,3 +1,4 @@
+import { validateRequestQuery } from "@/lib/form-validation";
 // Access Log (Activity Log) API Service — read-only
 import { API_BASE_URL, apiFetch } from "./api";
 import { downloadBlob } from "@/lib/download";
@@ -145,6 +146,7 @@ export const accessLogApi = {
       queryParams.append(key, String(value));
     }
 
+    validateRequestQuery(`api/access-logs/export?${queryParams.toString()}`);
     const response = await fetch(`${API_BASE_URL}/api/access-logs/export?${queryParams.toString()}`, {
       method: "GET",
       credentials: "include",

@@ -14,6 +14,8 @@ import { fetchAllSales, approveSale, rejectSale } from "@/app/store/salesSlice";
 import { salesApi } from "@/app/services/sales.service";
 import { Sales } from "@/app/types/sales";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { RcmBillNote, RcmInvoiceSummary } from "@/components/reverse-charge";
+import { saleBatchDisplay } from "@/lib/batch-display";
 import { hasModulePermission } from "@/lib/usePermissions";
 import { openBlobInNewTab } from "@/lib/openAttachment";
 import { InvoiceAdvanceNote } from "@/app/transactions/components/InvoiceAdvanceNote";
@@ -292,6 +294,7 @@ function PendingSalesContent() {
                       </td>
                       <td className="px-4 py-3 text-sm font-semibold text-green-600">
                         {formatCurrency(totalWithGst)}
+                        <RcmBillNote invoice={sale} />
                       </td>
                       <td className="px-4 py-3 text-sm text-gray-500">
                         {formatDateTime(sale.createdAt)}
@@ -435,6 +438,7 @@ function PendingSalesContent() {
                     return sum + amount + (amount * productGst) / 100;
                   }, 0)
                 )}
+                <RcmBillNote invoice={approveModal.sale} />
               </span>
             </div>
           </div>
@@ -501,6 +505,7 @@ function PendingSalesContent() {
                     return sum + amount + (amount * productGst) / 100;
                   }, 0)
                 )}
+                <RcmBillNote invoice={rejectModal.sale} />
               </span>
             </div>
           </div>
@@ -611,7 +616,7 @@ function PendingSalesContent() {
                       {!item.assetName && (
                       <div>
                         <p className="text-xs text-gray-500 uppercase">Batch No</p>
-                        <p className="font-mono font-medium">{item.batch?.batchNo || "-"}</p>
+                        <p className="font-mono font-medium" title={item.batch?.batchNo || undefined}>{saleBatchDisplay(item.batch?.batchNo)}</p>
                       </div>
                       )}
                       <div>
@@ -678,6 +683,9 @@ function PendingSalesContent() {
                 ))}
               </div>
 
+              {viewModal.sale.isRcm ? (
+                <RcmInvoiceSummary kind="sale" invoice={viewModal.sale} />
+              ) : (
               <div className="bg-gradient-to-r from-green-50 to-blue-50 rounded-lg p-4 border border-green-200">
                 <h4 className="text-sm font-semibold text-gray-900 mb-4">Invoice Summary</h4>
                 <div className="grid grid-cols-3 gap-4">
@@ -719,6 +727,7 @@ function PendingSalesContent() {
                   </div>
                 </div>
               </div>
+              )}
 
               <InvoiceAdvanceNote
                 adjustment={viewModal.sale.advanceAdjustment}

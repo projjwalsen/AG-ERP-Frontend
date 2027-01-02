@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { useAppSelector } from "@/app/store/hooks";
+import { hasModulePermission } from "@/lib/usePermissions";
 import {
   Plus, Search, Eye, MoreHorizontal, RefreshCw, Tag, Layers,
 } from "lucide-react";
@@ -42,6 +44,7 @@ const groupTypeColors: Record<string, string> = {
 };
 
 export default function GroupsPage() {
+  const canWrite = hasModulePermission(useAppSelector((state) => state.auth.permissions), "ACCOUNT_GROUP", "WRITE");
   const { addToast } = useToast();
   const [loading, setLoading] = React.useState(true);
   const [heads, setHeads] = React.useState<JournalHead[]>([]);
@@ -163,12 +166,14 @@ export default function GroupsPage() {
             <h2 className="text-lg font-semibold text-gray-900">All Groups</h2>
             <p className="text-sm text-gray-500">Primary and secondary heads used by journals and ledgers</p>
           </div>
+{canWrite && (
           <Link href="/journal/heads/new">
             <Button className="gap-2">
               <Plus className="h-4 w-4" />
               Add Group
             </Button>
           </Link>
+)}
         </div>
 
         <div className="flex items-center gap-4 bg-white p-4 rounded-lg border border-gray-200">
@@ -283,18 +288,22 @@ export default function GroupsPage() {
                                 <Eye className="mr-2 h-4 w-4" />View
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
+{canWrite && (
                               <DropdownMenuItem
                                 onClick={() => handleToggleStatus(h)}
                                 className={(h.isActive ?? true) ? "text-red-600" : "text-green-600"}
                               >
                                 {(h.isActive ?? true) ? "Deactivate" : "Activate"}
                               </DropdownMenuItem>
+)}
+{canWrite && (
                               <DropdownMenuItem
                                 onClick={() => handleDelete(h)}
                                 className="text-red-600"
                               >
                                 Delete
                               </DropdownMenuItem>
+)}
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </td>
@@ -310,12 +319,14 @@ export default function GroupsPage() {
             <CardContent className="p-12 text-center">
               <Tag className="h-12 w-12 text-gray-300 mx-auto mb-3" />
               <p className="text-gray-500">No groups found</p>
+{canWrite && (
               <Link href="/journal/heads/new">
                 <Button variant="outline" className="mt-4 gap-2">
                   <Plus className="h-4 w-4" />
                   Add First Group
                 </Button>
               </Link>
+)}
             </CardContent>
           </Card>
         )}

@@ -28,16 +28,13 @@ import {
   validateGstin,
 } from "@/lib/gstin";
 import { useRouter } from "next/navigation";
+import { mobileNumberError } from "@/lib/validation";
+import { branchApi } from "@/app/services/branch.service";
+import type { Branch } from "@/app/types/branch";
+import { BranchPicker } from "@/components/branch-picker";
 
-// Indian mobile: 10 digits starting 6-9, optionally prefixed with
-// +91, 91, or 0. Spaces and hyphens are ignored.
 function validateMobileNumber(value?: string): string {
-  const raw = (value || "").trim();
-  if (!raw) return "";
-  const compact = raw.replace(/[\s-]/g, "");
-  return /^(\+91|91|0)?[6-9]\d{9}$/.test(compact)
-    ? ""
-    : "Enter a valid 10-digit mobile number";
+  return mobileNumberError(value);
 }
 
 // Indian PAN: 5 letters, 4 digits, 1 letter (e.g. ABCDE1234F).
@@ -63,6 +60,8 @@ export default function NewAgencyPage() {
   const [loading, setLoading] = React.useState(false);
   const [showConfirm, setShowConfirm] = React.useState(false);
   const [states, setStates] = React.useState<{ name: string; isoCode: string; stateCode: string }[]>([]);
+  const [branches, setBranches] = React.useState<Branch[]>([]);
+  const [selectedBranchId, setSelectedBranchId] = React.useState("");
   const [credit, setCredit] = React.useState<CreditTermsFormState>(emptyCreditTerms);
   const [creditErrors, setCreditErrors] = React.useState<CreditTermsErrors>({});
 
@@ -87,6 +86,7 @@ export default function NewAgencyPage() {
 
   React.useEffect(() => {
     fetchStates();
+    fetchBranches();
   }, []);
 
   const fetchStates = async () => {
@@ -97,6 +97,20 @@ export default function NewAgencyPage() {
       }
     } catch (err) {
       console.error("Failed to fetch states", err);
+    }
+  };
+
+  const fetchBranches = async () => {
+    try {
+      const response = await branchApi.getActive();
+      const nextBranches = response.data?.branches || [];
+      setBranches(nextBranches);
+      if (nextBranches.length === 1) {
+        setSelectedBranchId(nextBranches[0].id);
+      }
+    } catch (err) {
+      console.error("Failed to fetch branches", err);
+      addToast("Failed to load branches", "error");
     }
   };
 
@@ -141,6 +155,10 @@ export default function NewAgencyPage() {
       addToast("Name and type are required", "error");
       return;
     }
+    if (!selectedBranchId) {
+      addToast("Select a branch", "error");
+      return;
+    }
     const fieldErrors = validateFields(form);
     const nextCreditErrors = validateCreditTerms(credit);
     setErrors(fieldErrors);
@@ -181,6 +199,7 @@ export default function NewAgencyPage() {
       const response = await agencyApi.create({
         ...applyGstinForSave(form, form.gstin),
         ...creditTermsPayload(credit),
+        branches: [{ branchId: selectedBranchId }],
       });
       if (response && response.success) {
         addToast("Agency created successfully", "success");
@@ -227,6 +246,14 @@ export default function NewAgencyPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
+            <BranchPicker
+              id="agency-branches"
+              branches={branches}
+              value={selectedBranchId}
+              onChange={setSelectedBranchId}
+              disabled={loading}
+            />
+
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="name">Agency Name *</Label>
@@ -373,7 +400,7 @@ export default function NewAgencyPage() {
                   value={form.mobileNumber || ""}
                   onChange={(e) => {
                     // Keep only digits, +, spaces and hyphens while typing.
-                    const mobileNumber = e.target.value.replace(/[^\d+\s-]/g, "");
+                    const mobileNumber = e.target.value.replace(/\D/g, "").slice(0, 10);
                     setForm({ ...form, mobileNumber });
                     setErrors((prev) =>
                       prev.mobileNumber
@@ -394,8 +421,8 @@ export default function NewAgencyPage() {
                   }
                   error={errors.mobileNumber}
                   aria-invalid={Boolean(errors.mobileNumber)}
-                  placeholder="+91 9876543210"
-                  maxLength={15}
+                  placeholder="9876543210"
+                  maxLength={10}
                 />
               </div>
             </div>

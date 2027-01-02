@@ -4,6 +4,7 @@ import {
   CreateSalesPayload,
 } from "../services/sales.service";
 import { Sales, SalesListResponse } from "../types/sales";
+import { RegisterSummary } from "../types/register-summary";
 
 export interface ApproveSalesPayload {
   saleId: string;
@@ -16,6 +17,7 @@ export interface RejectSalesPayload {
 }
 
 export interface SalesState {
+  listRequestId?: string;
   sales: Sales[];
   currentSale: Sales | null;
   isLoading: boolean;
@@ -28,6 +30,7 @@ export interface SalesState {
     hasNextPage?: boolean;
     hasPreviousPage?: boolean;
   } | null;
+  summary: RegisterSummary | null;
 }
 
 const initialState: SalesState = {
@@ -36,20 +39,21 @@ const initialState: SalesState = {
   isLoading: false,
   error: null,
   pagination: null,
+  summary: null,
 };
 
 // GET /api/sales/get-all
 export const fetchAllSales = createAsyncThunk<
   SalesListResponse,
-  { page?: number; limit?: number; status?: "PENDING" | "APPROVED" | "REJECTED"; branchId?: string; search?: string } | undefined,
+  { page?: number; limit?: number; status?: "PENDING" | "APPROVED" | "REJECTED"; branchId?: string; search?: string; fromDate?: string; toDate?: string } | undefined,
   { rejectValue: string }
 >("sales/fetchAll", async (params, { rejectWithValue }) => {
   try {
     const response = await salesApi.getAll(params);
-    if (response.success && response.data) {
+    if (response.success && response.data?.summary) {
       return response.data;
     }
-    return rejectWithValue(response.message || "Failed to fetch sales");
+    return rejectWithValue(response.message || "Sales totals are unavailable. Please retry.");
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Failed to fetch sales";
     return rejectWithValue(message);
@@ -152,25 +156,36 @@ const salesSlice = createSlice({
       state.isLoading = false;
       state.error = null;
       state.pagination = null;
+      state.summary = null;
     },
   },
   extraReducers: (builder) => {
     builder
       // fetchAllSales
-      .addCase(fetchAllSales.pending, (state) => {
+      .addCase(fetchAllSales.pending, (state, action) => {
+        state.listRequestId = action.meta.requestId;
         state.isLoading = true;
         state.error = null;
+        state.sales = [];
+        state.pagination = null;
+        state.summary = null;
       })
       .addCase(fetchAllSales.fulfilled, (state, action) => {
+        if (state.listRequestId !== action.meta.requestId) return;
         state.isLoading = false;
         state.sales = action.payload.data || [];
+        state.summary = action.payload.summary;
         if (action.payload.meta) {
           state.pagination = action.payload.meta;
         }
       })
       .addCase(fetchAllSales.rejected, (state, action) => {
+        if (state.listRequestId !== action.meta.requestId) return;
         state.isLoading = false;
         state.error = action.payload || "Failed to fetch sales";
+        state.sales = [];
+        state.pagination = null;
+        state.summary = null;
       })
       // fetchSaleById
       .addCase(fetchSaleById.pending, (state) => {

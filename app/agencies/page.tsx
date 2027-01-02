@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import { Briefcase, Plus, Search, Edit, Eye, MapPin, MoreHorizontal, Phone, Mail, Download, Upload, FileSpreadsheet, CheckCircle2, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,7 +34,12 @@ import {
 import { metaApi } from "@/app/services/meta.service";
 import { hasModulePermission } from "@/lib/usePermissions";
 import { downloadFile } from "@/lib/download";
+import { mobileNumberError } from "@/lib/validation";
 import { Agency } from "@/app/types/agency";
+import { branchApi } from "@/app/services/branch.service";
+import type { Branch } from "@/app/types/branch";
+import { AssignedBranchNames, BranchFilter, BranchPicker } from "@/components/branch-picker";
+import { AgencyKpiCards } from "@/components/masters/master-kpis";
 import { AgencyCreditListCell, CreditTermsFields } from "@/app/agencies/CreditTermsFields";
 import { GstRegistrationDetails, UnverifiedGstinNote } from "@/app/agencies/GstRegistration";
 import {
@@ -88,6 +94,7 @@ function AgenciesTab() {
   const [agencies, setAgencies] = React.useState<Agency[]>([]);
   const [searchTerm, setSearchTerm] = React.useState("");
   const [selectedType, setSelectedType] = React.useState("");
+  const [branchFilter, setBranchFilter] = React.useState("");
   const [currentPage, setCurrentPage] = React.useState(1);
   const [pagination, setPagination] = React.useState<{ total: number; totalPages: number; page: number; limit: number } | null>(null);
   const [editModalOpen, setEditModalOpen] = React.useState(false);
@@ -124,12 +131,12 @@ function AgenciesTab() {
     if (canView) {
       fetchAgencies(1, searchTerm, selectedType);
     }
-  }, [searchTerm, selectedType]);
+  }, [searchTerm, selectedType, branchFilter]);
 
   const fetchAgencies = async (page: number = 1, search?: string, type?: string) => {
     setLoading(true);
     try {
-      const response = await agencyApi.getAll({ page, limit: 10, search, type: type as any });
+      const response = await agencyApi.getAll({ page, limit: 10, search, type: type as any, branchId: branchFilter });
       const agenciesData = response.data?.agencies ?? [];
       setAgencies(agenciesData);
       if (response.data && typeof response.data === "object" && "pagination" in response.data) {
@@ -206,6 +213,7 @@ function AgenciesTab() {
           export: "true",
           ...(searchTerm ? { search: searchTerm } : {}),
           ...(selectedType ? { type: selectedType } : {}),
+          ...(branchFilter ? { branchId: branchFilter } : {}),
         }).toString()}`,
         "agencies.xlsx"
       );
@@ -297,6 +305,12 @@ function AgenciesTab() {
         )}
       </div>
 
+      <AgencyKpiCards
+        filters={{ search: searchTerm.trim(), type: selectedType, branchId: branchFilter }}
+        refreshKey={agencies}
+        canViewOutstanding={hasModulePermission(permissions, "OUTSTANDING_REPORT", "VIEW")}
+      />
+
       <div className="flex items-center gap-4 bg-white p-4 rounded-lg border border-gray-200">
         <div className="relative flex-1 max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
@@ -319,13 +333,15 @@ function AgenciesTab() {
             <option value="BOTH">Both</option>
           </select>
         </div>
-        {(searchTerm || selectedType) && (
+        <BranchFilter value={branchFilter} onChange={setBranchFilter} />
+        {(searchTerm || selectedType || branchFilter) && (
           <Button
             variant="ghost"
             size="sm"
             onClick={() => {
               setSearchTerm("");
               setSelectedType("");
+              setBranchFilter("");
             }}
           >
             Clear
@@ -339,7 +355,7 @@ function AgenciesTab() {
           loading={exporting}
         >
           <Download className="h-3.5 w-3.5" />
-          Export
+          Export Excel
         </Button>
       </div>
 
@@ -394,6 +410,7 @@ function AgenciesTab() {
                                 )}
                               </div>
                             )}
+                            <AssignedBranchNames branches={agency.branches} />
                           </div>
                         </div>
                       </td>
@@ -810,6 +827,9 @@ function EditAgencyModal({
   const [gstinError, setGstinError] = React.useState("");
   const [states, setStates] = React.useState<{ name: string; isoCode: string; stateCode: string }[]>([]);
   const [form, setForm] = React.useState<UpdateAgencyPayload>({});
+  const [branches, setBranches] = React.useState<Branch[]>([]);
+  const [selectedBranchId, setSelectedBranchId] = React.useState("");
+  useDefaultBranch(branches, selectedBranchId, setSelectedBranchId);
   const [credit, setCredit] = React.useState<CreditTermsFormState>(() =>
     creditTermsFromAgency(agency)
   );
@@ -817,7 +837,10 @@ function EditAgencyModal({
 
   React.useEffect(() => {
     fetchStates();
-  }, []);
+    branchApi.getActive()
+      .then((response) => setBranches(response.data?.branches || []))
+      .catch(() => addToast("Failed to load branches", "error"));
+  }, [addToast]);
 
   React.useEffect(() => {
     if (!agency) return;
@@ -838,6 +861,7 @@ function EditAgencyModal({
       isTdsApplicable: agency.isTdsApplicable === true,
       isTcsApplicable: agency.isTcsApplicable === true,
     });
+    setSelectedBranchId(agency.branches?.[0]?.branchId || "");
     setCredit(creditTermsFromAgency(agency));
     setCreditErrors({});
     setGstinError("");
@@ -870,6 +894,11 @@ function EditAgencyModal({
       addToast("Name and type are required", "error");
       return;
     }
+    const mobileError = mobileNumberError(form.mobileNumber);
+    if (mobileError) {
+      addToast(mobileError, "error");
+      return;
+    }
     const nextGstinError = validateGstin(form.gstin);
     if (nextGstinError) {
       setGstinError(nextGstinError);
@@ -881,6 +910,10 @@ function EditAgencyModal({
     const nextCreditErrors = validateCreditTerms(credit);
     setCreditErrors(nextCreditErrors);
     if (rejectCreditTerms(nextCreditErrors)) return;
+    if (!selectedBranchId) {
+      addToast("Select a branch", "error");
+      return;
+    }
     setShowConfirm(true);
   };
 
@@ -923,6 +956,7 @@ function EditAgencyModal({
       const response = await agencyApi.update(agency.id, {
         ...applyGstinForSave(form, form.gstin, agency.gstin),
         ...creditTermsPayload(credit),
+        branches: [{ branchId: selectedBranchId }],
       });
       if (response.success) {
         addToast("Agency updated successfully", "success");
@@ -1072,7 +1106,9 @@ function EditAgencyModal({
               <Input
                 id="edit-mobileNumber"
                 value={form.mobileNumber || ""}
-                onChange={(e) => setForm({ ...form, mobileNumber: e.target.value })}
+                onChange={(e) => setForm({ ...form, mobileNumber: e.target.value.replace(/\D/g, "").slice(0, 10) })}
+                maxLength={10}
+                placeholder="9876543210"
               />
             </div>
           </div>
@@ -1137,6 +1173,14 @@ function EditAgencyModal({
               />
             </div>
           </div>
+
+          <BranchPicker
+            id="edit-agency-branches"
+            branches={branches}
+            value={selectedBranchId}
+            onChange={setSelectedBranchId}
+            disabled={loading}
+          />
 
           <CreditTermsFields
             idPrefix="edit-credit"

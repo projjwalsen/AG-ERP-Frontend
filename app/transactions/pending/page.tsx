@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -111,6 +112,7 @@ export default function PendingAuthenticationPage() {
   const [agencies, setAgencies] = React.useState<Agency[]>([]);
   const [search, setSearch] = React.useState<string>("");
   const [branchFilter, setBranchFilter] = React.useState<string>("");
+  useDefaultBranch(branches, branchFilter, setBranchFilter);
   const [directionFilter, setDirectionFilter] = React.useState<string>("");
 
   const [authOpen, setAuthOpen] = React.useState<boolean>(false);

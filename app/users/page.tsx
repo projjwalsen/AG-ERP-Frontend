@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ColumnDef } from "@tanstack/react-table";
@@ -41,6 +42,8 @@ export default function UsersListPage() {
   const [searchTerm, setSearchTerm] = React.useState("");
   const [selectedBranch, setSelectedBranch] = React.useState("");
   const [branches, setBranches] = React.useState<Branch[]>([]);
+  // This filter matches on the branch name, not the id.
+  useDefaultBranch(branches, selectedBranch, () => setSelectedBranch(branches[0].name));
   const [resetPasswordOpen, setResetPasswordOpen] = React.useState(false);
   const [userToReset, setUserToReset] = React.useState<User | null>(null);
   const [resetPassword, setResetPassword] = React.useState("");
@@ -132,12 +135,15 @@ export default function UsersListPage() {
       accessorKey: "branchAccessType",
       header: "Branch",
       cell: ({ row }) => {
-        const { branchAccessType, branch } = row.original;
+        const { branchAccessType, branch, branches } = row.original;
+        const names = (branches || []).map((item) => item.name).filter(Boolean);
         return (
           <div className="flex items-center gap-2 text-sm text-gray-600">
             <Building2 className="h-3.5 w-3.5" />
             {branchAccessType === "ALL" ? (
               <span className="text-gray-500">All Branches</span>
+            ) : names.length ? (
+              <span className="font-medium">{names.join(", ")}</span>
             ) : branch?.name ? (
               <span className="font-medium">{branch.name}</span>
             ) : (

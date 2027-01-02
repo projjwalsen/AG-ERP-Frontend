@@ -1,6 +1,7 @@
 // Purchase Types - matches backend API contract
 
 import type { ApplicableAdvancePreview } from "./transaction";
+import type { RegisterSummary } from "./register-summary";
 
 export type PurchaseStatus = "PENDING" | "APPROVED" | "REJECTED";
 export type ProductUnit = "KG" | "LTR" | "MT" | "NOS";
@@ -83,7 +84,10 @@ export interface PurchaseBranch {
 export interface Purchase {
   id: string;
   invoiceNo: string;
+  invoiceDate?: string;
   path?: string | null;
+  isRcm?: boolean;
+  voucherType?: string;
   agencyId: string;
   agency?: PurchaseAgency;
   branchId: string;
@@ -91,6 +95,9 @@ export interface Purchase {
   items: PurchaseItem[];
   subtotalAmount?: string | number;
   totalGSTAmount?: string | number;
+  totalCGSTAmount?: string | number;
+  totalSGSTAmount?: string | number;
+  totalIGSTAmount?: string | number;
   grandTotal?: string | number;
   advanceAdjustment?: ApplicableAdvancePreview | null;
   isTdsApplicable?: boolean | null;
@@ -129,6 +136,7 @@ export interface PaginationMeta {
 export interface PurchasesListResponse {
   data: Purchase[];
   meta: PaginationMeta;
+  summary: RegisterSummary;
 }
 
 export interface PurchaseResponse {

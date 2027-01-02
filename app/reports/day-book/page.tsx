@@ -1,4 +1,5 @@
 "use client";
+import { dateRangeError } from "@/lib/form-validation";
 
 import * as React from "react";
 import { ColumnDef } from "@tanstack/react-table";
@@ -137,6 +138,7 @@ export default function DayBookReportPage() {
   // Next click and snap the user back to page 1.
   const load = React.useCallback(
     (page: number) => {
+      if (dateRangeError(filters.startDate, filters.endDate)) return;
       if (!activeBranchId) return;
       dispatch(
         fetchBranchDayBook({

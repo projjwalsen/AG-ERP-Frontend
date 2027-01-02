@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import { ArrowLeft, Plus, ShoppingCart, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -28,7 +29,9 @@ import {
   type AssetOrderLine,
   type SubGroupOption,
 } from "@/lib/asset-order";
+import { negativeGstError } from "@/lib/validation";
 import { formatCurrency } from "@/lib/utils";
+import { agencyAssignedToBranch, productAssignedToBranch } from "@/components/branch-picker";
 
 interface PurchaseOrderFormItem {
   id: string;
@@ -63,6 +66,8 @@ export default function CreatePurchaseOrderPage() {
     branchId: "",
     remarks: "",
   });
+
+  useDefaultBranch(branches, formData.branchId, (branchId) => setFormData((prev) => ({ ...prev, branchId })));
   const [items, setItems] = React.useState<PurchaseOrderFormItem[]>([
     { id: "1", productId: "", quantity: 0, unit: "KG", purchasePrice: 0, gstPercent: 0 },
   ]);
@@ -201,6 +206,8 @@ export default function CreatePurchaseOrderPage() {
 
   const selectedAgency = agencies.find((agency) => agency.id === formData.agencyId);
   const selectedBranch = branches.find((branch) => branch.id === formData.branchId);
+  const branchAgencies = agencies.filter((agency) => agencyAssignedToBranch(agency, formData.branchId));
+  const branchProducts = products.filter((product) => productAssignedToBranch(product, formData.branchId));
   const sameState = Boolean(
     branchStateCode(selectedBranch) &&
       selectedAgency?.stateCode?.trim() &&
@@ -238,6 +245,21 @@ export default function CreatePurchaseOrderPage() {
       addToast("Please select vendor and branch", "error");
       return;
     }
+    if (selectedAgency && !agencyAssignedToBranch(selectedAgency, formData.branchId)) {
+      addToast(`${selectedAgency.name} is not assigned to the selected branch`, "error");
+      return;
+    }
+    const unassignedProduct = isAsset
+      ? undefined
+      : products.find(
+          (product) =>
+            items.some((item) => item.productId === product.id) &&
+            !productAssignedToBranch(product, formData.branchId)
+        );
+    if (unassignedProduct) {
+      addToast(`${unassignedProduct.name} is not assigned to the selected branch`, "error");
+      return;
+    }
 
     if (isAsset) {
       const prepared = assetLines.filter((line) => line.assetName.trim());
@@ -252,6 +274,11 @@ export default function CreatePurchaseOrderPage() {
         }
         if (!line.subGroupId) {
           addToast(`Select a sub group for ${line.assetName.trim()}`, "error");
+          return;
+        }
+        const gstError = negativeGstError(parseGstPercent(line.gstPercent));
+        if (gstError) {
+          addToast(`${gstError} for ${line.assetName.trim()}`, "error");
           return;
         }
       }
@@ -295,6 +322,13 @@ export default function CreatePurchaseOrderPage() {
     if (!validItems.length) {
       addToast("Please add at least one valid item", "error");
       return;
+    }
+    for (const item of validItems) {
+      const gstError = negativeGstError(item.gstPercent);
+      if (gstError) {
+        addToast(gstError, "error");
+        return;
+      }
     }
 
     const productIds = validItems.map((item) => item.productId);
@@ -347,7 +381,7 @@ export default function CreatePurchaseOrderPage() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <form onSubmit={handleSubmit} className="space-y-6" noValidate>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="branch">Branch *</Label>
@@ -377,7 +411,7 @@ export default function CreatePurchaseOrderPage() {
                   searchable
                   clearable
                   panelClassName="w-[420px]"
-                  options={agencies.map<DataSelectOption>((agency) => ({
+                  options={branchAgencies.map<DataSelectOption>((agency) => ({
                     value: agency.id,
                     label: agency.name,
                     description: [agency.contactPerson, agency.email, agency.gstin].filter(Boolean).join(" - "),
@@ -453,7 +487,7 @@ export default function CreatePurchaseOrderPage() {
                               showDescriptionInTrigger={false}
                               triggerClassName="h-10 px-2 text-base"
                               panelClassName="w-[640px]"
-                              options={products.map<DataSelectOption>((product) => ({
+                              options={branchProducts.map<DataSelectOption>((product) => ({
                                 value: product.id,
                                 label: product.name || product.sku || product.id,
                                 description: productDescription(product),

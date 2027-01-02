@@ -34,8 +34,8 @@ export default function PendingSalesOrdersPage() {
   const { salesOrders, isLoading, pagination } = useAppSelector((state) => state.salesOrders);
   const { permissions } = useAppSelector((state) => state.auth);
 
-  const canApprove = hasModulePermission(permissions, "SALE", "APPROVE");
-  const canView = hasModulePermission(permissions, "SALE", "VIEW");
+  const canApprove = hasModulePermission(permissions, "SALES_ORDER", "APPROVE");
+  const canView = hasModulePermission(permissions, "SALES_ORDER", "VIEW");
 
   const [pageIndex, setPageIndex] = React.useState(0);
   const [searchTerm, setSearchTerm] = React.useState("");

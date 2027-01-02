@@ -1,6 +1,10 @@
 "use client";
 
 import * as React from "react";
+import { BranchFilter, useBranchFilter } from "@/components/filters/branch-filter";
+import { DateRangeError } from "@/components/filters/date-range-error";
+import { dateRangeError } from "@/lib/form-validation";
+
 import { CheckCircle2, Download, Eye, FileText, Plus, RefreshCw, Search } from "lucide-react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useRouter } from "next/navigation";
@@ -15,12 +19,13 @@ import { useAppDispatch, useAppSelector } from "@/app/store/hooks";
 import { fetchAllSalesOrders } from "@/app/store/salesOrdersSlice";
 import { salesOrderApi } from "@/app/services/sales-order.service";
 import type { SalesOrder } from "@/app/types/sales-order";
-import { downloadBlob } from "@/lib/download";
+import { downloadBlob, downloadFile } from "@/lib/download";
 import { SavedAssetLines } from "@/components/orders/saved-asset-lines";
 import { isAssetOrder, orderTypeLabel } from "@/lib/asset-order";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
 import { AdvanceSummaryCard } from "@/app/transactions/components/AdvanceSummaryCard";
 import { hasModulePermission } from "@/lib/usePermissions";
+import { OrderKpiCards } from "@/components/orders/order-kpis";
 
 const statusStyles: Record<string, string> = {
   PENDING: "bg-amber-100 text-amber-700",
@@ -35,13 +40,17 @@ export default function SalesOrderPage() {
   const { salesOrders, isLoading, pagination } = useAppSelector((state) => state.salesOrders);
   const { permissions } = useAppSelector((state) => state.auth);
 
-  const canView = hasModulePermission(permissions, "SALE", "VIEW");
-  const canWrite = hasModulePermission(permissions, "SALE", "WRITE");
-  const canApprove = hasModulePermission(permissions, "SALE", "APPROVE");
+  const canView = hasModulePermission(permissions, "SALES_ORDER", "VIEW");
+  const canWrite = hasModulePermission(permissions, "SALES_ORDER", "WRITE");
+  const canApprove = hasModulePermission(permissions, "SALES_ORDER", "APPROVE");
 
+  const branch = useBranchFilter();
+  const { branchFilter, branchReady } = branch;
   const [pageIndex, setPageIndex] = React.useState(0);
   const [searchTerm, setSearchTerm] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("");
+  const [fromDate, setFromDate] = React.useState("");
+  const [toDate, setToDate] = React.useState("");
   const [viewModal, setViewModal] = React.useState<{ open: boolean; order: SalesOrder | null }>({
     open: false,
     order: null,
@@ -54,25 +63,53 @@ export default function SalesOrderPage() {
   }>({ open: false, order: null, objectUrl: null });
   const [pdfLoading, setPdfLoading] = React.useState(false);
   const [downloadLoading, setDownloadLoading] = React.useState(false);
+  const [exporting, setExporting] = React.useState(false);
 
   const fetchOrders = React.useCallback(async () => {
+    if (!branchReady || dateRangeError(fromDate, toDate)) return;
     try {
       await dispatch(
         fetchAllSalesOrders({
+          branchId: branchFilter || undefined,
           page: pageIndex + 1,
           limit: 10,
           search: searchTerm.trim() || undefined,
           status: statusFilter ? (statusFilter as SalesOrder["status"]) : undefined,
+          fromDate: fromDate || undefined,
+          toDate: toDate || undefined,
         })
       ).unwrap();
     } catch (error: unknown) {
       addToast(error instanceof Error ? error.message : String(error || "Failed to fetch sales orders"), "error");
     }
-  }, [addToast, dispatch, pageIndex, searchTerm, statusFilter]);
+  }, [addToast, dispatch, pageIndex, searchTerm, statusFilter, fromDate, toDate, branchFilter, branchReady]);
 
   React.useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
+
+  const handleExport = async () => {
+    if (!branchReady || dateRangeError(fromDate, toDate)) return;
+    setExporting(true);
+    try {
+      await downloadFile(
+        `api/sales-orders/list?${new URLSearchParams({
+          export: "true",
+          ...(branchFilter ? { branchId: branchFilter } : {}),
+          ...(searchTerm.trim() ? { search: searchTerm.trim() } : {}),
+          ...(statusFilter ? { status: statusFilter } : {}),
+          ...(fromDate ? { fromDate } : {}),
+          ...(toDate ? { toDate } : {}),
+        }).toString()}`,
+        "sales-orders.xlsx"
+      );
+      addToast("Sales orders exported successfully", "success");
+    } catch (error: unknown) {
+      addToast(error instanceof Error ? error.message : "Failed to export sales orders", "error");
+    } finally {
+      setExporting(false);
+    }
+  };
 
   React.useEffect(() => {
     return () => {
@@ -279,6 +316,13 @@ export default function SalesOrderPage() {
         </div>
       </div>
 
+      <OrderKpiCards
+        kind="sales"
+        enabled={canView}
+        canApprove={canApprove}
+        filters={{ search: searchTerm.trim(), fromDate, toDate }}
+      />
+
       <div className="mb-6 flex flex-col gap-3 rounded-lg border border-gray-200 bg-white p-4 md:flex-row md:items-center">
         <div className="relative max-w-sm flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
@@ -292,6 +336,7 @@ export default function SalesOrderPage() {
             className="pl-10"
           />
         </div>
+        <BranchFilter filter={branch} onChange={(id) => { branch.setBranchFilter(id); setPageIndex(0); }} />
         <select
           value={statusFilter}
           onChange={(event) => {
@@ -305,8 +350,16 @@ export default function SalesOrderPage() {
           <option value="APPROVED">Approved</option>
           <option value="REJECTED">Rejected</option>
         </select>
+        <Input type="date" aria-label="Sales order start date" title="From date" value={fromDate} onChange={(event) => { setFromDate(event.target.value); setPageIndex(0); }} className="w-40" />
+        <Input type="date" aria-label="Sales order end date" title="To date" value={toDate} onChange={(event) => { setToDate(event.target.value); setPageIndex(0); }} className="w-40" />
+        <DateRangeError start={fromDate} end={toDate} />
+        <Button variant="ghost" size="sm" onClick={() => { branch.setBranchFilter(""); setPageIndex(0); setSearchTerm(""); setStatusFilter(""); setFromDate(""); setToDate(""); }}>Clear</Button>
         <Button variant="outline" size="sm" onClick={fetchOrders}>
           <RefreshCw className="h-4 w-4" />
+        </Button>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={handleExport} loading={exporting}>
+          <Download className="h-3.5 w-3.5" />
+          Export Excel
         </Button>
       </div>
 

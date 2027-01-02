@@ -1,4 +1,6 @@
 "use client";
+import { useDensityFieldError } from "@/lib/use-density-field-error";
+import { densityError } from "@/lib/form-validation";
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -34,6 +36,7 @@ import {
   remainingMs,
 } from "@/app/types/distillation";
 import { Product, ProductUnit } from "@/app/types/product";
+import { productAssignedToBranch } from "@/components/branch-picker";
 
 function StatusBadge({ status }: { status: DistillationStatus | string }) {
   const config: Record<
@@ -459,9 +462,11 @@ function WastageEditor({
 
 export function DistillationPanel({
   canWrite,
+  canApprove,
   onToast,
 }: {
   canWrite: boolean;
+  canApprove: boolean;
   onToast: (message: string, type?: "success" | "error" | "info") => void;
 }) {
   const router = useRouter();
@@ -489,6 +494,8 @@ export function DistillationPanel({
     sku: "",
     overheads: [{ id: "oh-1", categoryId: "", cost: "" }],
   });
+
+  const densityField = useDensityFieldError(approveForm.outputDensity);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -549,7 +556,7 @@ export function DistillationPanel({
       outputProductName: d.outputProductName,
       outputQuantity: "",
       outputUnit: d.outputUnit || "KG",
-      outputDensity: d.outputDensity ? String(d.outputDensity) : "",
+      outputDensity: d.outputDensity != null ? String(d.outputDensity) : "",
       basePrice: d.outputProduct?.sellPricePerUnit
         ? String(d.outputProduct.sellPricePerUnit)
         : "",
@@ -647,6 +654,8 @@ export function DistillationPanel({
 
   const handleApprove = async () => {
     if (!approving) return;
+    const error = densityError(approveForm.outputDensity);
+    if (error) { onToast(error, "error"); return; }
     setSubmitting(true);
     try {
       const res = await distillationApi.approve(approving.id, {
@@ -673,9 +682,11 @@ export function DistillationPanel({
         setApproving(null);
         await load();
       } else {
+        densityField.report(res.message);
         onToast(res.message || "Approve failed", "error");
       }
     } catch (err: unknown) {
+      densityField.report(err);
       onToast(err instanceof Error ? err.message : "Approve failed", "error");
     } finally {
       setSubmitting(false);
@@ -797,8 +808,7 @@ export function DistillationPanel({
                               <Ban className="h-4 w-4" />
                             </Button>
                           )}
-                          {canWrite && d.status === "AWAITING_APPROVAL" && (
-                            <>
+                          {canApprove && d.status === "AWAITING_APPROVAL" && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -808,6 +818,8 @@ export function DistillationPanel({
                               >
                                 <CheckCircle2 className="h-4 w-4" />
                               </Button>
+                          )}
+                          {canWrite && d.status === "AWAITING_APPROVAL" && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -817,6 +829,8 @@ export function DistillationPanel({
                               >
                                 <Ban className="h-4 w-4" />
                               </Button>
+                          )}
+                          {canApprove && d.status === "AWAITING_APPROVAL" && (
                               <Button
                                 variant="ghost"
                                 size="sm"
@@ -826,7 +840,6 @@ export function DistillationPanel({
                               >
                                 <XCircle className="h-4 w-4" />
                               </Button>
-                            </>
                           )}
                         </div>
                       </td>
@@ -859,7 +872,11 @@ export function DistillationPanel({
                   : "Record wastage only when input stock was already deducted."}
               </p>
               {terminating && terminating.inputsDeducted !== false && (
-                <WastageEditor rows={wastages} setRows={setWastages} products={products} />
+                <WastageEditor
+                  rows={wastages}
+                  setRows={setWastages}
+                  products={products.filter((p) => productAssignedToBranch(p, terminating.branchId))}
+                />
               )}
               <div className="space-y-2">
                 <Label>Remarks</Label>
@@ -942,8 +959,10 @@ export function DistillationPanel({
                 <div className="space-y-2">
                   <Label>Density</Label>
                   <Input
+                    density
+                    error={densityField.error}
                     type="number"
-                    min="0"
+                    min="0.0001"
                     step="0.0001"
                     value={approveForm.outputDensity}
                     onChange={(e) =>
@@ -965,7 +984,11 @@ export function DistillationPanel({
                 </div>
               </div>
 
-              <WastageEditor rows={wastages} setRows={setWastages} products={products} />
+              <WastageEditor
+                rows={wastages}
+                setRows={setWastages}
+                products={products.filter((p) => productAssignedToBranch(p, approving?.branchId))}
+              />
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -1103,6 +1126,7 @@ export function DistillationPanel({
                 <Button
                   className="bg-green-600 hover:bg-green-700 text-white"
                   loading={submitting}
+                  disabled={Boolean(densityError(approveForm.outputDensity))}
                   onClick={handleApprove}
                 >
                   Approve

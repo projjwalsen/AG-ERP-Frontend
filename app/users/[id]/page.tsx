@@ -143,13 +143,16 @@ export default function UserDetailsPage({ params }: { params: Promise<{ id: stri
                     </div>
                   </div>
                 )}
-                {user.branch && (
+                {user.branchAccessType !== "ALL" && (user.branches?.length || user.branch) && (
                   <div className="flex items-center gap-3 p-2.5 bg-green-50">
                     <Building2 className="h-4 w-4 text-green-600" />
                     <div>
-                      <p className="text-xs text-gray-500">Assigned Branch</p>
-                      <p className="text-sm font-medium">{user.branch.name}</p>
-                      <p className="text-xs text-gray-400">{user.branch.code}</p>
+                      <p className="text-xs text-gray-500">Assigned Branches</p>
+                      <p className="text-sm font-medium">
+                        {(user.branches?.length ? user.branches : user.branch ? [user.branch] : [])
+                          .map((branch) => branch.name)
+                          .join(", ")}
+                      </p>
                     </div>
                   </div>
                 )}

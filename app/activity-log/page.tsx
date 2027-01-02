@@ -1,4 +1,5 @@
 "use client";
+import { dateRangeError } from "@/lib/form-validation";
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -43,6 +44,7 @@ import {
 import { branchApi } from "@/app/services/branch.service";
 import { UserService } from "@/app/services/user.service";
 import { hasModulePermission } from "@/lib/usePermissions";
+import { canSelectAmongBranches } from "@/lib/branch-access";
 import { formatDateTime } from "@/lib/utils";
 
 const PAGE_SIZE = 25;
@@ -315,7 +317,7 @@ export default function ActivityLogPage() {
   // Permissions arrive after the profile; an empty list means "not loaded yet",
   // so we only redirect once we actually know the user lacks ACCESS_LOG:VIEW.
   const permissionsLoaded = permissions.length > 0;
-  const isAllBranches = user?.branchAccessType === "ALL";
+  const isAllBranches = canSelectAmongBranches(user);
 
   // Last completed request, tagged with the key of the params it was made for.
   // "Loading" is derived (result.key !== current key), so the fetch effect only
@@ -399,7 +401,7 @@ export default function ActivityLogPage() {
   const requestKey = `${reloadNonce}:${JSON.stringify(queryParams)}`;
 
   React.useEffect(() => {
-    if (!canView) return;
+    if (!canView || dateRangeError(queryParams.startDate, queryParams.endDate)) return;
     let cancelled = false;
     accessLogApi
       .getAll(queryParams)
@@ -421,7 +423,7 @@ export default function ActivityLogPage() {
     };
   }, [canView, queryParams, requestKey]);
 
-  const isLoading = result?.key !== requestKey;
+  const isLoading = !dateRangeError(startDate, endDate) && result?.key !== requestKey;
   const logs = result?.logs ?? [];
   const meta = result?.meta ?? null;
   const error = result && result.key === requestKey ? result.error : null;
@@ -647,6 +649,7 @@ export default function ActivityLogPage() {
         </CardContent>
       </Card>
 
+      {dateRangeError(startDate, endDate) && <p role="alert" className="text-sm text-red-500">{dateRangeError(startDate, endDate)}</p>}
       {/* Activity table / states */}
       {error ? (
         <Card>

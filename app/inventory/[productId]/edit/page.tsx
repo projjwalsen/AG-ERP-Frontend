@@ -1,6 +1,8 @@
 "use client";
+import { useDensityFieldError } from "@/lib/use-density-field-error";
 
 import * as React from "react";
+import { useDefaultBranch } from "@/lib/use-default-branch";
 import { useRouter, useParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -11,6 +13,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast, ToastContainer } from "@/components/ui/toast";
 import { productApi } from "@/app/services/product.service";
 import { Product } from "@/app/types/product";
+import { negativeGstError } from "@/lib/validation";
+import { branchApi } from "@/app/services/branch.service";
+import type { Branch } from "@/app/types/branch";
+import { BranchPicker } from "@/components/branch-picker";
+import { densityError } from "@/lib/form-validation";
 
 export default function EditProductPage() {
   const router = useRouter();
@@ -22,6 +29,9 @@ export default function EditProductPage() {
   const [loadError, setLoadError] = React.useState("");
   const [product, setProduct] = React.useState<Product | null>(null);
   const [form, setForm] = React.useState<Record<string, unknown>>({});
+  const [branches, setBranches] = React.useState<Branch[]>([]);
+  const [selectedBranchId, setSelectedBranchId] = React.useState("");
+  useDefaultBranch(branches, selectedBranchId, setSelectedBranchId);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -65,21 +75,38 @@ export default function EditProductPage() {
         sellPricePerUnit: res.data.product.sellPricePerUnit,
         productType: res.data.product.productType,
       });
+      setSelectedBranchId(res.data.product.branches?.[0]?.branchId || "");
     };
 
     loadProduct();
+    branchApi.getActive()
+      .then((response) => {
+        if (!cancelled) setBranches(response.data?.branches || []);
+      })
+      .catch(() => {
+        if (!cancelled) addToast("Failed to load branches", "error");
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [productId]);
+  }, [productId, addToast]);
+
+  const densityField = useDensityFieldError(form.density);
 
   const handleSave = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!product) return;
+    const densityMessage = densityError(form.density);
+    if (densityMessage) { addToast(densityMessage, "error"); return; }
+    const gstError = negativeGstError(form.applicableGST);
+    if (gstError) {
+      addToast(gstError, "error");
+      return;
+    }
     setLoading(true);
     try {
-      const payload: Record<string, unknown> = { ...form };
+      const payload: Record<string, unknown> = { ...form, branchIds: [selectedBranchId] };
       for (const key of ["density", "minimumStockKG", "applicableGST", "hsnNo"]) {
         if (payload[key] === null || payload[key] === "") delete payload[key];
       }
@@ -91,6 +118,7 @@ export default function EditProductPage() {
       addToast("Product updated", "success");
       router.push("/inventory");
     } catch (err: unknown) {
+      densityField.report(err);
       addToast(err instanceof Error ? err.message : "Failed to update product", "error");
     } finally {
       setLoading(false);
@@ -129,9 +157,17 @@ export default function EditProductPage() {
       <h1 className="text-2xl font-bold text-gray-900">Edit Product</h1>
       <p className="text-gray-500 mt-1">Update master fields. Blending composition is managed under Manufacturing.</p>
 
-      <form onSubmit={handleSave} className="mt-6 space-y-6">
+      <form onSubmit={handleSave} className="mt-6 space-y-6" noValidate>
         <Card>
           <CardContent className="pt-6 space-y-4">
+            <BranchPicker
+              id="edit-product-branches"
+              branches={branches}
+              value={selectedBranchId}
+              onChange={setSelectedBranchId}
+              disabled={loading}
+            />
+
             <div className="space-y-2">
               <Label>Product Name *</Label>
               <Input
@@ -174,6 +210,8 @@ export default function EditProductPage() {
                 <Label>GST %</Label>
                 <Input
                   type="number"
+                  min="0"
+                  step="0.01"
                   value={form.applicableGST === undefined || form.applicableGST === null ? "" : String(form.applicableGST)}
                   onChange={(e) =>
                     setForm({
@@ -224,13 +262,16 @@ export default function EditProductPage() {
             <div className="space-y-2">
               <Label>Density (kg/L)</Label>
               <Input
+                density
+                error={densityField.error}
+                min="0.0001"
                 type="number"
-                step="0.01"
+                step="0.0001"
                 value={form.density === undefined || form.density === null ? "" : String(form.density)}
                 onChange={(e) =>
                   setForm({
                     ...form,
-                    density: e.target.value ? Number(e.target.value) : undefined,
+                    density: e.target.value,
                   })
                 }
               />
@@ -258,7 +299,7 @@ export default function EditProductPage() {
               <Button variant="outline" type="button" onClick={() => router.push("/inventory")}>
                 Cancel
               </Button>
-              <Button type="submit" loading={loading}>
+              <Button type="submit" loading={loading} disabled={Boolean(densityError(form.density))}>
                 Save Changes
               </Button>
             </div>

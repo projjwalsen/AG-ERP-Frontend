@@ -27,6 +27,7 @@ import { useAppSelector } from "@/app/store/hooks";
 import { rbacApi } from "@/app/services/rbac.service";
 import { UserService } from "@/app/services/user.service";
 import { hasModulePermission } from "@/lib/usePermissions";
+import { MODULE_GROUPS, moduleLabel } from "@/lib/modules";
 import { Role, Permission } from "@/app/types/rbac";
 
 // User type for assignment
@@ -498,12 +499,20 @@ function AssignPermissionsModal({
   const uniqueActions = React.useMemo(() => {
     const actions = new Set<string>();
     allPermissions.forEach((p) => actions.add(p.action));
-    return Array.from(actions).sort();
+    const order = ["VIEW", "WRITE", "APPROVE"];
+    const rank = (action: string) => (order.includes(action) ? order.indexOf(action) : order.length);
+    return Array.from(actions).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
   }, [allPermissions]);
 
-  // Get unique modules
-  const modules = React.useMemo(() => {
-    return Object.keys(groupedPermissions).sort();
+  // Same sections and names as the sidebar; anything unknown goes last.
+  const moduleSections = React.useMemo(() => {
+    const listed = new Set(MODULE_GROUPS.flatMap((group) => group.modules.map((m) => m.key)));
+    const sections = MODULE_GROUPS.map((group) => ({
+      title: group.title,
+      modules: group.modules.map((m) => m.key).filter((key) => groupedPermissions[key]),
+    }));
+    const others = Object.keys(groupedPermissions).filter((key) => !listed.has(key)).sort();
+    return [...sections, { title: "Other", modules: others }].filter((s) => s.modules.length > 0);
   }, [groupedPermissions]);
 
   // Group the *currently selected* permissions by module so the admin can
@@ -523,19 +532,23 @@ function AssignPermissionsModal({
     return groups;
   }, [allPermissions, selectedIds]);
 
-  const togglePermission = (permissionId: string) => {
-    setSelectedIds((prev) => {
-      const newSet = new Set(prev);
-      newSet.has(permissionId) ? newSet.delete(permissionId) : newSet.add(permissionId);
-      return newSet;
-    });
-  };
-
+  // Every other action needs VIEW, otherwise the module would not open.
   const toggleModuleAction = (module: string, action: string) => {
-    const perm = allPermissions.find((p) => p.module === module && p.action === action);
-    if (perm) {
-      togglePermission(perm.id);
-    }
+    const modulePermissions = groupedPermissions[module] || [];
+    const perm = modulePermissions.find((p) => p.action === action);
+    if (!perm) return;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(perm.id)) {
+        next.delete(perm.id);
+        if (action === "VIEW") modulePermissions.forEach((p) => next.delete(p.id));
+      } else {
+        next.add(perm.id);
+        const view = modulePermissions.find((p) => p.action === "VIEW");
+        if (view) next.add(view.id);
+      }
+      return next;
+    });
   };
 
   const isModuleActionSelected = (module: string, action: string) => {
@@ -627,11 +640,18 @@ function AssignPermissionsModal({
                   </tr>
                 </thead>
                 <tbody>
-                  {modules.map((module) => (
+                  {moduleSections.map((section) => (
+                    <React.Fragment key={section.title}>
+                    <tr className="bg-gray-100">
+                      <td colSpan={uniqueActions.length + 1} className="border border-gray-200 px-4 py-2 text-xs font-semibold uppercase text-gray-600">
+                        {section.title}
+                      </td>
+                    </tr>
+                    {section.modules.map((module) => (
                     <tr key={module} className="hover:bg-gray-50">
                       <td className="px-4 py-3 border border-gray-200 sticky left-0 bg-white z-10">
                         <div className="flex items-center justify-between">
-                          <span className="font-medium text-gray-900">{module} Management</span>
+                          <span className="font-medium text-gray-900">{moduleLabel(module)}</span>
                           <div className="flex gap-1">
                             <Button
                               type="button"
@@ -656,20 +676,27 @@ function AssignPermissionsModal({
                       </td>
                       {uniqueActions.map((action) => (
                         <td key={action} className="text-center px-4 py-3 border border-gray-200">
-                          <Checkbox
-                            checked={isModuleActionSelected(module, action)}
-                            onCheckedChange={() => toggleModuleAction(module, action)}
-                            className="mx-auto"
-                          />
+                          {groupedPermissions[module].some((p) => p.action === action) ? (
+                            <Checkbox
+                              aria-label={`${moduleLabel(module)} ${action}`}
+                              checked={isModuleActionSelected(module, action)}
+                              onCheckedChange={() => toggleModuleAction(module, action)}
+                              className="mx-auto"
+                            />
+                          ) : (
+                            <span className="text-gray-300">-</span>
+                          )}
                         </td>
                       ))}
                     </tr>
+                    ))}
+                    </React.Fragment>
                   ))}
                 </tbody>
               </table>
             </div>
 
-            {modules.length === 0 && (
+            {moduleSections.length === 0 && (
               <div className="text-center py-12 text-gray-500">
                 No permissions available. Create permissions first.
               </div>
@@ -743,7 +770,7 @@ function ViewRoleModal({
               <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto border border-gray-200 rounded-lg p-3">
                 {role.permissions.map((p) => (
                   <Badge key={p.id} variant="secondary" className="px-2 py-1 text-sm">
-                    {p.key || `${p.module} Management - ${p.action}`}
+                    {moduleLabel(p.module)} - {p.action}
                   </Badge>
                 ))}
               </div>

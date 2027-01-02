@@ -1,3 +1,4 @@
+import { validateRequestBody } from "@/lib/form-validation";
 // Import Service — uploads an Excel register to the backend's SSE
 // import endpoint and streams the per-batch progress events back to
 // the caller.
@@ -751,6 +752,7 @@ export async function importOpeningBalanceJournals(
   openingDate: string | undefined,
   callbacks: JournalImportCallbacks = {}
 ): Promise<void> {
+  if (openingDate) validateRequestBody({ openingDate });
   const form = new FormData();
   form.append("file", file);
   form.append("branchId", branchId);

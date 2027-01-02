@@ -1,4 +1,5 @@
 "use client";
+import { dateRangeError } from "@/lib/form-validation";
 
 import * as React from "react";
 import { ColumnDef } from "@tanstack/react-table";
@@ -44,6 +45,7 @@ export default function GSTSuspenseLogPage() {
   const [filters, setFilters] = React.useState<ReportFilterValues>({});
 
   const load = React.useCallback(() => {
+    if (dateRangeError(filters.startDate, filters.endDate)) return;
     dispatch(
       fetchGSTSuspenseLog({
         branchId: filters.branchId,

@@ -159,6 +159,7 @@ export interface Branch {
 export interface Agency {
   id: string;
   name: string;
+  branches?: { branchId: string }[];
   type: "CLIENT" | "VENDOR" | "BOTH";
   gstin?: string | null;
   contactPerson?: string;
@@ -323,6 +324,9 @@ export interface GetTransactionsParams {
   paymentType?: TransactionPaymentType;
   settlementType?: SettlementType;
   suspenseAccount?: boolean;
+  paymentMode?: PaymentMode;
+  fromDate?: string;
+  toDate?: string;
 }
 
 export interface CreateTransactionPayload {

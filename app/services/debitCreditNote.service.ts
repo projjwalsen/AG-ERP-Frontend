@@ -20,6 +20,8 @@ export interface GetDebitCreditNotesParams {
   branchId?: string;
   saleId?: string;
   purchaseId?: string;
+  fromDate?: string;
+  toDate?: string;
 }
 
 export interface GetDebitCreditNoteInvoicesParams {
@@ -105,6 +107,8 @@ export const debitCreditNoteApi = {
     if (params?.branchId) queryParams.append("branchId", params.branchId);
     if (params?.saleId) queryParams.append("saleId", params.saleId);
     if (params?.purchaseId) queryParams.append("purchaseId", params.purchaseId);
+    if (params?.fromDate) queryParams.append("fromDate", params.fromDate);
+    if (params?.toDate) queryParams.append("toDate", params.toDate);
 
     const query = queryParams.toString();
     const url = query ? `api/debit-credit-notes?${query}` : "api/debit-credit-notes";
