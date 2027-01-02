@@ -20,7 +20,7 @@ import { ledgerApi } from "@/app/services/ledger.service";
 import { AssetOrderLines } from "@/components/orders/asset-order-lines";
 import type { Agency } from "@/app/types/agency";
 import type { Branch } from "@/app/types/branch";
-import type { Product, ProductUnit } from "@/app/types/product";
+import type { Product } from "@/app/types/product";
 import {
   childGroupOptions,
   emptyAssetLine,
@@ -30,6 +30,8 @@ import {
   type SubGroupOption,
 } from "@/lib/asset-order";
 import { negativeGstError } from "@/lib/validation";
+import { toStockQuantity } from "@/lib/order-units";
+import { useOrderUnits } from "@/lib/use-order-units";
 import { agencyAssignedToBranch, productAssignedToBranch } from "@/components/branch-picker";
 import { formatCurrency } from "@/lib/utils";
 
@@ -37,7 +39,8 @@ interface SalesOrderFormItem {
   id: string;
   productId: string;
   quantity: number;
-  unit: ProductUnit;
+  /** KG, LTR, NOS or the symbol of a unit from Unit Master. */
+  unit: string;
   sellingPrice: number;
   gstPercent: number;
 }
@@ -73,6 +76,7 @@ export default function CreateSalesOrderPage() {
   ]);
   const [assetLines, setAssetLines] = React.useState<AssetOrderLine[]>([emptyAssetLine("1")]);
   const isAsset = orderType === "ASSET";
+  const units = useOrderUnits(addToast);
 
   React.useEffect(() => {
     const fetchFormData = async () => {
@@ -196,12 +200,14 @@ export default function CreateSalesOrderPage() {
     const rows = isAsset
       ? assetLines.map((line) => ({
           quantity: line.quantity,
+          unit: line.unit,
           sellingPrice: line.price,
           gstPercent: parseGstPercent(line.gstPercent),
         }))
       : items;
     for (const item of rows) {
-      const amount = Number(item.quantity || 0) * Number(item.sellingPrice || 0);
+      const { quantity } = toStockQuantity(item.quantity, item.unit, units);
+      const amount = quantity * Number(item.sellingPrice || 0);
       const gst = (amount * Number(item.gstPercent || 0)) / 100;
       taxable += amount;
       if (sameState) {
@@ -212,7 +218,13 @@ export default function CreateSalesOrderPage() {
       }
     }
     return { taxable, cgst, sgst, igst, grand: taxable + cgst + sgst + igst };
-  }, [assetLines, isAsset, items, sameState]);
+  }, [assetLines, isAsset, items, sameState, units]);
+
+  /** Orders are stored in the stock unit, e.g. 5 drums as 1000 KG. */
+  const stockLine = (line: { quantity: number; unit: string }) => {
+    const { quantity, unit } = toStockQuantity(line.quantity, line.unit, units);
+    return { quantity, unit };
+  };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -243,7 +255,7 @@ export default function CreateSalesOrderPage() {
         return;
       }
       for (const line of prepared) {
-        if (line.quantity <= 0) {
+        if (toStockQuantity(line.quantity, line.unit, units).quantity <= 0) {
           addToast(`Quantity must be greater than zero for ${line.assetName.trim()}`, "error");
           return;
         }
@@ -273,8 +285,7 @@ export default function CreateSalesOrderPage() {
             remarks: formData.remarks.trim() || undefined,
             items: prepared.map((line) => ({
               assetName: line.assetName.trim(),
-              quantity: Number(line.quantity),
-              unit: line.unit || "NOS",
+              ...stockLine(line),
               sellingPrice: Number(line.price),
               ...(parseGstPercent(line.gstPercent) > 0
                 ? { gstPercent: parseGstPercent(line.gstPercent) }
@@ -293,7 +304,7 @@ export default function CreateSalesOrderPage() {
       return;
     }
 
-    const validItems = items.filter((item) => item.productId && item.quantity > 0 && item.sellingPrice >= 0);
+    const validItems = items.filter((item) => item.productId && stockLine(item).quantity > 0 && item.sellingPrice >= 0);
     if (!validItems.length) {
       addToast("Please add at least one valid item", "error");
       return;
@@ -321,8 +332,7 @@ export default function CreateSalesOrderPage() {
           remarks: formData.remarks.trim() || undefined,
           items: validItems.map((item) => ({
             productId: item.productId,
-            quantity: Number(item.quantity),
-            unit: item.unit,
+            ...stockLine(item),
             sellingPrice: Number(item.sellingPrice),
             gstPercent: Number(item.gstPercent || 0),
           })),
@@ -422,6 +432,7 @@ export default function CreateSalesOrderPage() {
                 onChange={setAssetLines}
                 subGroups={subGroups}
                 priceLabel="Selling price"
+                units={units}
                 groupsLoading={groupsLoading}
               />
             ) : (
@@ -449,7 +460,8 @@ export default function CreateSalesOrderPage() {
                   </thead>
                   <tbody className="divide-y divide-gray-100">
                     {items.map((item) => {
-                      const amount = Number(item.quantity || 0) * Number(item.sellingPrice || 0);
+                      const stock = toStockQuantity(item.quantity, item.unit, units);
+                      const amount = stock.quantity * Number(item.sellingPrice || 0);
                       return (
                         <tr key={item.id} className="hover:bg-gray-50">
                           <td className="min-w-[360px] px-2 py-3">
@@ -493,16 +505,18 @@ export default function CreateSalesOrderPage() {
                           <td className="px-4 py-3">
                             <DataSelect
                               value={item.unit}
-                              onChange={(value) => handleItemChange(item.id, "unit", value as ProductUnit)}
+                              onChange={(value) => handleItemChange(item.id, "unit", value)}
                               required
-                              triggerClassName="h-10 px-2"
-                              panelClassName="w-[140px]"
-                              options={[
-                                { value: "KG", label: "KG" },
-                                { value: "LTR", label: "LTR" },
-                                { value: "NOS", label: "NOS" },
-                              ]}
+                              triggerClassName="h-10 min-w-24 px-2"
+                              panelClassName="w-[240px]"
+                              showDescriptionInTrigger={false}
+                              options={units}
                             />
+                            {stock.converted && (
+                              <p className="mt-1 text-xs text-nowrap text-gray-500">
+                                = {stock.quantity} {stock.unit}
+                              </p>
+                            )}
                           </td>
                           <td className="px-4 py-3">
                             <Input
@@ -516,6 +530,11 @@ export default function CreateSalesOrderPage() {
                               className="text-right"
                               required
                             />
+                            {stock.converted && (
+                              <p className="mt-1 text-right text-xs text-nowrap text-gray-500">
+                                Price per {stock.unit}
+                              </p>
+                            )}
                           </td>
                           <td className="px-4 py-3">
                             <Input

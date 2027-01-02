@@ -1,7 +1,7 @@
 // Agency API Service
 import { apiFetch } from "./api";
 import { fetchBlob } from "@/lib/download";
-import { Agency, AgenciesListResponse, AgencyResponse, PaginationMeta } from "../types/agency";
+import { Agency, AgencyAddress, AgenciesListResponse, AgencyResponse, PaginationMeta } from "../types/agency";
 
 export interface GetAgenciesParams {
   page?: number;
@@ -33,6 +33,8 @@ export interface CreateAgencyPayload {
   creditLimitEnabled?: boolean;
   creditLimit?: number | null;
   branches?: { branchId: string; openingBalance?: number }[];
+  /** The full list of extra addresses. Leave out to keep the stored ones. */
+  addresses?: AgencyAddress[];
 }
 
 export interface UpdateAgencyPayload {
@@ -56,6 +58,8 @@ export interface UpdateAgencyPayload {
   creditLimitEnabled?: boolean;
   creditLimit?: number | null;
   branches?: { branchId: string; openingBalance?: number }[];
+  /** The full list of extra addresses. Leave out to keep the stored ones. */
+  addresses?: AgencyAddress[];
 }
 
 export const agencyApi = {

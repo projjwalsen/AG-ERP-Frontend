@@ -1,6 +1,7 @@
 // Sales API Service - matches backend API contract
 import { apiFetch } from "./api";
 import { Sales, SalesListResponse } from "../types/sales";
+import type { ProductUnit } from "../types/product";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5100";
 
@@ -107,7 +108,7 @@ export interface CreateSalesItem {
   productId: string;
   batchId: string;
   quantity: number;
-  unit: "KG" | "LTR";
+  unit: ProductUnit;
   /** Optional override; backend falls back to the product's per-unit
    *  default price when omitted. */
   unitPrice?: number;
@@ -115,6 +116,9 @@ export interface CreateSalesItem {
 
 export interface CreateSalesPayload {
   salesOrderId?: string;
+  /** An address of the customer, or "MAIN" for the one on the customer itself. */
+  billingAddressId?: string;
+  shippingAddressId?: string;
   agencyId: string;
   branchId: string;
   invoiceNo?: string;
@@ -229,6 +233,8 @@ function normalizeSalesPayload(
     roundOffAmount: payload.roundOffAmount,
     bankAccountId: cleanOptional(payload.bankAccountId),
     salesOrderId: payload.salesOrderId,
+    billingAddressId: cleanOptional(payload.billingAddressId),
+    shippingAddressId: cleanOptional(payload.shippingAddressId),
     applyAdvance: payload.applyAdvance === true,
     isRcm: payload.isRcm,
     isTdsApplicable: payload.isTdsApplicable,

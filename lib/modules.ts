@@ -104,6 +104,7 @@ const PAGE_ACCESS: [RegExp, string[]][] = [
   [/^\/inventory-management/, ["INVENTORY:VIEW"]],
   [/^\/inventory\/(new|[^/]+\/edit)/, ["PRODUCT:WRITE"]],
   [/^\/inventory/, ["PRODUCT:VIEW"]],
+  [/^\/units/, ["PRODUCT:VIEW"]],
 
   [/^\/manufacturing\/distillations\/new/, ["DISTILLATION:WRITE"]],
   [/^\/manufacturing\/distillations/, ["DISTILLATION:VIEW"]],

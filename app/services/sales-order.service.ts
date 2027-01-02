@@ -13,6 +13,8 @@ export interface GetSalesOrdersParams {
   page?: number;
   limit?: number;
   status?: SalesOrderStatus;
+  /** Only orders that have no invoice yet. */
+  uninvoiced?: boolean;
   agencyId?: string;
   branchId?: string;
   search?: string;
@@ -105,6 +107,7 @@ export const salesOrderApi = {
     if (params?.page) queryParams.append("page", String(params.page));
     if (params?.limit) queryParams.append("limit", String(params.limit));
     if (params?.status) queryParams.append("status", params.status);
+    if (params?.uninvoiced) queryParams.append("uninvoiced", "true");
     if (params?.agencyId) queryParams.append("agencyId", params.agencyId);
     if (params?.branchId) queryParams.append("branchId", params.branchId);
     if (params?.search) queryParams.append("search", params.search);
@@ -114,6 +117,20 @@ export const salesOrderApi = {
     const query = queryParams.toString();
     const url = query ? `api/sales-orders/list?${query}` : "api/sales-orders/list";
     return apiFetch<SalesOrdersListResponse>(url);
+  },
+
+  /** Every approved order that still needs an invoice. The API returns at most 100 a page. */
+  async getInvoiceable(): Promise<SalesOrder[]> {
+    const orders: SalesOrder[] = [];
+    for (let page = 1, totalPages = 1; page <= totalPages; page += 1) {
+      const response = await salesOrderApi.getAll({ status: "APPROVED", uninvoiced: true, page, limit: 100 });
+      if (!response.success || !response.data) {
+        throw new Error(response.message || "Failed to load orders");
+      }
+      orders.push(...(response.data.data || []));
+      totalPages = response.data.meta?.totalPages ?? 1;
+    }
+    return orders;
   },
 
   async getById(

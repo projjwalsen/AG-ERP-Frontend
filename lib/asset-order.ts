@@ -19,7 +19,8 @@ export interface AssetOrderLine {
   id: string;
   assetName: string;
   quantity: number;
-  unit: OrderUnit;
+  /** KG, LTR, NOS or the symbol of a unit from Unit Master. */
+  unit: string;
   price: number;
   gstPercent: string;
   subGroupId: string;

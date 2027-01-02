@@ -27,9 +27,8 @@ import {
   type SalesOrderInvoiceEntry,
 } from "@/app/services/sales-order.service";
 import { Agency } from "@/app/types/agency";
-import { Product } from "@/app/types/product";
+import { Product, type ProductUnit } from "@/app/types/product";
 import { Branch } from "@/app/types/branch";
-import type { AvailableBatch } from "@/app/types/inventory";
 import type { JournalCategory } from "@/app/types/journal";
 import { useRouter } from "next/navigation";
 import { ApplyAdvanceChoice } from "@/app/transactions/components/ApplyAdvanceChoice";
@@ -39,26 +38,19 @@ import type { ApplicableAdvancePreview } from "@/app/types/transaction";
 import { FileDropzone } from "@/components/ui/file-dropzone";
 import { ReverseChargeSection } from "@/components/reverse-charge";
 import { agencyAssignedToBranch, productAssignedToBranch } from "@/components/branch-picker";
-
-/**
- * Per-product card carries a list of (batchId, quantity) allocations.
- * Allocations default to the full set of available batches for the
- * product (filtered to non-zero stock); the user types a quantity per
- * batch and may remove the rows they don't want.
- */
-interface SaleBatchAllocation {
-  id: string;
-  batchId: string;
-  batchNo: string;
-  availableQtyKG?: number;
-  availableQtyLTR?: number;
-  quantity: number;
-}
+import { agencyAddressOptions, defaultAddressId } from "@/lib/agency-address";
+import {
+  allocateBatches,
+  allocatedQuantity,
+  availableInUnit,
+  formatQuantity,
+  type SaleBatchAllocation,
+} from "@/lib/sale-allocation";
 
 interface SaleItem {
   id: string;
   productId: string;
-  unit: "KG" | "LTR";
+  unit: ProductUnit;
   /** Display-only: name of the currently selected product. */
   productName?: string;
   /** Sale price per unit; sent to the backend as the optional
@@ -66,9 +58,9 @@ interface SaleItem {
   salePrice: number;
   /** Backend-computed; we keep it on the UI for the summary totals. */
   gst: number | null;
-  /** Default qty to spread across all available batches when the
-   *  user hasn't entered any per-batch quantities yet. */
   batches: SaleBatchAllocation[];
+  /** What the sales order asked for, to compare with the allocated quantity. */
+  ordered?: { quantity: number; unit: ProductUnit };
   assetName?: string;
   quantity?: number;
 }
@@ -133,9 +125,6 @@ export default function NewSalePage() {
   const [agencies, setAgencies] = React.useState<Agency[]>([]);
   const [products, setProducts] = React.useState<Product[]>([]);
   const [branches, setBranches] = React.useState<Branch[]>([]);
-  const [availableBatches, setAvailableBatches] = React.useState<{
-    [key: string]: AvailableBatch[];
-  }>({});
   const [loadingBatches, setLoadingBatches] = React.useState<{
     [key: string]: boolean;
   }>({});
@@ -151,7 +140,12 @@ export default function NewSalePage() {
   const [applyAdvance, setApplyAdvance] = React.useState(false);
   const [advancePreview, setAdvancePreview] = React.useState<ApplicableAdvancePreview | null>(null);
   const [advancePreviewLoading, setAdvancePreviewLoading] = React.useState(false);
-  const pendingSoQuantities = React.useRef<Record<string, number>>({});
+  // Addresses the user picked. They only count for the customer they were picked for.
+  const [pickedAddresses, setPickedAddresses] = React.useState<{
+    agencyId: string;
+    billing?: string;
+    shipping?: string;
+  }>({ agencyId: "" });
 
   const [formData, setFormData] = React.useState({
     agencyId: "",
@@ -213,7 +207,7 @@ export default function NewSalePage() {
       id: "1",
       productId: "",
       productName: "",
-      unit: "KG" as "KG" | "LTR",
+      unit: "KG",
       salePrice: 0,
       gst: null,
       batches: [],
@@ -248,20 +242,21 @@ export default function NewSalePage() {
     return value.slice(0, 10);
   };
 
-  const toSaleUnit = (unit?: string): "KG" | "LTR" => (unit === "LTR" ? "LTR" : "KG");
-
   const fetchData = async () => {
     try {
       // Customers: page through CLIENT + BOTH (same pattern as Sales Order
       // create). A single getAll() page + client filter silently drops
       // customers outside the first page — dropdown then looks empty/broken.
-      const [branchesRes, clientRes, bothRes, productsRes, salesOrdersRes] =
+      const [branchesRes, clientRes, bothRes, productsRes, openOrders] =
         await Promise.all([
           branchApi.getActive(),
           agencyApi.getAllPages({ type: "CLIENT" }),
           agencyApi.getAllPages({ type: "BOTH" }),
           productApi.getActive(),
-          salesOrderApi.getAll({ status: "APPROVED", limit: 1000 }),
+          salesOrderApi.getInvoiceable().catch((err) => {
+            addToast(err instanceof Error ? err.message : "Failed to load orders", "error");
+            return [];
+          }),
         ]);
 
       if (branchesRes.success && branchesRes.data) {
@@ -293,9 +288,7 @@ export default function NewSalePage() {
       if (productsRes.success && productsRes.data) {
         setProducts(Array.isArray(productsRes.data.products) ? productsRes.data.products : []);
       }
-      if (salesOrdersRes.success && salesOrdersRes.data) {
-        setSalesOrders(salesOrdersRes.data.data || []);
-      }
+      setSalesOrders(openOrders);
     } catch (err) {
       console.error("Failed to fetch data", err);
       addToast(
@@ -308,7 +301,6 @@ export default function NewSalePage() {
   const handleSalesOrderChange = async (salesOrderId: string) => {
     setSelectedSalesOrderId(salesOrderId);
     setInvoiceEntry(null);
-    pendingSoQuantities.current = {};
 
     if (!salesOrderId) {
       setFormData((prev) => ({
@@ -384,24 +376,19 @@ export default function NewSalePage() {
         return;
       }
 
-      const nextItems: SaleItem[] = entry.items.map((item) => {
-        const unit = toSaleUnit(item.unit);
-        return {
-          id: item.salesOrderItemId,
-          productId: item.productId || "",
-          productName: item.productName,
-          unit,
-          salePrice: Number(item.sellingPrice) || 0,
-          gst: Number(item.gstPercent) || null,
-          batches: [],
-        };
-      });
-      pendingSoQuantities.current = Object.fromEntries(
-        nextItems.map((item, index) => [
-          item.id,
-          Number(entry.items[index]?.quantity) || Number(entry.items[index]?.orderedQuantity) || 0,
-        ])
-      );
+      const nextItems: SaleItem[] = entry.items.map((item) => ({
+        id: item.salesOrderItemId,
+        productId: item.productId || "",
+        productName: item.productName,
+        unit: item.unit,
+        salePrice: Number(item.sellingPrice) || 0,
+        gst: Number(item.gstPercent) || null,
+        batches: [],
+        ordered: {
+          quantity: Number(item.quantity) || Number(item.orderedQuantity) || 0,
+          unit: item.unit,
+        },
+      }));
       setItems(
         nextItems.length
           ? nextItems
@@ -419,7 +406,12 @@ export default function NewSalePage() {
       );
       nextItems.forEach((item) => {
         if (item.productId && entry.branch.id) {
-          void fetchAvailableBatches(entry.branch.id, item.productId, item.id);
+          void fetchAvailableBatches(
+            entry.branch.id,
+            item.productId,
+            item.id,
+            item.ordered?.quantity
+          );
         }
       });
     } catch (err: unknown) {
@@ -429,26 +421,35 @@ export default function NewSalePage() {
     }
   };
 
+  /**
+   * Loads the product's stock into its line and fills `wanted` from the oldest
+   * batch onwards. The user can change the quantities or remove batches.
+   */
   const fetchAvailableBatches = async (
     branchId: string,
     productId: string,
-    itemId: string
+    itemId: string,
+    wanted = 0
   ) => {
     if (!productId || !branchId) return;
     setLoadingBatches((prev) => ({ ...prev, [itemId]: true }));
     try {
       const response = await inventoryApi.getAvailableBatches({ productId, branchId });
       if (response.success) {
-        const batches = response.data || [];
-        const filtered = batches.filter((b) => {
-          const qtyKG = Number(b.availableQtyKG) || 0;
-          const qtyLTR = Number(b.availableQtyLTR) || 0;
-          return qtyKG > 0 || qtyLTR > 0;
-        });
-        setAvailableBatches((prev) => ({ ...prev, [itemId]: filtered }));
+        const stock = response.data || [];
+        setItems((prev) =>
+          prev.map((item) =>
+            // The user may have picked another product in the meantime.
+            item.id === itemId && item.productId === productId
+              ? { ...item, batches: allocateBatches(stock, item.unit, wanted) }
+              : item
+          )
+        );
+      } else {
+        addToast(response.message || "Failed to load batches", "error");
       }
     } catch (err) {
-      console.error("Failed to fetch batches:", err);
+      addToast(err instanceof Error ? err.message : "Failed to load batches", "error");
     } finally {
       setLoadingBatches((prev) => ({ ...prev, [itemId]: false }));
     }
@@ -457,14 +458,15 @@ export default function NewSalePage() {
   // Pick the right price for the chosen unit. The Product type carries
   // `sellPricePerUnit` (KG price) and `sellPriceLTR` (litre price); fall
   // back to `sellPricePerUnit` if the per-litre price hasn't been set.
-  const getProductPrice = (productId: string, unit: "KG" | "LTR"): number => {
+  const getProductPrice = (productId: string, unit: ProductUnit): number => {
     const product = products.find((p) => p.id === productId);
     if (!product) return 0;
     if (unit === "LTR") {
       const ltr = Number(product.sellPriceLTR);
       if (Number.isFinite(ltr) && ltr > 0) return ltr;
     }
-    return Number(product.sellPricePerUnit) || 0;
+    const price = Number(product.sellPricePerUnit) || 0;
+    return unit === "MT" ? price * 1000 : price;
   };
 
   const getProductGST = (productId: string): number | null => {
@@ -490,6 +492,14 @@ export default function NewSalePage() {
   const soLocked = Boolean(selectedSalesOrderId);
   const isAssetSale = invoiceEntry?.orderType === "ASSET";
 
+  const billingOptions = agencyAddressOptions(selectedAgency, "BILLING");
+  const shippingOptions = agencyAddressOptions(selectedAgency, "SHIPPING");
+  const picked = pickedAddresses.agencyId === formData.agencyId ? pickedAddresses : undefined;
+  const billingAddressId = picked?.billing ?? defaultAddressId(billingOptions, "BILLING");
+  const shippingAddressId = picked?.shipping ?? defaultAddressId(shippingOptions, "SHIPPING");
+  const pickAddress = (patch: { billing?: string; shipping?: string }) =>
+    setPickedAddresses({ ...picked, ...patch, agencyId: formData.agencyId });
+
   const splitGst = (
     gst: number | null
   ): { cgst: number; sgst: number; igst: number } => {
@@ -506,7 +516,7 @@ export default function NewSalePage() {
         id: newId,
         productId: "",
         productName: "",
-        unit: "KG" as "KG" | "LTR",
+        unit: "KG",
         salePrice: 0,
         gst: null,
         batches: [],
@@ -522,14 +532,6 @@ export default function NewSalePage() {
     setItems(items.filter((item) => item.id !== id));
   };
 
-  /**
-   * Auto-allocate every available batch for the picked product. We
-   * don't have the response yet here (it's loaded async), so we set
-   * the batches once the API responds — see the `useEffect` that
-   * watches `availableBatches[item.id]`. For UX we still need to
-   * reset the previous product's allocations here so stale rows from
-   * the previous product don't linger.
-   */
   const handleItemChange = (
     id: string,
     field: keyof SaleItem | "batches",
@@ -554,10 +556,11 @@ export default function NewSalePage() {
             salePrice: price,
             gst,
             batches: [],
+            ordered: undefined,
           };
         }
         if (field === "unit") {
-          const nextUnit = value as "KG" | "LTR";
+          const nextUnit = value as ProductUnit;
           const price = item.productId
             ? getProductPrice(item.productId, nextUnit)
             : item.salePrice;
@@ -571,49 +574,11 @@ export default function NewSalePage() {
     );
   };
 
-  /**
-   * When availableBatches[index] arrives after a product selection,
-   * populate that line's allocations with one row per available batch
-   * (qty default 0). The user can then enter quantities directly per
-   * batch or delete unwanted rows — no extra "Add Batch" step.
-   */
-  React.useEffect(() => {
-    setItems((prev) =>
-      prev.map((item) => {
-        if (!item.productId) return item;
-        const list = availableBatches[item.id];
-        if (!list || list.length === 0) return item;
-        // Skip if the item already has allocations that match the
-        // current available list (avoids re-populating on unrelated
-        // re-renders).
-        const candidateIds = new Set(list.map((b) => String(b.id)));
-        const sameAsList =
-          item.batches.length === list.length &&
-          item.batches.every((b) => candidateIds.has(b.batchId));
-        if (sameAsList) return item;
-        const pendingQty = pendingSoQuantities.current[item.id];
-        const batches = list.map((b, index) => ({
-          id: String(Math.floor(Math.random() * 1e9)),
-          batchId: String(b.id),
-          batchNo: String(b.batchNo ?? b.id),
-          availableQtyKG: Number(b.availableQtyKG) || 0,
-          availableQtyLTR: Number(b.availableQtyLTR) || 0,
-          // Put the SO ordered qty on the first batch; user can redistribute.
-          quantity: index === 0 && pendingQty != null ? pendingQty : 0,
-        }));
-        if (pendingQty != null) {
-          delete pendingSoQuantities.current[item.id];
-        }
-        return { ...item, batches };
-      })
-    );
-  }, [availableBatches]);
-
   const handleRemoveBatch = (itemId: string, allocId: string) => {
     setItems((prev) =>
       prev.map((item) =>
         item.id === itemId
-          ? { ...item, batches: item.batches.filter((b) => b.id !== allocId) }
+          ? { ...item, batches: item.batches.filter((b) => b.batchId !== allocId) }
           : item
       )
     );
@@ -659,7 +624,7 @@ export default function NewSalePage() {
           ? {
               ...item,
               batches: item.batches.map((b) =>
-                b.id === allocId ? { ...b, ...patch } : b
+                b.batchId === allocId ? { ...b, ...patch } : b
               ),
             }
           : item
@@ -697,7 +662,7 @@ export default function NewSalePage() {
           productId: string;
           batchId: string;
           quantity: number;
-          unit: "KG" | "LTR";
+          unit: ProductUnit;
           unitPrice?: number;
         }[]
       | undefined;
@@ -706,7 +671,7 @@ export default function NewSalePage() {
         productId: string;
         batchId: string;
         quantity: number;
-        unit: "KG" | "LTR";
+        unit: ProductUnit;
         salePrice: number;
       }[] = [];
       for (const item of items) {
@@ -718,7 +683,7 @@ export default function NewSalePage() {
             productId: item.productId,
             batchId: b.batchId,
             quantity: qty,
-            unit: item.unit === "LTR" ? "LTR" : "KG",
+            unit: item.unit,
             salePrice: item.salePrice,
           });
         }
@@ -759,6 +724,8 @@ export default function NewSalePage() {
       const created = await dispatch(
         createSale({
           salesOrderId: selectedSalesOrderId || undefined,
+          billingAddressId: billingAddressId || undefined,
+          shippingAddressId: shippingAddressId || undefined,
           agencyId: formData.agencyId,
           branchId: formData.branchId,
           invoiceDate: formData.invoiceDate,
@@ -1100,6 +1067,50 @@ export default function NewSalePage() {
                   />
                 )}
               </div>
+              <div className="grid grid-cols-1 gap-4 md:col-span-3 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="billingAddress">Billing Address</Label>
+                  <DataSelect
+                    id="billingAddress"
+                    value={billingAddressId}
+                    onChange={(billing) => pickAddress({ billing })}
+                    placeholder={
+                      !formData.agencyId
+                        ? "Select a customer first"
+                        : billingOptions.length
+                          ? "Select billing address"
+                          : "No address saved for this customer"
+                    }
+                    searchable
+                    disabled={billingOptions.length === 0}
+                    options={billingOptions}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="shippingAddress">Shipping Address</Label>
+                  <DataSelect
+                    id="shippingAddress"
+                    value={shippingAddressId}
+                    onChange={(shipping) => pickAddress({ shipping })}
+                    placeholder={
+                      !formData.agencyId
+                        ? "Select a customer first"
+                        : shippingOptions.length
+                          ? "Select shipping address"
+                          : "No address saved for this customer"
+                    }
+                    searchable
+                    clearable
+                    disabled={shippingOptions.length === 0}
+                    options={shippingOptions}
+                  />
+                  {shippingOptions.length > 0 && !shippingAddressId && (
+                    <p className="text-xs text-gray-500">
+                      Without one, the invoice shows your branch under &quot;Ship to&quot;.
+                    </p>
+                  )}
+                </div>
+              </div>
               <div className="space-y-2">
                 <Label htmlFor="invoiceDate">Invoice Date *</Label>
                 <Input
@@ -1206,10 +1217,8 @@ export default function NewSalePage() {
               ) : (
               <div className="space-y-4">
                 {items.map((item) => {
-                  const allocated = item.batches.reduce(
-                    (sum, b) => sum + (Number(b.quantity) || 0),
-                    0
-                  );
+                  const allocated = allocatedQuantity(item.batches);
+                  const ordered = item.ordered?.unit === item.unit ? item.ordered : undefined;
                   const isLoading =
                     item.productId && loadingBatches[item.id];
 
@@ -1254,12 +1263,13 @@ export default function NewSalePage() {
                               { value: "KG", label: "KG" },
                               { value: "LTR", label: "LTR" },
                               { value: "MT", label: "MT" },
+                              { value: "NOS", label: "NOS" },
                             ]}
                           />
                         </div>
                         <div className="md:col-span-2">
                           <Label className="text-xs text-gray-500">
-                            Sale Price / {item.unit === "KG" ? "Unit" : "Litre"}
+                            Sale Price / {item.unit}
                           </Label>
                           <Input
                             type="number"
@@ -1293,8 +1303,13 @@ export default function NewSalePage() {
                               Allocated
                             </Label>
                             <div className="h-10 px-3 inline-flex items-center rounded-md border bg-white text-sm text-gray-900 tabular-nums">
-                              {allocated.toFixed(2)} {item.unit}
+                              {formatQuantity(allocated)} {item.unit}
                             </div>
+                            {ordered && (
+                              <p className="mt-1">
+                                Ordered: {formatQuantity(ordered.quantity)} {ordered.unit}
+                              </p>
+                            )}
                           </div>
                           <Button
                             type="button"
@@ -1335,13 +1350,10 @@ export default function NewSalePage() {
                         ) : (
                           <div className="space-y-2">
                             {item.batches.map((alloc) => {
-                              const cap =
-                                item.unit === "KG"
-                                  ? alloc.availableQtyKG ?? 0
-                                  : alloc.availableQtyLTR ?? 0;
+                              const cap = availableInUnit(alloc, item.unit);
                               return (
                                 <div
-                                  key={alloc.id}
+                                  key={alloc.batchId}
                                   className="grid grid-cols-1 md:grid-cols-12 gap-2 items-end"
                                 >
                                   <div className="md:col-span-7">
@@ -1356,7 +1368,7 @@ export default function NewSalePage() {
                                       <span className="text-[11px] text-gray-500">
                                         Available:{" "}
                                         {cap > 0
-                                          ? `${cap} ${item.unit}`
+                                          ? `${formatQuantity(cap)} ${item.unit}`
                                           : "0"}
                                       </span>
                                     </div>
@@ -1368,10 +1380,11 @@ export default function NewSalePage() {
                                     <Input
                                       type="number"
                                       min="0"
-                                      step="0.01"
+                                      step="0.001"
+                                      aria-label={`Quantity from batch ${alloc.batchNo}`}
                                       value={alloc.quantity || ""}
                                       onChange={(e) =>
-                                        handleBatchChange(item.id, alloc.id, {
+                                        handleBatchChange(item.id, alloc.batchId, {
                                           quantity:
                                             parseFloat(e.target.value) || 0,
                                         })
@@ -1385,7 +1398,7 @@ export default function NewSalePage() {
                                       variant="ghost"
                                       size="sm"
                                       onClick={() =>
-                                        handleRemoveBatch(item.id, alloc.id)
+                                        handleRemoveBatch(item.id, alloc.batchId)
                                       }
                                       className="text-red-600 hover:text-red-800 hover:bg-red-50"
                                       title="Exclude this batch"
@@ -1407,11 +1420,17 @@ export default function NewSalePage() {
                               >
                                 Total allocated:{" "}
                                 <strong>
-                                  {allocated.toFixed(2)} {item.unit}
+                                  {formatQuantity(allocated)} {item.unit}
                                 </strong>
                               </span>
                             </div>
                           </div>
+                        )}
+                        {!isLoading && ordered && allocated < ordered.quantity && (
+                          <p role="status" className="text-xs text-amber-700">
+                            {formatQuantity(ordered.quantity - allocated)} {ordered.unit} of the
+                            ordered quantity is not allocated.
+                          </p>
                         )}
                       </div>
                     </div>
